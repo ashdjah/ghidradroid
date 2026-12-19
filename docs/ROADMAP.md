@@ -9,6 +9,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Licence and trademark audit ([docs/LICENSE_AUDIT.md](LICENSE_AUDIT.md))
 - [x] Third-party notices; replace the unlicensed `capstone-wasm` package
 - [x] In-app open-source licences dialog
+- [x] Security review and fixes ([docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md), [SECURITY.md](../SECURITY.md))
 - [ ] Final decision on the "GhidraDroid" working name
 
 ### Analysis engine
@@ -24,6 +25,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Raw binary mode with strings, entropy and hex view
 - [ ] Manual architecture choice and disassembly for raw files
 - [x] Engine tests (Vitest): DEX, decompiler, APK/manifest, ELF/analyzer
+- [x] Malformed-input limits and tests (DEX tables, archive entries, AXML pools)
 
 ### Workbench UI
 - [x] Overview with file facts, manifest, permissions, components, hardening summary and section map
@@ -37,16 +39,19 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Demo samples bundled for trying without picking a file
 - [x] In-app About and licences dialog
 - [x] File upload and drag-and-drop; Android SAF bridge receiver
+- [x] Strict Content-Security-Policy in the web app
 
 ### Android app
 - [x] WebView shell with native file picker and offline assets
 - [x] App icon and dark launch theme
-- [x] Build the debug APK with the real UI (v2-signature verified; no permissions)
+- [x] WebView hardening: local-origin navigation allowlist, DOM storage and file access off, bounded file read (64 MB)
+- [x] Build the debug APK with the real UI (v2-signature verified; no permissions; cleartext off)
 - [ ] Install and test the APK on a physical device or emulator
 - [ ] Verify rotation, back navigation and large files on a device
 
 ### Repository
-- [ ] Commit the source tree (`src/`, `android/`, `samples-src/`, tests, build files) to this repository
+- [x] Commit the source tree (`src/`, `android/`, `samples-src/`, tests, build files) to this repository
+- [x] CI workflow (tests, web build, debug APK build, signature check)
 - [ ] Publish the debug APK as a GitHub pre-release
 
 ## Later

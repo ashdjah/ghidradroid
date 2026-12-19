@@ -1,5 +1,7 @@
 # GhidraDroid
 
+[![CI](https://github.com/ashdjah/ghidradroid/actions/workflows/ci.yml/badge.svg)](https://github.com/ashdjah/ghidradroid/actions/workflows/ci.yml)
+
 **Status: WIP (work in progress). Early development. Not release-ready.**
 
 GhidraDroid is an independent, offline reverse engineering workbench for Android. It borrows the working style of Ghidra (program tree, listing, decompiler, cross-references) and aims it at Android targets: APK/DEX files and native ELF libraries. Everything runs on-device, with no network access.
@@ -9,7 +11,7 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 ## Target features for v0.1
 
 - **APK / DEX analysis**: multi-dex support, binary `AndroidManifest.xml` decoding, app label resolution from resources, permissions, components, native libraries.
-- **Symbol tree**: packages, classes, methods and fields for DEX; functions, imports and sections for ELF.
+- **Symbol tree**: packages, classes and methods for DEX; functions, imports and sections for ELF.
 - **Listing**: Smali disassembly with labels, resolved references and clickable calls; Capstone disassembly for ARM64, ARM, x86-64 and x86 native code.
 - **Pseudo-Java decompiler** (beta): readable Java-like view of Dalvik methods (expressions, calls, fields, strings, branches, loops, switches, try/catch).
 - **Control-flow graph**: basic blocks and edges for the selected method.
@@ -23,12 +25,14 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 | Area | State |
 | --- | --- |
 | Repository, licence audit, WIP docs | Done |
+| Source tree, tests, samples and Android shell in this repository | Published (WIP) |
 | Analysis engine (DEX, APK, ELF, raw) | Implemented (WIP) |
 | Smali listing and pseudo-Java decompiler | Implemented; structuring is heuristic (beta) |
 | Workbench UI (desktop and mobile layout) | Implemented (WIP) |
 | Android WebView shell and APK build | Debug APK builds with the real UI |
+| CI (tests, web build, APK build) | Workflow added in `.github/workflows/ci.yml` |
+| Security review | Done; see [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) and [SECURITY.md](SECURITY.md) |
 | Device testing (install, rotation, back, large files) | Not started — no Android device or emulator available yet |
-| Source code publication in this repository | Not yet — the source currently lives in the development workspace |
 | Release signing, store packaging | Not started |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the checklist and [docs/VERIFICATION.md](docs/VERIFICATION.md) for what has been tested so far.
@@ -39,30 +43,44 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the checklist and [docs/VERIFICATION.
 - `src/ui/` — React workbench UI. The production build is a single self-contained HTML file.
 - `android/` — small Kotlin WebView shell (`WebViewAssetLoader`, system file picker, no INTERNET permission). It bundles the web build in `assets/www` and produces `release/GhidraDroid-debug.apk`.
 - `samples/` — original demo files built from `samples-src/` (`demo.apk`, `libdemo.so`) for testing.
-- `tests/` — engine tests (Vitest).
+- `tests/` — engine tests (Vitest), including malformed-input limits.
+- `.github/workflows/ci.yml` — CI: tests, single-file web build, debug APK build and signature check.
 
 Native disassembly uses [Capstone.js](https://github.com/AlexAltea/capstone.js) (BSD-3-Clause, Capstone 5.0.9). The earlier candidate package `capstone-wasm` (CzBiX/disasm-web) was removed because it declares no licence; details are in the licence audit.
 
 ## Build
 
-Requirements: Node.js 20+, JDK 17, Android SDK (platform 35, build-tools 35.0.0), Gradle 8.11+ (the wrapper is included).
+Requirements: Node.js 20+, JDK 17, Android SDK (platform 35, build-tools 35.0.0), Gradle 8.11.1.
 
 ```bash
-npm install
+npm ci
 npm test                 # engine tests (Vitest)
 npm run build            # type-check and build the single-file web app into dist/
 ./android/build-apk.sh   # bundle dist/ into the Android shell and build the debug APK
 ```
 
+The Gradle wrapper is not checked in. `./android/build-apk.sh` uses `android/gradlew` when a wrapper is present and otherwise `gradle` on `PATH`. To create the wrapper locally, run `gradle wrapper --gradle-version 8.11.1` inside `android/`.
+
 The debug APK is written to `release/GhidraDroid-debug.apk`. It is debug-signed and intended for testing only.
 
-The production web build is one self-contained `dist/index.html` (about 5.6 MB): the UI, fonts, the demo samples and the Capstone WebAssembly binary are inlined, so it runs from local storage without any network requests.
+The production web build is one self-contained `dist/index.html` (about 5.6 MB): the UI, fonts, the demo samples and the Capstone WebAssembly binary are inlined, so it runs from local storage without any network requests. A strict `Content-Security-Policy` meta tag blocks third-party scripts and connections.
 
 ## Verification summary
 
-- Engine tests pass (7 tests): DEX parsing and Smali listing, pseudo-Java decompiler output, binary manifest and resource label resolution, ELF parsing with Capstone disassembly and annotations, format detection (APK / DEX / ELF / raw).
-- The single-file production build was checked in a desktop browser and at a 390 px phone width: demo APK and ELF flows, file upload, search palette, decompiler, Smali listing, CFG, strings, hex view and the About dialog.
-- The debug APK was built with the real web UI and verified with `apksigner` (v2 signature) and `aapt2`. It requests no Android permissions. It has **not** been installed or run on a device or emulator yet.
+- 10 engine tests pass (5 files): DEX parsing and Smali listing, pseudo-Java decompiler output, binary manifest and resource label resolution, ELF parsing with Capstone disassembly and annotations, format detection, and malformed-input limits (DEX index tables, oversized archive entries, AXML string pools).
+- The single-file production build was checked in a desktop browser and at a 390 px phone width: demo APK and ELF flows, file upload, search palette, decompiler, Smali listing, CFG, strings, hex view and the About dialog. The CSP is active in both dev and production builds.
+- The debug APK was built with the real web UI and verified with `apksigner` (v2 signature) and `aapt2`. It requests no Android permissions and has cleartext traffic disabled. It has **not** been installed or run on a device or emulator yet.
+
+## Security
+
+The app opens untrusted files, so the parsers are treated as a trust boundary:
+
+- input files are limited to 64 MB in the web UI and in the native file bridge;
+- DEX/APK/AXML parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`);
+- the Android WebView only navigates inside its local asset origin and exposes a single bridge call for the file picker;
+- no accounts, no telemetry, no network access.
+
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Licence and notices
 
@@ -70,7 +88,7 @@ Project code is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)). 
 
 ## Türkçe özet
 
-GhidraDroid, Android cihazlarda çevrimdışı çalışan bir tersine mühendislik atölyesidir. Ghidra'nın çalışma düzeninden esinlenir: sembol ağacı, disassembly listesi, decompiler ve çapraz referanslar. APK/DEX dosyalarını ve yerel ELF kütüphanelerini inceler. Ghidra projesiyle bağlantılı değildir ve Ghidra kodunu içermez. Proje şu anda WIP (yapım aşamasında) durumundadır. Kaynak kodu henüz bu depoya yüklenmedi; geliştirme çalışma alanında bulunuyor. Ayrıntılı lisans incelemesi için [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) dosyasına bakın.
+GhidraDroid, Android cihazlarda çevrimdışı çalışan bir tersine mühendislik atölyesidir. Ghidra'nın çalışma düzeninden esinlenir: sembol ağacı, disassembly listesi, decompiler ve çapraz referanslar. APK/DEX dosyalarını ve yerel ELF kütüphanelerini inceler. Ghidra projesiyle bağlantılı değildir ve Ghidra kodunu içermez. Proje şu anda WIP (yapım aşamasında) durumundadır. Kaynak kodu, testler, örnekler ve Android kabuğu bu depoda bulunur; APK debug imzalıdır ve henüz gerçek bir cihazda denenmemiştir. Ayrıntılı lisans incelemesi için [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md), güvenlik incelemesi için [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) dosyasına bakın.
 
 ## Legal
 

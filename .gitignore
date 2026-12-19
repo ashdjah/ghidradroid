@@ -12,6 +12,10 @@ android/build/
 android/app/build/
 android/local.properties
 android/app/src/main/assets/www/
+# Local Gradle wrapper (run `gradle wrapper --gradle-version 8.11.1` in android/)
+android/gradle/
+android/gradlew
+android/gradlew.bat
 
 # Samples build intermediates and local test signing key
 samples-src/build/

@@ -6,19 +6,21 @@ What has been checked for the current v0.1 development snapshot, and what has no
 
 | Check | Result |
 | --- | --- |
-| `tsc --noEmit` | Passes |
-| `npm test` (Vitest, 4 files, 7 tests) | Passes |
-| `npm run build` | Produces a single self-contained `dist/index.html` (about 5.6 MB) |
-| Dev server / production build in a desktop browser (1024 px) | Landing, demo APK, demo ELF, file upload, search palette, About dialog, decompiler, Smali listing, CFG, strings, hex view |
+| `tsc --noEmit --noUnusedLocals --noUnusedParameters` | Passes |
+| `npm test` (Vitest, 5 files, 10 tests) | Passes, including malformed-input limits |
+| `npm audit` | 0 vulnerabilities at review time |
+| `npm run build` | Produces a single self-contained `dist/index.html` (about 5.6 MB) with a CSP meta tag |
+| Dev server and production build in a desktop browser | Landing, demo APK, demo ELF, file upload, search palette, About dialog, decompiler, Smali listing, CFG, strings, hex view, Capstone disassembly |
+| CSP in dev and production builds | Capstone WASM, fonts and the UI work; a third-party script injected by the preview proxy is blocked |
 | Phone-width layout (390 px, emulated) | Landing, overview, drawer, strings, code view; no horizontal page overflow |
-| Capstone WebAssembly in the production single-file build | Verified on the bundled `libdemo.so` (x86-64) |
-| Android debug APK build | `./android/build-apk.sh` succeeds; embeds the same `dist/index.html` |
-| APK signature and manifest | `apksigner verify` passes (v2 scheme); `aapt2 dump permissions` lists none; label "GhidraDroid" |
+| Android debug APK build | `./android/build-apk.sh` succeeds (Kotlin shell compiles); embeds the same `dist/index.html` (5,604,346 bytes) |
+| APK signature and manifest | `apksigner verify` passes (v2 scheme); `aapt2 dump permissions` lists none; label "GhidraDroid"; `allowBackup=false`; `usesCleartextTraffic=false` |
+| Security review | [docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md) — 4 medium and 4 low findings fixed in code; 3 new tests |
 
 ## Not checked yet
 
-- Installing or running the APK on a physical Android device or an emulator (none was available in the build environment).
-- Native file picker bridge (`AndroidBridge.openFile` → `GhidraDroid.onFile`) on a real device; the web fallback (`<input type="file">`) and drag-and-drop were tested in the browser.
+- Installing or running the APK on a physical Android device or an emulator (none was available in the build environment). The native file picker bridge, the read limit and the WebView navigation allowlist are compiled but not exercised at runtime.
+- The CI workflow has not run on GitHub yet; the first run happens after the push.
 - ARM64, ARM/Thumb, RISC-V and MIPS disassembly on real binaries; only x86-64 was exercised with the demo sample.
-- Large files (tens of megabytes) and multi-dex APKs built with other toolchains.
+- Large files close to the 64 MB limit, multi-dex APKs from other toolchains, and worst-case parse times.
 - Release signing and store packaging.
