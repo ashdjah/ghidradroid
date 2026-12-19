@@ -437,7 +437,7 @@ function XrefPanel({ project, callers, outgoing, onSelectKey, onOpenString, mode
             <h4>Dizeler <span>{strs.length}</span></h4>
             {strs.map((x, i) => (
               <button type="button" className="xref-row str clickable" key={i} onClick={() => onOpenString(x.targetKey)} title={x.targetKey}>
-                <span className="xr-str mono">{`"${x.targetKey}"`}</span>
+                <span className="xr-str mono">{`\"${x.targetKey}\"`}</span>
                 <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
               </button>
             ))}
@@ -702,7 +702,7 @@ function CodeEmpty({ project }: { project: Project }) {
         <h2>{isElf ? 'Görüntülenecek bir fonksiyon seç' : 'Görüntülenecek bir metot seç'}</h2>
         <p>
           Soldaki <strong>Program Ağacı</strong>'ndan bir {isElf ? 'fonksiyona' : 'sınıfı açıp bir metoda'} tıkla.
-          Aramak için <kbd>Ctrl</kbd> + <kbd>K</kbd> kısayolunu kullanabilirsin.
+          Aramak için üstteki <strong>Ara</strong> düğmesine dokun (klavyede <kbd>Ctrl</kbd> + <kbd>K</kbd>).
         </p>
         <ul className="empty-tips">
           {isElf ? (
