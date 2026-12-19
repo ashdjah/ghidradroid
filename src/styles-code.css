@@ -482,6 +482,9 @@
 
 @media (max-width: 720px) {
   .hide-sm { display: none !important; }
+  .search-btn { padding: 0 9px; gap: 5px; }
+  .search-btn kbd { display: none; }
+  .palette-foot > span:not(.palette-count) { display: none; }
   .topbar { gap: 6px; padding: 0 8px 0 10px; }
   .file-chip { display: none; }
   .brand-name { font-size: 14px; }
@@ -521,7 +524,6 @@
 @media (max-width: 560px) {
   .asm-bytes { display: none; }
   .asm-mn { min-width: 7.5ch; }
-  .search-btn kbd { display: none; }
   .str-idx { width: 26px; }
   .str-meta .mono { display: none; }
   .brand { gap: 6px; padding: 4px; }
