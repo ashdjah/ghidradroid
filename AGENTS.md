@@ -1,6 +1,6 @@
 # AGENTS.md — GhidraDroid çalışma notları
 
-Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanlar İngilizce, kullanısıya cevap kullanıcının dilinde (Türkçe) verilir.
+Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanlar İngilizce, kullanıcıya cevap kullanıcının dilinde (Türkçe) verilir.
 
 ## Stack ve sürümler
 
