@@ -2,14 +2,14 @@
 
 Date: 2026-12-19. Scope: the web workbench (`src/`), the Android shell (`android/`), build scripts and the repository.
 
-**Verdict:** 0 critical, 0 high, 4 medium, 4 low. All fixed in code or repository setup; residual risks are listed below.
+**Verdict:** 0 critical, 0 high, 4 medium, 4 low. All fixed in code or repository setup at review time; residual risks are listed below. In v0.2.0-wip the file size cap from S4 was removed by product decision, so that residual risk is now accepted (see S4).
 
 | ID | Title | Severity | Confidence | Where | Status |
 | --- | --- | --- | --- | --- | --- |
 | S1 | Unbounded DEX counts from malformed headers | Medium | Confirmed | `src/core/dex.ts` | Fixed + test |
 | S2 | Unbounded AXML/ARSC counts and lengths | Medium | Confirmed | `src/core/axml.ts` | Fixed + test |
 | S3 | Oversized archive entries inflated without a cap | Medium | Confirmed | `src/core/apk.ts` | Fixed + test |
-| S4 | Native file bridge reads a picked file without a limit | Medium | Confirmed by code | `android/.../MainActivity.kt` | Fixed; compiled, not device-tested |
+| S4 | Native file bridge reads a picked file without a limit | Medium | Confirmed by code | `android/.../MainActivity.kt` | Cap removed in v0.2.0-wip; residual risk accepted (see S4) |
 | S5 | WebView had no navigation allowlist and extra features on | Low | Confirmed | `android/.../MainActivity.kt`, `AndroidManifest.xml` | Fixed; compiled, not device-tested |
 | S6 | No Content-Security-Policy in the web app | Low | Confirmed | `index.html` | Fixed; checked in browser |
 | S7 | Repository missing source, CI, SECURITY.md | Low | Confirmed | repository | Fixed |
@@ -17,7 +17,7 @@ Date: 2026-12-19. Scope: the web workbench (`src/`), the Android shell (`android
 
 ## Attack surface and attacker models
 
-- **Entry points / trust boundaries:** user-picked files and demo samples → web app (`loadBytes` in `src/App.tsx`, 64 MB limit) → parsers (`src/core/dex.ts`, `axml.ts`, `apk.ts`, `elf.ts`, `dalvik.ts`, `decompiler.ts`). On Android: system file picker → `MainActivity.deliverFile` → base64 → `window.GhidraDroid.onFile`; `AndroidBridge.openFile()` JS bridge; WebView loading local assets from `WebViewAssetLoader`.
+- **Entry points / trust boundaries:** user-picked files and demo samples → web app (`loadBytes` in `src/App.tsx`, no size limit since v0.2.0-wip) → parsers (`src/core/dex.ts`, `axml.ts`, `apk.ts`, `elf.ts`, `dalvik.ts`, `decompiler.ts`). On Android: system file picker → `MainActivity.deliverFile` → base64 → `window.GhidraDroid.onFile`; `AndroidBridge.openFile()` JS bridge; WebView loading local assets from `WebViewAssetLoader`.
 - **Assets:** user files opened for analysis. The app has no accounts, tokens, network access or stored data.
 - **Attacker models:** malicious file opened by the user (main model); remote web content (only relevant if the WebView can be navigated away — blocked by no `INTERNET` permission and the navigation allowlist); malicious local app (can launch the exported launcher activity; no data exposure); compromised dependency or CI action.
 
@@ -30,7 +30,7 @@ Impact: a tiny file with huge header counts (for example `string_ids_size = 0x7f
 Evidence: `new Array(header.stringIdsSize)` and unbounded `for` loops driven by header fields before this fix; the regression test throws `DEX header: string_ids table is out of range` before any allocation.
 Fix: every index table must start after the 112-byte header and fit in the file; proto parameter lists, interface lists and resource tables are clamped to the remaining bytes; class-data field/method loops and try-handler pair counts stop at end of input; debug-info parameter loop is bounded by remaining bytes.
 Test: `tests/security.test.ts` — "rejects DEX index tables that point outside the file".
-Residual risk: files within the 64 MB limit can still need seconds to parse.
+Residual risk: large files can still take a long time to parse; since v0.2.0-wip there is no size cap.
 
 ### S2 — Unbounded AXML/ARSC counts and lengths (medium, confirmed)
 Where: `src/core/axml.ts` (`parseStringPool`, `decodeUtf16String`, `parseAxml`, `parsePackage`).
@@ -51,10 +51,11 @@ Residual risk: an archive that stays under the caps can still use up to about 19
 ### S4 — Native file bridge reads a picked file without a limit (medium, confirmed by code)
 Where: `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt` (`deliverFile`).
 Precondition: user picks a very large file on Android.
-Impact: `readBytes()` loaded the whole file and base64-encoded it (about 4/3 of its size) before the JavaScript 64 MB check ran; a multi-GB file could crash the app with an out-of-memory error.
-Fix: `readFileCapped` reads in 64 KB blocks and stops at 64 MiB; larger files produce a user-visible error instead.
-Test: none on device (no emulator in the build environment); the Kotlin shell compiles and the APK was rebuilt. Layered with the existing 64 MB check in `src/App.tsx`.
-Residual risk: a file just below 64 MB still creates a base64 copy and a JavaScript string, so peak memory stays high on low-RAM devices.
+Impact: `readBytes()` loaded the whole file and base64-encoded it (about 4/3 of its size) before the JavaScript check ran; a multi-GB file could crash the app with an out-of-memory error.
+Fix (v0.1.0-wip): `readFileCapped` read in 64 KB blocks and stopped at 64 MiB; larger files produced a user-visible error instead. Layered with the 64 MB check in `src/App.tsx`.
+Change (v0.2.0-wip): the 64 MiB cap and the web UI 64 MB check were removed by product decision. The bridge reads the whole picked file and hands it to the web UI in base64.
+Test: none on device (no emulator in the build environment); the Kotlin shell compiles and the APK is rebuilt.
+Residual risk: a very large file is read fully into memory and copied several times (Kotlin byte array, base64 string, JavaScript string, decoded byte array), so large files can crash the app with an out-of-memory error on low-RAM devices. This is a known WIP limitation; the parser bounds from S1–S3 still apply to the parsed content.
 
 ### S5 — WebView navigation and settings hardening (low, confirmed)
 Where: `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`, `android/app/src/main/AndroidManifest.xml`.
@@ -84,17 +85,17 @@ Residual risk: the Android Gradle plugin (8.7.3), Kotlin (2.0.21) and `androidx.
 
 - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
 - No `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage` or `sessionStorage` in app code; no telemetry.
-- No secrets, tokens or signing keys in repository files (`samples-src/debug.keystore`, `local.properties`, `node_modules`, `dist`, `release` are ignored; the debug keystore is public test material and not published).
+- No secrets, tokens or signing keys in repository files (`samples-src/debug.keystore`, `local.properties`, `node_modules`, `dist`, `release` are ignored; the debug keystore is public test material and not published). The stable update signing keystore is stored only in GitHub Actions secrets, not in the repository.
 - Android manifest: no `uses-permission` entries (including no `INTERNET`), `allowBackup=false`.
 - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
 - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
 - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
-- CI workflow: `pull_request` (not `pull_request_target`), read-only token, no secrets, actions pinned by commit SHA.
+- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key.
 
 ## Not checked
 
 - Runtime behaviour on a real Android device or emulator: S4 and S5 are verified by compilation and code review only.
 - Capstone (WebAssembly) itself; it is third-party code running in the WebView.
-- Worst-case parse time for files just under 64 MB (no benchmark yet).
-- GitHub Actions first run (the workflow is new), and GitHub private vulnerability reporting settings on the repository.
+- Worst-case parse time and peak memory for very large files (no size cap; no benchmark yet).
+- GitHub private vulnerability reporting settings on the repository (CI has run and passes on GitHub).
 - Decompiler output text in the browser: only the HTML sinks above were searched; no dynamic DOM HTML was found.
