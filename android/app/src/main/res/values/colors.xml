@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0b0e12</color>
-    <color name="icon_bg">#11161d</color>
-    <color name="amber">#ffb454</color>
-    <color name="steel">#8fc7ff</color>
+    <color name="bg">#000000</color>
+    <color name="icon_bg">#000000</color>
+    <color name="amber">#277af7</color>
+    <color name="steel">#ffffff</color>
 </resources>

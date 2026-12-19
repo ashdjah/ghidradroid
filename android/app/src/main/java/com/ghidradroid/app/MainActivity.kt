@@ -6,8 +6,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
-import android.util.Base64
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -29,11 +27,12 @@ import org.json.JSONObject
 class MainActivity : Activity() {
 private var webView: WebView? = null
 private var filePathCallback: ValueCallback<Array<Uri>>? = null
+private val fileReader by lazy { ChunkedFileReader(contentResolver) }
 companion object {
 private const val TAG = "GhidraDroid"
 private const val REQ_PICK_FILE = 1001
-private const val BG = "#0b0e12"
-private const val FG = "#e6edf3"
+private const val BG = "#000000"
+private const val FG = "#f2f2f2"
 private const val START_URL = "https://appassets.androidplatform.net/assets/www/index.html"
 private const val WEBVIEW_ATTEMPTS = 4
 private const val WEBVIEW_RETRY_DELAY_MS = 150L
@@ -213,6 +212,12 @@ filePathCallback = null
 startPicker()
 }
 }
+@JavascriptInterface
+fun readChunk(offset: Long, length: Int): String = fileReader.readChunk(offset, length)
+@JavascriptInterface
+fun closeFile() {
+fileReader.close()
+}
 }
 private fun startPicker(): Boolean {
 return try {
@@ -250,18 +255,15 @@ deliverFile(uri)
 private fun deliverFile(uri: Uri) {
 Thread {
 try {
-val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-?: throw IllegalStateException("Empty stream")
-val name = displayName(uri)
-val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-val js = "window.GhidraDroid && window.GhidraDroid.onFile(" +
-JSONObject.quote(name) + "," + JSONObject.quote(b64) + ")"
+val opened = fileReader.open(uri)
+val js = "window.GhidraDroid && window.GhidraDroid.onFilePicked && " +
+"window.GhidraDroid.onFilePicked(" + JSONObject.quote(opened.name) + "," + opened.size + ")"
 runOnUiThread {
 webView?.evaluateJavascript(js, null)
 ?: Log.w(TAG, "No WebView to deliver the picked file")
 }
 } catch (e: Exception) {
-Log.e(TAG, "Could not read the picked file", e)
+Log.e(TAG, "Could not open the picked file", e)
 postError(e.message ?: "Could not read the file")
 }
 }.start()
@@ -275,22 +277,6 @@ null
 )
 }
 }
-private fun displayName(uri: Uri): String {
-var name = "file.bin"
-try {
-contentResolver.query(
-uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-)?.use { c ->
-if (c.moveToFirst()) {
-val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-if (idx >= 0) name = c.getString(idx) ?: name
-}
-}
-} catch (_: Exception) {
-// keep the fallback name
-}
-return name
-}
 @Deprecated("Deprecated in Java")
 override fun onBackPressed() {
 val view = webView
@@ -302,6 +288,7 @@ super.onBackPressed()
 }
 }
 override fun onDestroy() {
+fileReader.close()
 webView?.let {
 it.removeJavascriptInterface("AndroidBridge")
 it.destroy()

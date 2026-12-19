@@ -1,15 +1,18 @@
 import { BookOpen, Cpu, Lock, ShieldCheck, Smartphone, Upload, WifiOff } from 'lucide-react';
+import type { AnalysisProgress } from '../core/source';
 import { BrandMark } from './Brand';
 
 interface Props {
   busy: boolean;
+  progress?: AnalysisProgress | null;
   dragging: boolean;
   onOpenFile: () => void;
   onOpenDemo: (kind: 'apk' | 'so') => void;
   onAbout: () => void;
 }
 
-export default function Landing({ busy, dragging, onOpenFile, onOpenDemo, onAbout }: Props) {
+export default function Landing({ busy, progress, dragging, onOpenFile, onOpenDemo, onAbout }: Props) {
+  const percent = progress ? Math.round(Math.max(0, Math.min(100, progress.percent))) : 0;
   return (
     <div className="landing">
       <div className="landing-inner">
@@ -35,8 +38,8 @@ export default function Landing({ busy, dragging, onOpenFile, onOpenDemo, onAbou
             <strong>APK, DEX, ELF veya ham veri bırak</strong>
             <span>veya cihazından bir dosya seç</span>
           </div>
-          <button type="button" className="btn btn-primary btn-lg" onClick={onOpenFile} disabled={busy}>
-            {busy ? 'Çözümleniyor…' : 'Dosya Aç'}
+          <button type="button" className="btn btn-primary btn-lg landing-open-btn" onClick={onOpenFile} disabled={busy} title={progress?.label}>
+            {busy && progress ? `%${percent} · Çözümleniyor` : busy ? 'Çözümleniyor…' : 'Dosya Aç'}
           </button>
         </div>
         <p className="dropzone-hint">Sürükle-bırak da çalışır. Dosyalar yalnızca bu cihazda işlenir.</p>

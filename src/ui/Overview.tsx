@@ -11,8 +11,12 @@ interface Props {
 }
 
 const SEC_COLORS: Record<SectionKind, string> = {
-  header: '#f5a524', index: '#60a5fa', code: '#34d399', rodata: '#a78bfa', data: '#f472b6', bss: '#64748b', other: '#475569',
+  header: '#277af7', index: '#60a5fa', code: '#34d399', rodata: '#a78bfa', data: '#f472b6', bss: '#64748b', other: '#475569',
 };
+const COMPONENT_LIMIT = 300;
+const ENTRY_LIMIT = 300;
+const CLASS_LIMIT = 200;
+const NATIVE_LIB_LIMIT = 300;
 const SEC_LABELS: Record<SectionKind, string> = {
   header: 'başlık', index: 'dizin', code: 'kod', rodata: 'salt-okunur', data: 'veri', bss: 'bss', other: 'diğer',
 };
@@ -184,7 +188,7 @@ function ComponentsPanel({ project }: { project: Project }) {
               <tr><th>Tür</th><th>Ad</th><th>Dışa açık</th><th>Durum</th></tr>
             </thead>
             <tbody>
-              {m.components.map((c) => (
+              {m.components.slice(0, COMPONENT_LIMIT).map((c) => (
                 <tr key={`${c.kind}:${c.name}`}>
                   <td><span className="badge badge-dim">{c.kind}</span></td>
                   <td className="mono wrap">{c.name}</td>
@@ -205,6 +209,9 @@ function ComponentsPanel({ project }: { project: Project }) {
             </tbody>
           </table>
         </div>
+      )}
+      {m.components.length > COMPONENT_LIMIT && (
+        <p className="muted-note">İlk {COMPONENT_LIMIT} / {m.components.length} bileşen gösteriliyor.</p>
       )}
     </Panel>
   );
@@ -289,6 +296,11 @@ function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (k
 
 export default function Overview({ project, onSelectKey }: Props) {
   const m = project.manifest;
+  const apkEntries = project.apk?.entries ?? [];
+  const visibleEntries = apkEntries.slice(0, ENTRY_LIMIT);
+  const visibleClasses = project.classes.slice(0, CLASS_LIMIT);
+  const nativeLibs = project.apk?.nativeLibs ?? [];
+  const visibleNativeLibs = nativeLibs.slice(0, NATIVE_LIB_LIMIT);
   return (
     <div className="view overview">
       <div className="view-head">
@@ -332,7 +344,7 @@ export default function Overview({ project, onSelectKey }: Props) {
                     <table className="data-table compact">
                       <thead><tr><th>ABI</th><th>Kütüphane</th><th>Yol</th><th>Boyut</th></tr></thead>
                       <tbody>
-                        {project.apk.nativeLibs.map((l) => (
+                        {visibleNativeLibs.map((l) => (
                           <tr key={l.path}>
                             <td><span className="badge badge-dim">{l.abi}</span></td>
                             <td className="mono">{l.name}</td>
@@ -343,6 +355,9 @@ export default function Overview({ project, onSelectKey }: Props) {
                       </tbody>
                     </table>
                   </div>
+                  {nativeLibs.length > visibleNativeLibs.length && (
+                    <p className="muted-note">İlk {visibleNativeLibs.length} / {nativeLibs.length} kütüphane gösteriliyor.</p>
+                  )}
                   <p className="muted-note">Yerel kütüphanelerin ayrıntılı analizi için .so dosyasını ayrı bir dosya olarak aç.</p>
                 </Panel>
               )}
@@ -353,7 +368,7 @@ export default function Overview({ project, onSelectKey }: Props) {
                     <table className="data-table compact">
                       <thead><tr><th>Dosya</th><th>Boyut</th><th>Sıkıştırılmış</th></tr></thead>
                       <tbody>
-                        {project.apk.entries.map((e) => (
+                        {visibleEntries.map((e) => (
                           <tr key={e.name}>
                             <td className="mono wrap">{e.name}</td>
                             <td className="mono dim">{formatBytes(e.originalSize)}</td>
@@ -363,6 +378,9 @@ export default function Overview({ project, onSelectKey }: Props) {
                       </tbody>
                     </table>
                   </div>
+                  {apkEntries.length > visibleEntries.length && (
+                    <p className="muted-note">İlk {visibleEntries.length} / {apkEntries.length} ZIP girdisi gösteriliyor.</p>
+                  )}
                 </Panel>
               )}
               {m && (
@@ -378,7 +396,7 @@ export default function Overview({ project, onSelectKey }: Props) {
               <DexFilesPanel project={project} />
               <Panel title="Sınıflar" icon={<Boxes size={15} />} count={project.classes.length}>
                 <div className="class-list">
-                  {project.classes.map((g) => {
+                  {visibleClasses.map((g) => {
                     const first = g.methods.find((mm) => mm.hasCode) ?? g.methods[0];
                     return (
                       <button
@@ -393,6 +411,9 @@ export default function Overview({ project, onSelectKey }: Props) {
                       </button>
                     );
                   })}
+                  {project.classes.length > visibleClasses.length && (
+                    <p className="muted-note">İlk {visibleClasses.length} / {project.classes.length} sınıf gösteriliyor; tamamı için Program Ağacı'ndaki aramayı kullan.</p>
+                  )}
                 </div>
               </Panel>
             </>

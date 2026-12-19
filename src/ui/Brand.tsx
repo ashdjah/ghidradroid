@@ -5,7 +5,7 @@ export function BrandMark({ size = 26 }: { size?: number }) {
       <path
         d="M11 10l-4.5 6 4.5 6M21 10l4.5 6-4.5 6M18.2 8.2l-4.4 15.6"
         fill="none"
-        stroke="#0c0e12"
+        stroke="#ffffff"
         strokeWidth="2.4"
         strokeLinecap="round"
         strokeLinejoin="round"

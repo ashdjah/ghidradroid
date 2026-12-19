@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  Binary, BookOpen, Code2, Cpu, FileCode, LayoutDashboard, Loader2, Lock, MoreHorizontal,
+  Binary, BookOpen, Code2, Cpu, FileCode, LayoutDashboard, Lock, MoreHorizontal,
   PanelLeft, Search, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
-import { analyzeBytes, formatBytes, type Project } from './core/analyze';
+import { analyzeSource, formatBytes, type Project } from './core/analyze';
 import { base64ToBytes } from './core/bytes';
+import { fileSource, nativeSource, type AndroidFileBridge } from './core/platform-source';
+import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
 import { BrandMark } from './ui/Brand';
 import Landing from './ui/Landing';
 import Sidebar from './ui/Sidebar';
@@ -20,16 +22,13 @@ type ViewKey = 'overview' | 'code' | 'strings' | 'hex';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
-interface AndroidBridge {
-  openFile?: () => void;
-}
 interface GhidraDroidBridge {
-  onFile?: (name: string, base64: string) => void;
+  onFilePicked?: (name: string, size: number) => void;
   onError?: (message: string) => void;
 }
 declare global {
   interface Window {
-    AndroidBridge?: AndroidBridge;
+    AndroidBridge?: AndroidFileBridge;
     GhidraDroid?: GhidraDroidBridge;
   }
 }
@@ -48,7 +47,8 @@ function IconTab({ icon, label, count, active, onClick }: {
 
 export default function App() {
   const [project, setProject] = useState<Project | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [progress, setProgress] = useState<AnalysisProgress | null>(null);
+  const busy = progress !== null;
   const [view, setView] = useState<ViewKey>('overview');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hexTarget, setHexTarget] = useState<{ offset: number; len?: number; nonce: number } | null>(null);
@@ -71,11 +71,21 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const loadBytes = useCallback(async (name: string, data: Uint8Array) => {
-    setBusy('Dosya çözümleniyor…');
+  const loadSource = useCallback(async (name: string, source: ByteSource) => {
+    setProgress({ percent: 0, label: 'Dosya hazırlanıyor…' });
     await new Promise((r) => window.setTimeout(r, 30));
     try {
-      const p = await analyzeBytes(name, data);
+      const p = await analyzeSource(name, source, (next) => {
+        const percent = Math.max(0, Math.min(100, next.percent));
+        setProgress((prev) => {
+          if (prev && prev.percent > percent && prev.label !== next.label) return prev;
+          return {
+            percent: prev ? Math.max(prev.percent, percent) : percent,
+            label: next.label,
+            detail: next.detail,
+          };
+        });
+      });
       setProject(p);
       setSelectedKey(null);
       setHexTarget(null);
@@ -93,24 +103,33 @@ export default function App() {
     } catch (e) {
       setToast({ msg: `Dosya açılamadı: ${(e as Error).message}`, kind: 'err' });
     } finally {
-      setBusy(null);
+      setProgress(null);
     }
   }, []);
 
-  // Native Android bridge (SAF picker) → onFile(name, base64) / onError(message).
+  // Native Android bridge (SAF picker) → onFilePicked(name, size) / onError(message).
+  // Native keeps the picked file open and serves ranges through AndroidBridge.readChunk.
   useEffect(() => {
     window.GhidraDroid = {
-      onFile: (name: string, base64: string) => {
-        try {
-          void loadBytes(name, base64ToBytes(base64));
-        } catch (e) {
-          setToast({ msg: `Dosya verisi çözülemedi: ${(e as Error).message}`, kind: 'err' });
+      onFilePicked: (name: string, size: number) => {
+        if (!Number.isFinite(size) || size < 0) {
+          setToast({ msg: 'Dosya boyutu okunamadı', kind: 'err' });
+          return;
         }
+        const bridge = window.AndroidBridge;
+        if (!bridge?.readChunk) {
+          setToast({ msg: 'Native dosya köprüsü kullanılamıyor', kind: 'err' });
+          return;
+        }
+        void loadSource(name || 'file.bin', nativeSource(name || 'file.bin', size, bridge));
       },
-      onError: (message: string) => setToast({ msg: message || 'Dosya açılamadı', kind: 'err' }),
+      onError: (message: string) => {
+        setProgress(null);
+        setToast({ msg: message || 'Dosya açılamadı', kind: 'err' });
+      },
     };
     return () => { delete window.GhidraDroid; };
-  }, [loadBytes]);
+  }, [loadSource]);
 
   const openPicker = useCallback(() => {
     if (window.AndroidBridge?.openFile) {
@@ -121,11 +140,14 @@ export default function App() {
   }, []);
 
   const openDemo = useCallback((kind: 'apk' | 'so') => {
+    window.AndroidBridge?.closeFile?.();
     const b64 = kind === 'apk' ? demoApkBase64 : demoSoBase64;
-    void loadBytes(kind === 'apk' ? 'demo.apk' : 'libdemo.so', base64ToBytes(b64));
-  }, [loadBytes]);
+    const name = kind === 'apk' ? 'demo.apk' : 'libdemo.so';
+    void loadSource(name, memorySource(name, base64ToBytes(b64)));
+  }, [loadSource]);
 
   const closeProject = useCallback(() => {
+    window.AndroidBridge?.closeFile?.();
     setProject(null);
     setSelectedKey(null);
     setHexTarget(null);
@@ -170,17 +192,17 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [project]);
 
-  const onFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const openBrowserFile = useCallback((file: File) => {
+    window.AndroidBridge?.closeFile?.();
+    void loadSource(file.name, fileSource(file));
+  }, [loadSource]);
+
+  const onFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      await loadBytes(file.name, bytes);
-    } catch (err) {
-      setToast({ msg: `Dosya okunamadı: ${(err as Error).message}`, kind: 'err' });
-    }
+    openBrowserFile(file);
   };
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -197,9 +219,7 @@ export default function App() {
     setDragging(false);
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
-    void file.arrayBuffer().then((buf) => loadBytes(file.name, new Uint8Array(buf))).catch((err) => {
-      setToast({ msg: `Dosya okunamadı: ${(err as Error).message}`, kind: 'err' });
-    });
+    openBrowserFile(file);
   };
 
   const codeCount = project
@@ -355,7 +375,8 @@ export default function App() {
       ) : (
         <main className="main landing-wrap">
           <Landing
-            busy={!!busy}
+            busy={busy}
+            progress={progress}
             dragging={dragging}
             onOpenFile={openPicker}
             onOpenDemo={openDemo}
@@ -395,11 +416,24 @@ export default function App() {
         tabIndex={-1}
       />
 
-      {busy && (
+      {progress && (
         <div className="busy-overlay" role="status" aria-live="polite">
-          <div className="busy-card">
-            <Loader2 size={20} className="spin" />
-            <span>{busy}</span>
+          <div className="busy-card progress-card">
+            <div className="progress-head">
+              <span className="progress-label">{progress.label}</span>
+              <span className="progress-percent">{Math.round(progress.percent)}%</span>
+            </div>
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress.percent)}
+              aria-label={progress.label}
+            >
+              <div className="progress-fill" style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }} />
+            </div>
+            {progress.detail && <span className="progress-detail">{progress.detail}</span>}
           </div>
         </div>
       )}

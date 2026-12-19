@@ -10,6 +10,7 @@ interface Props {
 
 const BYTES_PER_ROW = 16;
 const ROWS_PER_PAGE = 24;
+const PAGE_BYTES = BYTES_PER_ROW * ROWS_PER_PAGE;
 
 function parseJump(text: string): number | null {
   const t = text.trim();
@@ -21,38 +22,78 @@ function parseJump(text: string): number | null {
 }
 
 export default function HexView({ project, target }: Props) {
-  const total = project.bytes.length;
+  const total = Math.max(project.size, project.bytes.length);
+  const lazy = project.bytes.length === 0 && typeof project.readRange === 'function';
   const [base, setBase] = useState(0);
   const [jump, setJump] = useState('');
   const [range, setRange] = useState<{ offset: number; len: number } | null>(null);
   const [jumpError, setJumpError] = useState(false);
+  const [page, setPage] = useState<{ base: number; bytes: Uint8Array } | null>(null);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const lastRowBase = Math.max(0, Math.floor(Math.max(0, total - 1) / BYTES_PER_ROW) * BYTES_PER_ROW);
-  const pageBytes = BYTES_PER_ROW * ROWS_PER_PAGE;
-  const maxBase = Math.max(0, Math.floor(Math.max(0, lastRowBase) / pageBytes) * pageBytes);
+  const maxBase = Math.max(0, Math.floor(Math.max(0, lastRowBase) / PAGE_BYTES) * PAGE_BYTES);
 
   useEffect(() => {
     if (!target) return;
     const clamped = Math.min(Math.max(0, target.offset), Math.max(0, total - 1));
-    setBase(Math.floor(clamped / pageBytes) * pageBytes);
+    setBase(Math.floor(clamped / PAGE_BYTES) * PAGE_BYTES);
     setRange({ offset: clamped, len: Math.max(1, target.len ?? 1) });
     setJumpError(false);
-  }, [target, total, pageBytes]);
+  }, [target, total]);
+
+  useEffect(() => {
+    if (!lazy) {
+      setPageLoading(false);
+      setPageError(null);
+      return undefined;
+    }
+    const readRange = project.readRange;
+    if (!readRange) return undefined;
+    let cancelled = false;
+    setPageLoading(true);
+    setPageError(null);
+    const length = Math.min(PAGE_BYTES, Math.max(0, total - base));
+    readRange(base, length)
+      .then((bytes) => {
+        if (cancelled) return;
+        setPage({ base, bytes });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setPage(null);
+        setPageError(err instanceof Error ? err.message : 'Baytlar okunamadı');
+      })
+      .finally(() => {
+        if (!cancelled) setPageLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [lazy, project, base, total, reloadNonce]);
+
+  const pageBytes = useMemo<Uint8Array>(() => {
+    if (!lazy) return project.bytes.subarray(base, Math.min(total, base + PAGE_BYTES));
+    if (page && page.base === base) return page.bytes;
+    return new Uint8Array(0);
+  }, [lazy, project.bytes, base, total, page]);
 
   const rows = useMemo(() => {
     const out: { offset: number; bytes: number[]; vaddr?: number }[] = [];
-    const end = Math.min(total, base + pageBytes);
+    const end = base + pageBytes.length;
     for (let off = base; off < end; off += BYTES_PER_ROW) {
+      const startIdx = off - base;
+      const rowLen = Math.min(BYTES_PER_ROW, end - off);
       const bytes: number[] = [];
-      for (let i = off; i < Math.min(end, off + BYTES_PER_ROW); i++) bytes.push(project.bytes[i]);
+      for (let i = 0; i < rowLen; i++) bytes.push(pageBytes[startIdx + i]);
       const vaddr = project.elf ? elfOffsetToVaddr(project.elf, off) : undefined;
       out.push({ offset: off, bytes, vaddr });
     }
     return out;
-  }, [project, base, pageBytes, total]);
+  }, [base, pageBytes, project.elf]);
 
   const goToBase = (b: number) => {
-    setBase(Math.min(maxBase, Math.max(0, Math.floor(b / pageBytes) * pageBytes)));
+    setBase(Math.min(maxBase, Math.max(0, Math.floor(b / PAGE_BYTES) * PAGE_BYTES)));
   };
 
   const applyJump = () => {
@@ -63,14 +104,14 @@ export default function HexView({ project, target }: Props) {
     }
     setJumpError(false);
     setRange({ offset: off, len: 1 });
-    setBase(Math.floor(off / pageBytes) * pageBytes);
+    setBase(Math.floor(off / PAGE_BYTES) * PAGE_BYTES);
     setJump('');
   };
 
   const isHit = (off: number): boolean => !!range && off >= range.offset && off < range.offset + range.len;
-  const pageEnd = Math.min(total, base + rows.length * BYTES_PER_ROW);
+  const pageEnd = Math.min(total, base + PAGE_BYTES);
   const noPrev = base <= 0;
-  const noNext = base + pageBytes >= total;
+  const noNext = base + PAGE_BYTES >= total;
 
   return (
     <div className="view">
@@ -87,7 +128,7 @@ export default function HexView({ project, target }: Props) {
             <button
               type="button"
               className="icon-btn"
-              onClick={() => goToBase(base - pageBytes)}
+              onClick={() => goToBase(base - PAGE_BYTES)}
               disabled={noPrev}
               aria-label="Önceki sayfa"
             >
@@ -96,7 +137,7 @@ export default function HexView({ project, target }: Props) {
             <button
               type="button"
               className="icon-btn"
-              onClick={() => goToBase(base + pageBytes)}
+              onClick={() => goToBase(base + PAGE_BYTES)}
               disabled={noNext}
               aria-label="Sonraki sayfa"
             >
@@ -132,6 +173,7 @@ export default function HexView({ project, target }: Props) {
             </span>
           )}
           {jumpError && <span className="hex-error">Geçersiz ofset — dosya 0x0 ile 0x{Math.max(0, total - 1).toString(16)} arasında.</span>}
+          {pageError && <span className="hex-error">Sayfa okunamadı: {pageError}</span>}
         </div>
         <div className="hex-scroll">
           <div className="hex-table">
@@ -145,6 +187,20 @@ export default function HexView({ project, target }: Props) {
               </span>
               <span className="hex-ascii">ASCII</span>
             </div>
+            {pageLoading && rows.length === 0 && (
+              <div className="hex-empty">
+                Sayfa yükleniyor… <span className="mono dim">0x{base.toString(16).padStart(8, '0')}</span>
+              </div>
+            )}
+            {pageError && rows.length === 0 && (
+              <div className="hex-empty">
+                {pageError}{' '}
+                <button type="button" className="btn btn-small" onClick={() => setReloadNonce((n) => n + 1)}>Yeniden dene</button>
+              </div>
+            )}
+            {!pageLoading && !pageError && rows.length === 0 && total === 0 && (
+              <div className="hex-empty">Dosya boş.</div>
+            )}
             {rows.map((r) => (
               <div className={`hex-row${range && r.offset <= range.offset && range.offset < r.offset + BYTES_PER_ROW ? ' hit-row' : ''}`} key={r.offset}>
                 <span className="hex-off">0x{r.offset.toString(16).padStart(8, '0')}</span>
@@ -173,7 +229,6 @@ export default function HexView({ project, target }: Props) {
                 </span>
               </div>
             ))}
-            {rows.length === 0 && <div className="hex-empty">Dosya boş.</div>}
           </div>
         </div>
       </div>

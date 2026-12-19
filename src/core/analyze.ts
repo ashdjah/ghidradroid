@@ -4,10 +4,15 @@
  */
 
 import {
-  methodLabelFromRef, parseFieldRef, scanDexRefs, shortClass,
-  type DexClass, type DexFile, type DexMethod,
+  methodLabelFromRef, parseDex, parseFieldRef, scanDexRefs, shortClass,
+  type DexClass, type DexFile, type DexMethod, type RawRef,
 } from './dex';
-import { inspectApk, looksLikeApk, type ApkInfo } from './apk';
+import { inspectApkStreaming, type ApkInfo } from './apk';
+import { openZip, type ZipArchive } from './zip';
+import {
+  createProgress, memorySource, readExactAt,
+  type ByteSource, type ProgressFn, type ProgressReporter,
+} from './source';
 import type { ManifestInfo } from './axml';
 import { disasm } from './capstone';
 import {
@@ -94,6 +99,8 @@ export interface Project {
   formatLabel: string;
   size: number;
   bytes: Uint8Array;
+  /** Lazy range reader for source-backed files (APK bytes are not kept in memory). */
+  readRange?: (offset: number, length: number) => Promise<Uint8Array>;
   arch: string;
   cards: OverviewCard[];
   manifest?: ManifestInfo;
@@ -160,14 +167,27 @@ function dexSectionKind(name: string): SectionKind {
   return 'other';
 }
 
-function dexStrings(dexes: DexFile[], singleDex: boolean): ProjectString[] {
+const MAX_PROJECT_STRINGS = 400_000;
+const RAW_READ_LIMIT = 48 * 1024 * 1024;
+const MAX_WHOLE_FILE = 192 * 1024 * 1024;
+const MAX_XREF_SCAN_METHODS = 60_000;
+const MAX_XREF_ENTRIES = 150_000;
+const XREF_CHUNK_METHODS = 1_500;
+
+function stripDir(name: string): string {
+  return name.replace(/^.*[\\/]/, '');
+}
+
+function dexStringsLimited(dexes: DexFile[], singleDex: boolean, maxUnique: number): { strings: ProjectString[]; dropped: number } {
   const map = new Map<string, ProjectString>();
+  let dropped = 0;
   for (const dex of dexes) {
     for (let i = 0; i < dex.strings.length; i++) {
       const text = dex.strings[i];
       if (!text) continue;
       let s = map.get(text);
       if (!s) {
+        if (map.size >= maxUnique) { dropped++; continue; }
         s = {
           text, count: 0, source: 'dex', size: text.length, xrefs: 0,
           offset: singleDex ? dex.stringOffsets[i] : undefined,
@@ -178,26 +198,28 @@ function dexStrings(dexes: DexFile[], singleDex: boolean): ProjectString[] {
       s.count++;
     }
   }
-  return [...map.values()];
+  return { strings: [...map.values()], dropped };
+}
+
+function rawRefToEntry(raw: RawRef, definedMethods: Map<string, MethodInfo>): XrefEntry {
+  let targetLabel: string;
+  if (raw.kind === 'call') targetLabel = methodLabelFromRef(raw.target);
+  else if (raw.kind === 'field') {
+    const f = parseFieldRef(raw.target);
+    targetLabel = f ? `${shortClass(f.classType)}.${f.name}` : raw.target;
+  } else if (raw.kind === 'type') targetLabel = shortClass(raw.target);
+  else targetLabel = raw.target;
+  return {
+    fromKey: raw.fromRef, fromLabel: raw.fromLabel, addr: raw.addr, kind: raw.kind,
+    targetKey: raw.target, targetLabel,
+    targetInProject: raw.kind === 'call' && definedMethods.has(raw.target),
+  };
 }
 
 function dexXrefEntries(dexes: DexFile[], definedMethods: Map<string, MethodInfo>): XrefEntry[] {
   const out: XrefEntry[] = [];
   for (const dex of dexes) {
-    for (const raw of scanDexRefs(dex)) {
-      let targetLabel: string;
-      if (raw.kind === 'call') targetLabel = methodLabelFromRef(raw.target);
-      else if (raw.kind === 'field') {
-        const f = parseFieldRef(raw.target);
-        targetLabel = f ? `${shortClass(f.classType)}.${f.name}` : raw.target;
-      } else if (raw.kind === 'type') targetLabel = shortClass(raw.target);
-      else targetLabel = raw.target;
-      out.push({
-        fromKey: raw.fromRef, fromLabel: raw.fromLabel, addr: raw.addr, kind: raw.kind,
-        targetKey: raw.target, targetLabel,
-        targetInProject: raw.kind === 'call' && definedMethods.has(raw.target),
-      });
-    }
+    for (const raw of scanDexRefs(dex)) out.push(rawRefToEntry(raw, definedMethods));
   }
   return out;
 }
@@ -240,7 +262,9 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project
     classes.push({ cls, dexName: dex.name, dexIndex: dex.index, methods: list });
   }
   const xrefs = makeXrefIndex(dexXrefEntries([dex], methods));
-  const strings = dexStrings([dex], true);
+  const { strings, dropped } = dexStringsLimited([dex], true, MAX_PROJECT_STRINGS);
+  const warnings: string[] = [];
+  if (dropped > 0) warnings.push(`Dize havuzu sınırı: ${dropped.toLocaleString('en-US')} benzersiz dize atlandı`);
   for (const s of strings) s.xrefs = xrefs.stringUses.get(s.text)?.length ?? 0;
   const sections: SectionItem[] = dex.sections.map((s) => ({
     name: s.name, offset: s.offset, size: s.size, kind: dexSectionKind(s.name),
@@ -271,34 +295,113 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project
     strings,
     sections,
     xrefs,
-    warnings: [],
+    warnings,
     analyzedAt: Date.now(),
     durationMs: 0,
   };
   return project;
 }
 
-function buildApkProject(name: string, bytes: Uint8Array, apk: ApkInfo): Project {
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+interface BuildApkOptions {
+  size: number;
+  readRange: (offset: number, length: number) => Promise<Uint8Array>;
+  report: (percent: number, label: string, detail?: string) => void;
+}
+
+async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildApkOptions): Promise<Project> {
   const classes: ClassGroup[] = [];
   const methods = new Map<string, MethodInfo>();
   const seenClasses = new Set<string>();
   const seenMethods = new Set<string>();
-  for (const dex of apk.dexes) {
+  const totalClasses = apk.dexes.reduce((n, d) => n + d.classes.length, 0);
+  let processedClasses = 0;
+  let lastYield = Date.now();
+  opts.report(81, 'Sınıflar ve metinler dizinleniyor', `${totalClasses.toLocaleString('en-US')} sınıf`);
+
+  for (let di = 0; di < apk.dexes.length; di++) {
+    const dex = apk.dexes[di];
     for (const cls of dex.classes) {
-      if (seenClasses.has(cls.descriptor)) continue;
-      seenClasses.add(cls.descriptor);
-      const list: MethodInfo[] = [];
-      for (const m of [...cls.directMethods, ...cls.virtualMethods]) {
-        const mi = methodToInfo(m, dex, cls);
-        list.push(mi);
-        if (!seenMethods.has(mi.key)) { seenMethods.add(mi.key); methods.set(mi.key, mi); }
+      processedClasses++;
+      if (!seenClasses.has(cls.descriptor)) {
+        seenClasses.add(cls.descriptor);
+        const list: MethodInfo[] = [];
+        const directCount = cls.directMethods.length;
+        const total = directCount + cls.virtualMethods.length;
+        for (let mi = 0; mi < total; mi++) {
+          const m = mi < directCount ? cls.directMethods[mi] : cls.virtualMethods[mi - directCount];
+          const info = methodToInfo(m, dex, cls);
+          list.push(info);
+          if (!seenMethods.has(info.key)) { seenMethods.add(info.key); methods.set(info.key, info); }
+        }
+        classes.push({ cls, dexName: dex.name, dexIndex: dex.index, methods: list });
       }
-      classes.push({ cls, dexName: dex.name, dexIndex: dex.index, methods: list });
+      if (processedClasses % 400 === 0 || processedClasses === totalClasses) {
+        const fraction = totalClasses > 0 ? processedClasses / totalClasses : 1;
+        opts.report(81 + 7 * fraction, 'Sınıflar ve metinler dizinleniyor',
+          `${processedClasses.toLocaleString('en-US')} / ${totalClasses.toLocaleString('en-US')} sınıf`);
+        if (Date.now() - lastYield > 40) {
+          await yieldToEventLoop();
+          lastYield = Date.now();
+        }
+      }
     }
   }
-  const xrefs = makeXrefIndex(dexXrefEntries(apk.dexes, methods));
-  const strings = dexStrings(apk.dexes, false);
+
+  opts.report(88, 'Metinler dizinleniyor', `${apk.dexes.length} DEX`);
+  await yieldToEventLoop();
+  const { strings, dropped } = dexStringsLimited(apk.dexes, false, MAX_PROJECT_STRINGS);
+  const warnings = [...apk.warnings, ...(apk.manifest?.warnings ?? [])];
+  if (dropped > 0) {
+    warnings.push(`Dize havuzu sınırı: ${dropped.toLocaleString('en-US')} benzersiz dize atlandı (ilk ${MAX_PROJECT_STRINGS.toLocaleString('en-US')} tutuldu)`);
+  }
+
+  // Xref scan is chunked so the progress bar paints and the WebView stays responsive.
+  const totalMethodsAll = apk.dexes.reduce((n, d) => n + d.methods.length, 0);
+  const scanCapMethods = Math.min(totalMethodsAll, MAX_XREF_SCAN_METHODS);
+  const xrefEntries: XrefEntry[] = [];
+  let scannedMethods = 0;
+  let scanLimited = false;
+  const reportScan = (): void => {
+    opts.report(90 + 9 * Math.min(1, scannedMethods / Math.max(1, scanCapMethods)), 'Çapraz başvurular taranıyor',
+      `${xrefEntries.length.toLocaleString('tr-TR')} başvuru · ${scannedMethods.toLocaleString('tr-TR')} metot`);
+  };
+  reportScan();
+  outer: for (const dex of apk.dexes) {
+    for (let start = 0; start < dex.methods.length; start += XREF_CHUNK_METHODS) {
+      const remainingMethods = MAX_XREF_SCAN_METHODS - scannedMethods;
+      const remainingRefs = MAX_XREF_ENTRIES - xrefEntries.length;
+      if (remainingMethods <= 0 || remainingRefs <= 0) { scanLimited = true; break outer; }
+      const end = Math.min(dex.methods.length, start + XREF_CHUNK_METHODS, start + remainingMethods);
+      const chunk = scanDexRefs(dex, { from: start, to: end, maxRefs: remainingRefs });
+      for (const raw of chunk) xrefEntries.push(rawRefToEntry(raw, methods));
+      // Release decoded instruction caches; CodeView reparses a method on demand.
+      for (let mi = start; mi < end; mi++) {
+        const scanned = dex.methods[mi];
+        scanned.codeLoaded = false;
+        scanned.code = undefined;
+      }
+      scannedMethods += end - start;
+      reportScan();
+      await yieldToEventLoop();
+      if (xrefEntries.length >= MAX_XREF_ENTRIES) { scanLimited = true; break outer; }
+      if (scannedMethods >= MAX_XREF_SCAN_METHODS) {
+        if (scannedMethods < totalMethodsAll) scanLimited = true;
+        break outer;
+      }
+    }
+  }
+  if (scanLimited || (scannedMethods < totalMethodsAll && scanCapMethods < totalMethodsAll)) {
+    warnings.push(`Çapraz başvuru taraması büyük dosya için sınırlandı (${xrefEntries.length.toLocaleString('tr-TR')} başvuru, ${scannedMethods.toLocaleString('tr-TR')}/${totalMethodsAll.toLocaleString('tr-TR')} metot)`);
+  }
+  const xrefs = makeXrefIndex(xrefEntries);
+  opts.report(99, 'Dizin hazırlanıyor');
+  await yieldToEventLoop();
   for (const s of strings) s.xrefs = xrefs.stringUses.get(s.text)?.length ?? 0;
+
   const multiDex = apk.dexes.length > 1;
   const sections: SectionItem[] = [];
   for (const dex of apk.dexes) {
@@ -314,21 +417,21 @@ function buildApkProject(name: string, bytes: Uint8Array, apk: ApkInfo): Project
   const cards: OverviewCard[] = [
     { label: 'Application', value: m?.appLabel || m?.packageName || name, hint: m?.packageName },
     { label: 'Version', value: m?.versionName ? `${m.versionName}${m.versionCode !== undefined ? ` (${m.versionCode})` : ''}` : '—', hint: 'versionName (versionCode)' },
-    { label: 'Size', value: formatBytes(bytes.length), hint: `${apk.entries.length} ZIP entries` },
+    { label: 'Size', value: formatBytes(opts.size), hint: `${apk.entries.length} ZIP entries` },
     { label: 'SDK', value: m ? `${m.minSdk ?? '?'} → ${m.targetSdk ?? '?'}` : '—', hint: 'minSdk → targetSdk' },
     { label: 'DEX files', value: String(apk.dexes.length), hint: apk.dexNames.join(', ') || 'none' },
     { label: 'Classes', value: String(classes.length), hint: `${methodCount} methods` },
     { label: 'Strings', value: String(strings.length), hint: 'DEX string pool' },
     { label: 'Native libs', value: String(apk.nativeLibs.length), hint: abis.length ? abis.join(', ') : 'none' },
   ];
-  const warnings = [...apk.warnings, ...(m?.warnings ?? [])];
   return {
     id: `apk-${Date.now()}`,
     name,
     format: 'apk',
     formatLabel: 'Android APK',
-    size: bytes.length,
-    bytes,
+    size: opts.size,
+    bytes: new Uint8Array(0),
+    readRange: opts.readRange,
     arch: apk.nativeLibs.length ? 'Dalvik bytecode + native' : 'Dalvik bytecode',
     cards,
     manifest: m,
@@ -513,30 +616,144 @@ function buildRawProject(name: string, bytes: Uint8Array): Project {
   };
 }
 
-/** Detect the format and build a Project model. */
-export async function analyzeBytes(name: string, data: Uint8Array): Promise<Project> {
-  const started = Date.now();
-  const bytes = data;
-  let project: Project;
-  const isDex = bytes.length >= 8 && bytes[0] === 0x64 && bytes[1] === 0x65 && bytes[2] === 0x78 && bytes[3] === 0x0a;
-  const isElf = bytes.length >= 4 && bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46;
+async function readSourceBytes(
+  source: ByteSource,
+  reporter: ProgressReporter,
+  startPercent: number,
+  endPercent: number,
+  label: string,
+  maxBytes = Number.POSITIVE_INFINITY,
+): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+  const limit = Math.max(0, Math.floor(Math.min(source.size, maxBytes)));
+  const span = endPercent - startPercent;
+  const bytes = await readExactAt(source, 0, limit, (done, all) => {
+    reporter.report(startPercent + span * (all > 0 ? done / all : 1), label, `${formatBytes(done)} / ${formatBytes(all)}`);
+  });
+  return { bytes, truncated: bytes.length < source.size };
+}
+
+async function fallbackRaw(name: string, source: ByteSource, message: string, reporter: ProgressReporter): Promise<Project> {
+  let prefix: Uint8Array = new Uint8Array(0);
+  let note = message;
   try {
+    const len = Math.min(source.size, 8 * 1024 * 1024);
+    if (len > 0) prefix = await readExactAt(source, 0, len);
+  } catch (readErr) {
+    prefix = new Uint8Array(0);
+    note = `${message}; raw read failed: ${(readErr as Error).message}`;
+  }
+  reporter.report(96, 'Ham veri olarak gösteriliyor', note);
+  const raw = buildRawProject(name, prefix);
+  raw.size = source.size;
+  const sizeCard = raw.cards.find((c) => c.label === 'Size');
+  if (sizeCard) {
+    sizeCard.value = formatBytes(source.size);
+    sizeCard.hint = `${source.size.toLocaleString('en-US')} bytes · önizleme ${formatBytes(prefix.length)}`;
+  }
+  raw.warnings.push(`Analysis failed (${message}); showing raw data`);
+  return raw;
+}
+
+/**
+ * Analyze any supported file through a chunked ByteSource (Android bridge,
+ * browser File or in-memory sample). Progress is determinate and monotonic.
+ */
+export async function analyzeSource(name: string, source: ByteSource, onProgress?: ProgressFn): Promise<Project> {
+  const started = Date.now();
+  const reporter = createProgress(onProgress);
+  reporter.force(0, 'Dosya okunuyor', `${formatBytes(source.size)} · ${source.name}`);
+  let project: Project | null = null;
+  try {
+    const headLen = Math.min(112, Math.max(0, source.size));
+    const head = headLen > 0 ? await readExactAt(source, 0, headLen) : new Uint8Array(0);
+    const isDex = head.length >= 8 && head[0] === 0x64 && head[1] === 0x65 && head[2] === 0x78 && head[3] === 0x0a;
+    const isElf = head.length >= 4 && head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46;
+    const isZipMagic = head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b
+      && (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07);
+
     if (isDex) {
-      const { parseDex } = await import('./dex');
-      project = buildDexProject(name, bytes, parseDex(bytes, name.replace(/^.*[\\/]/, ''), 0));
+      if (source.size > MAX_WHOLE_FILE) throw new Error(`DEX dosyası çok büyük (${formatBytes(source.size)})`);
+      reporter.report(2, 'DEX okunuyor', formatBytes(source.size));
+      const { bytes } = await readSourceBytes(source, reporter, 2, 70, 'DEX okunuyor');
+      reporter.force(76, 'DEX çözümleniyor', stripDir(name));
+      await yieldToEventLoop();
+      project = buildDexProject(name, bytes, parseDex(bytes, stripDir(name), 0));
     } else if (isElf) {
+      if (source.size > MAX_WHOLE_FILE) throw new Error(`ELF dosyası çok büyük (${formatBytes(source.size)})`);
+      reporter.report(2, 'ELF okunuyor', formatBytes(source.size));
+      const { bytes } = await readSourceBytes(source, reporter, 2, 70, 'ELF okunuyor');
+      reporter.force(76, 'ELF çözümleniyor', stripDir(name));
+      await yieldToEventLoop();
       project = await buildElfProject(name, bytes);
-    } else if (looksLikeApk(bytes)) {
-      project = buildApkProject(name, bytes, inspectApk(bytes, name));
-    } else {
+    } else if (isZipMagic) {
+      // Open the ZIP directory once; if it is not an APK, fall through to raw.
+      reporter.report(2, 'ZIP dizini okunuyor');
+      let archive: ZipArchive | null = null;
+      try {
+        archive = await openZip(source, {
+          maxEntries: 20000,
+          onDirectoryProgress: (done, total) => reporter.report(
+            2 + 8 * (total > 0 ? done / total : 1),
+            'ZIP dizini okunuyor',
+            `${formatBytes(done)} / ${formatBytes(total)}`,
+          ),
+        });
+      } catch (zipErr) {
+        // A corrupt or unreadable ZIP is handled as raw data below.
+        archive = null;
+        reporter.report(8, 'ZIP dizini okunamadı', (zipErr as Error).message);
+      }
+      const isApk = archive !== null
+        && archive.entries.some((e) => e.name === 'AndroidManifest.xml' || /^classes\d*\.dex$/.test(e.name));
+      if (isApk && archive) {
+        reporter.force(12, 'ZIP dizini hazır', `${archive.entries.length} giriş · ${formatBytes(source.size)}`);
+        await yieldToEventLoop();
+        const readRange = (offset: number, length: number): Promise<Uint8Array> => source.read(offset, length);
+        const apk = await inspectApkStreaming(source, name, {
+          archive,
+          startPercent: 12,
+          endPercent: 80,
+          onProgress: (percent, label, detail) => reporter.report(percent, label, detail),
+        });
+        reporter.force(81, 'Sınıflar ve metinler dizinleniyor');
+        await yieldToEventLoop();
+        project = await buildApkProjectStreaming(name, apk, {
+          size: source.size,
+          readRange,
+          report: (percent, label, detail) => reporter.report(percent, label, detail),
+        });
+        project.readRange = readRange;
+      }
+    }
+
+    if (!project) {
+      reporter.report(15, 'Ham veri okunuyor', `${formatBytes(Math.min(source.size, RAW_READ_LIMIT))} / ${formatBytes(source.size)}`);
+      const { bytes, truncated } = await readSourceBytes(source, reporter, 15, 88, 'Ham veri okunuyor', RAW_READ_LIMIT);
+      await yieldToEventLoop();
+      reporter.report(92, 'Ham veri çözümleniyor');
       project = buildRawProject(name, bytes);
+      project.size = source.size;
+      if (truncated) {
+        const sizeCard = project.cards.find((c) => c.label === 'Size');
+        if (sizeCard) {
+          sizeCard.value = formatBytes(source.size);
+          sizeCard.hint = `${source.size.toLocaleString('en-US')} bytes · ilk ${formatBytes(bytes.length)} çözümlendi`;
+        }
+        project.warnings.push(`Dosya büyük; yalnızca ilk ${formatBytes(bytes.length)} çözümlendi`);
+      }
     }
   } catch (e) {
-    project = buildRawProject(name, bytes);
-    project.warnings.push(`Analysis failed (${(e as Error).message}); showing raw data`);
+    project = await fallbackRaw(name, source, (e as Error).message, reporter);
   }
+  project.size = source.size;
   project.durationMs = Date.now() - started;
+  reporter.force(100, 'Tamamlandı', `${formatBytes(source.size)} · ${project.formatLabel}`);
   return project;
+}
+
+/** Analyze in-memory bytes through the same streaming pipeline. */
+export async function analyzeBytes(name: string, data: Uint8Array): Promise<Project> {
+  return analyzeSource(name, memorySource(name, data));
 }
 
 export interface AnnotatedInsn {

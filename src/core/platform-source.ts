@@ -1,0 +1,77 @@
+/** Browser File and Android bridge adapters that expose files as chunked ByteSources. */
+
+import { base64ToBytes } from './bytes';
+import type { ByteSource } from './source';
+
+export interface AndroidFileBridge {
+  openFile?: () => void;
+  readChunk?: (offset: number, length: number) => string | null;
+  closeFile?: () => void;
+}
+
+const CHUNK_BYTES = 256 * 1024;
+
+function clampRange(size: number, offset: number, length: number): { start: number; want: number } {
+  const start = Math.max(0, Math.min(size, Math.floor(offset)));
+  const want = Math.max(0, Math.min(Math.floor(length), size - start));
+  return { start, want };
+}
+
+/** Reads a browser File in slices; the whole file is never loaded into one buffer. */
+export function fileSource(file: File): ByteSource {
+  return {
+    name: file.name,
+    size: file.size,
+    async read(offset, length) {
+      const { start, want } = clampRange(file.size, offset, length);
+      if (want === 0) return new Uint8Array(0);
+      const out = new Uint8Array(want);
+      let filled = 0;
+      while (filled < want) {
+        const n = Math.min(CHUNK_BYTES, want - filled);
+        const buf = await file.slice(start + filled, start + filled + n).arrayBuffer();
+        if (buf.byteLength === 0) break;
+        const chunk = new Uint8Array(buf);
+        const copy = Math.min(chunk.length, want - filled);
+        out.set(chunk.subarray(0, copy), filled);
+        filled += copy;
+        if (chunk.length < n) break;
+      }
+      return filled === want ? out : out.subarray(0, filled);
+    },
+  };
+}
+
+/**
+ * Reads a file opened by the native Android picker through AndroidBridge.readChunk.
+ * The native side returns base64 for each range, an empty string at EOF, or a
+ * string that starts with "!" to signal an error.
+ */
+export function nativeSource(name: string, size: number, bridge: AndroidFileBridge): ByteSource {
+  return {
+    name,
+    size,
+    async read(offset, length) {
+      const readChunk = bridge.readChunk;
+      if (!readChunk) throw new Error('Native dosya köprüsü kullanılamıyor');
+      const { start, want } = clampRange(size, offset, length);
+      if (want === 0) return new Uint8Array(0);
+      const out = new Uint8Array(want);
+      let filled = 0;
+      while (filled < want) {
+        const n = Math.min(CHUNK_BYTES, want - filled);
+        const raw = readChunk(start + filled, n);
+        if (raw === null || raw === undefined) throw new Error('Dosya okunamadı');
+        if (raw === '') break;
+        if (raw.startsWith('!')) throw new Error(raw.slice(1) || 'Dosya okunamadı');
+        const chunk = base64ToBytes(raw);
+        const copy = Math.min(chunk.length, want - filled);
+        out.set(chunk.subarray(0, copy), filled);
+        filled += copy;
+        if (chunk.length < n) break;
+      }
+      if (filled === 0) return new Uint8Array(0);
+      return filled === want ? out : out.subarray(0, filled);
+    },
+  };
+}

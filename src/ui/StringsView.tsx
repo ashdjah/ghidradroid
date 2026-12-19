@@ -9,7 +9,7 @@ interface Props {
   onSelectKey: (key: string) => void;
 }
 
-const MAX_ROWS = 400;
+const PAGE_ROWS = 400;
 
 function Highlighted({ text, query }: { text: string; query: string }) {
   const q = query.trim();
@@ -33,14 +33,20 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_ROWS);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!focus) return;
     setQuery(focus.text);
     setExpanded(focus.text);
+    setVisibleCount(PAGE_ROWS);
     window.setTimeout(() => inputRef.current?.focus(), 30);
   }, [focus]);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_ROWS);
+  }, [query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -48,7 +54,7 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
     return project.strings.filter((s) => s.text.toLowerCase().includes(q));
   }, [project.strings, query]);
 
-  const rows = filtered.slice(0, MAX_ROWS);
+  const rows = filtered.slice(0, visibleCount);
 
   const copy = (s: ProjectString) => {
     void navigator.clipboard?.writeText(s.text).then(() => {
@@ -173,9 +179,16 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
                 </div>
               );
             })}
-            {filtered.length > MAX_ROWS && (
+            {filtered.length > rows.length && (
               <div className="list-note">
-                {filtered.length} sonuçtan ilk {MAX_ROWS} tanesi gösteriliyor. Listeyi daraltmak için aramayı kullan.
+                {filtered.length} sonuçtan ilk {rows.length} tanesi gösteriliyor.{' '}
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() => setVisibleCount((n) => n + PAGE_ROWS)}
+                >
+                  Daha fazla göster (+{Math.min(PAGE_ROWS, filtered.length - rows.length)})
+                </button>
               </div>
             )}
           </div>

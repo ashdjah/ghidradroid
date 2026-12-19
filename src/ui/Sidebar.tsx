@@ -10,6 +10,11 @@ interface Props {
   onSelect: (key: string) => void;
 }
 
+const CLASS_LIMIT_BROWSE = 300;
+const CLASS_LIMIT_SEARCH = 400;
+const METHOD_LIMIT_EXPANDED = 300;
+const METHOD_LIMIT_SEARCH = 30;
+
 function methodShortLabel(info: ClassGroup['methods'][number], group: ClassGroup): string {
   const prefix = `${group.cls.simpleName}.`;
   return info.label.startsWith(prefix) ? info.label.slice(prefix.length) : info.label;
@@ -113,11 +118,15 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
       )}
 
       <div className="side-scroll">
-        {(project.format === 'apk' || project.format === 'dex') && (
+        {(project.format === 'apk' || project.format === 'dex') && (() => {
+          const classLimit = q ? CLASS_LIMIT_SEARCH : CLASS_LIMIT_BROWSE;
+          const visibleGroups = groups.slice(0, classLimit);
+          return (
           <>
             {groups.length === 0 && <div className="side-empty">Eşleşen sınıf veya metot yok.</div>}
-            {groups.map(({ g, methods }) => {
+            {visibleGroups.map(({ g, methods }) => {
               const open = q ? true : expanded.has(g.cls.descriptor);
+              const visibleMethods = methods.slice(0, q ? METHOD_LIMIT_SEARCH : METHOD_LIMIT_EXPANDED);
               return (
                 <div className="tree-class" key={g.cls.descriptor}>
                   <button
@@ -136,7 +145,7 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
                   </button>
                   {open && (
                     <div className="tree-methods">
-                      {methods.map((m) => (
+                      {visibleMethods.map((m) => (
                         <button
                           type="button"
                           key={m.key}
@@ -152,14 +161,25 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
                           {m.isStatic && <span className="mini-dot" title="static" />}
                         </button>
                       ))}
+                      {methods.length > visibleMethods.length && (
+                        <div className="tree-nomethods">İlk {visibleMethods.length} / {methods.length} metot gösteriliyor.</div>
+                      )}
                       {methods.length === 0 && <div className="tree-nomethods">metot yok</div>}
                     </div>
                   )}
                 </div>
               );
             })}
+            {groups.length > visibleGroups.length && (
+              <div className="side-empty">
+                {q
+                  ? `İlk ${visibleGroups.length} / ${groups.length} sonuç gösteriliyor; aramayı daraltın.`
+                  : `İlk ${visibleGroups.length} / ${groups.length} sınıf gösteriliyor; daraltmak için arama yapın.`}
+              </div>
+            )}
           </>
-        )}
+          );
+        })()}
 
         {project.format === 'elf' && project.elf && (
           <>

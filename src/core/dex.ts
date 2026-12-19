@@ -730,23 +730,44 @@ function declOrder(insn: DalvikInsn): 'call' | 'field' | 'string' | 'type' | nul
   return null;
 }
 
-/** Scan all defined methods of a dex and collect outgoing references. */
-export function scanDexRefs(dex: DexFile): RawRef[] {
+export interface ScanDexRefsOptions {
+  /** First method index to scan (inclusive). Defaults to 0. */
+  from?: number;
+  /** Last method index to scan (exclusive). Defaults to dex.methods.length. */
+  to?: number;
+  /** Stop after collecting this many refs. Unlimited by default. */
+  maxRefs?: number;
+  onProgress?: (scanned: number, total: number) => void;
+}
+
+/** Scan defined methods of a dex and collect outgoing references. */
+export function scanDexRefs(dex: DexFile, opts?: ScanDexRefsOptions): RawRef[] {
   const out: RawRef[] = [];
-  for (const m of dex.methods) {
+  const from = Math.max(0, Math.min(dex.methods.length, opts?.from ?? 0));
+  const to = Math.max(from, Math.min(dex.methods.length, opts?.to ?? dex.methods.length));
+  const maxRefs = opts?.maxRefs ?? Number.POSITIVE_INFINITY;
+  const total = to - from;
+  for (let mi = from; mi < to; mi++) {
+    if (out.length >= maxRefs) break;
+    const m = dex.methods[mi];
     const code = getMethodCode(dex, m);
-    if (!code) continue;
-    for (const insn of code.insns) {
-      if (insn.isPayload || insn.index === undefined) continue;
-      const kind = declOrder(insn);
-      if (!kind) continue;
-      let target: string | undefined;
-      if (kind === 'call') target = dex.methodRefs[insn.index]?.ref;
-      else if (kind === 'field') target = dex.fieldRefs[insn.index]?.ref;
-      else if (kind === 'string') target = dex.strings[insn.index];
-      else if (kind === 'type') target = dex.types[insn.index];
-      if (target === undefined) continue;
-      out.push({ fromRef: m.ref, fromLabel: m.label, addr: insn.addr, kind, target });
+    if (code) {
+      for (const insn of code.insns) {
+        if (insn.isPayload || insn.index === undefined) continue;
+        const kind = declOrder(insn);
+        if (!kind) continue;
+        let target: string | undefined;
+        if (kind === 'call') target = dex.methodRefs[insn.index]?.ref;
+        else if (kind === 'field') target = dex.fieldRefs[insn.index]?.ref;
+        else if (kind === 'string') target = dex.strings[insn.index];
+        else if (kind === 'type') target = dex.types[insn.index];
+        if (target === undefined) continue;
+        out.push({ fromRef: m.ref, fromLabel: m.label, addr: insn.addr, kind, target });
+        if (out.length >= maxRefs) break;
+      }
+    }
+    if (opts?.onProgress && ((mi - from + 1) % 200 === 0 || mi + 1 === to)) {
+      opts.onProgress(mi - from + 1, total);
     }
   }
   return out;

@@ -3,10 +3,15 @@
 import { unzipSync } from 'fflate';
 import { extractManifest, parseArsc, parseAxml, type ManifestInfo } from './axml';
 import { parseDex, type DexFile } from './dex';
+import { openZip, type ZipArchive, type ZipEntry } from './zip';
+import type { ByteSource } from './source';
 
 const MAX_ENTRIES = 20000;
 const MAX_ENTRY_BYTES = 128 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 192 * 1024 * 1024;
+const MAX_TOTAL_DEX_BYTES = 192 * 1024 * 1024;
+const MAX_RESOURCES_BYTES = 64 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 
 interface ZipEntryInfo {
   name: string;
@@ -33,6 +38,15 @@ export interface ApkInfo {
   resources?: Map<number, string>;
   resourcesArscSize?: number;
   warnings: string[];
+}
+
+export interface ApkStreamHooks {
+  /** Already-open archive (the caller read the central directory). */
+  archive?: ZipArchive;
+  /** Progress range in percent; defaults to 0..100. */
+  startPercent?: number;
+  endPercent?: number;
+  onProgress?: (percent: number, label: string, detail?: string) => void;
 }
 
 function isZip(bytes: Uint8Array): boolean {
@@ -134,3 +148,210 @@ export function inspectApk(bytes: Uint8Array, fileName: string): ApkInfo {
   if (dexNames.length === 0) info.warnings.push('No classes*.dex found in the APK');
   return info;
 }
+
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function dexSortKey(name: string): number {
+  return Number(name.match(/\d+/)?.[0] ?? 1);
+}
+
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * Incremental APK inspection over a ByteSource: reads only the ZIP central
+ * directory, the manifest, resources.arsc and each classesN.dex one at a time.
+ */
+export async function inspectApkStreaming(
+  source: ByteSource,
+  fileName: string,
+  hooks: ApkStreamHooks = {},
+): Promise<ApkInfo> {
+  const info: ApkInfo = {
+    fileName, fileSize: source.size, entries: [], dexNames: [], nativeLibs: [],
+    totalUncompressed: 0, dexes: [], warnings: [],
+  };
+  const start = hooks.startPercent ?? 0;
+  const end = hooks.endPercent ?? 100;
+  const span = Math.max(0, end - start);
+  const emit = (fraction: number, label: string, detail?: string): void => {
+    if (!hooks.onProgress) return;
+    const f = Math.min(1, Math.max(0, fraction));
+    hooks.onProgress(start + span * f, label, detail);
+  };
+
+  const head = await source.read(0, Math.min(4, source.size));
+  if (!isZip(head)) {
+    info.warnings.push('File is not a ZIP archive');
+    return info;
+  }
+
+  let archive = hooks.archive;
+  if (!archive) {
+    try {
+      archive = await openZip(source, {
+        maxEntries: MAX_ENTRIES,
+        onDirectoryProgress: (done, total) => emit(
+          0.10 * (total > 0 ? done / total : 1),
+          'ZIP dizini okunuyor',
+          `${fmtBytes(done)} / ${fmtBytes(total)}`,
+        ),
+      });
+    } catch (e) {
+      info.warnings.push(`ZIP read error: ${(e as Error).message}`);
+      return info;
+    }
+  }
+  if (archive.truncated) info.warnings.push(`Archive has more than ${MAX_ENTRIES} entries; entry list is truncated`);
+
+  const entries: ZipEntryInfo[] = archive.entries.map((e) => ({
+    name: e.name, compressedSize: e.compressedSize, originalSize: e.originalSize,
+  }));
+  info.entries = entries.sort((a, b) => a.name.localeCompare(b.name));
+  info.totalUncompressed = entries.reduce((sum, e) => sum + e.originalSize, 0);
+  info.nativeLibs = entries
+    .filter((e) => /^lib\/[^/]+\/.+\.so$/.test(e.name))
+    .map((e) => {
+      const parts = e.name.split('/');
+      return { path: e.name, abi: parts[1], name: parts[parts.length - 1], size: e.originalSize };
+    })
+    .sort((a, b) => a.abi.localeCompare(b.abi) || a.name.localeCompare(b.name));
+
+  // resources.arsc: read in chunks, parse, then release the raw bytes.
+  let resources: Map<number, string> | undefined;
+  const resEntry = archive.entry('resources.arsc');
+  if (resEntry) {
+    if (resEntry.originalSize > MAX_RESOURCES_BYTES) {
+      info.warnings.push(`Skipped oversized entry: resources.arsc (${resEntry.originalSize} bytes)`);
+    } else {
+      emit(0.12, 'Kaynaklar okunuyor', `resources.arsc · ${fmtBytes(resEntry.originalSize)}`);
+      try {
+        const resBytes = await archive.readEntry(resEntry, {
+          maxBytes: MAX_RESOURCES_BYTES,
+          onProgress: (done, total) => emit(
+            0.12 + 0.14 * (total > 0 ? done / total : 1),
+            'Kaynaklar okunuyor',
+            `resources.arsc · ${fmtBytes(done)} / ${fmtBytes(total)}`,
+          ),
+        });
+        resources = parseArsc(resBytes);
+        info.resources = resources;
+        info.resourcesArscSize = resBytes.length;
+        emit(0.27, 'Kaynaklar çözümlendi', `resources.arsc · ${fmtBytes(resBytes.length)}`);
+      } catch (e) {
+        info.warnings.push(`resources.arsc: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  // AndroidManifest.xml: small, read after resources because labels resolve via arsc.
+  const manifestEntry = archive.entry('AndroidManifest.xml');
+  if (!manifestEntry) {
+    info.warnings.push('AndroidManifest.xml is missing');
+  } else if (manifestEntry.originalSize > MAX_MANIFEST_BYTES) {
+    info.warnings.push(`Skipped oversized entry: AndroidManifest.xml (${manifestEntry.originalSize} bytes)`);
+  } else {
+    emit(0.28, 'AndroidManifest.xml okunuyor', fmtBytes(manifestEntry.originalSize));
+    try {
+      const manifestBytes = await archive.readEntry(manifestEntry, {
+        maxBytes: MAX_MANIFEST_BYTES,
+        onProgress: (done, total) => emit(
+          0.28 + 0.04 * (total > 0 ? done / total : 1),
+          'AndroidManifest.xml okunuyor',
+          `${fmtBytes(done)} / ${fmtBytes(total)}`,
+        ),
+      });
+      const axml = parseAxml(manifestBytes);
+      info.manifest = extractManifest(axml.root, resources ?? new Map(), axml.pretty);
+      if (axml.root && !info.manifest.packageName) {
+        info.manifest.warnings.push('Manifest parsed but package attribute was not found');
+      }
+      emit(0.32, 'Manifest çözümlendi', info.manifest.packageName ?? fileName);
+    } catch (e) {
+      info.warnings.push(`Manifest parse error: ${(e as Error).message}`);
+    }
+  }
+
+  const dexPlan: { name: string; entry: ZipEntry; index: number; weight: number }[] = [];
+  const allNames = archive.entries
+    .map((e) => e.name)
+    .filter((n) => /^classes\d*\.dex$/.test(n))
+    .sort((a, b) => dexSortKey(a) - dexSortKey(b) || a.localeCompare(b));
+  info.dexNames = allNames;
+  if (allNames.length === 0) {
+    info.warnings.push('No classes*.dex found in the APK');
+    emit(1, 'APK dizini hazır', `${fmtBytes(source.size)}`);
+    return info;
+  }
+  allNames.forEach((name, index) => {
+    const entry = archive.entry(name);
+    if (!entry) return;
+    dexPlan.push({ name, entry, index, weight: Math.max(1, entry.compressedSize) });
+  });
+  const totalWeight = dexPlan.reduce((sum, d) => sum + d.weight, 0) || 1;
+  let weightDone = 0;
+  let totalDexBytes = 0;
+  let totalDexLimitWarned = false;
+  const dexStart = 0.32;
+  const dexEnd = 1;
+
+  for (const dex of dexPlan) {
+    const segStart = dexStart + (dexEnd - dexStart) * (weightDone / totalWeight);
+    weightDone += dex.weight;
+    const segEnd = dexStart + (dexEnd - dexStart) * (weightDone / totalWeight);
+    const { name, entry, index } = dex;
+
+    if (entry.encrypted) {
+      info.warnings.push(`${name}: Encrypted ZIP entry is not supported`);
+      emit(segEnd, 'DEX atlandı', name);
+      continue;
+    }
+    if (entry.originalSize > MAX_ENTRY_BYTES) {
+      info.warnings.push(`Skipped oversized entry: ${name} (${entry.originalSize} bytes)`);
+      emit(segEnd, 'DEX atlandı', name);
+      continue;
+    }
+    if (totalDexBytes + entry.originalSize > MAX_TOTAL_DEX_BYTES) {
+      info.warnings.push(`Skipped oversized entry: ${name} (${entry.originalSize} bytes)`);
+      if (!totalDexLimitWarned) {
+        info.warnings.push('Total DEX size limit (192 MiB) exceeded; remaining DEX files skipped');
+        totalDexLimitWarned = true;
+      }
+      emit(segEnd, 'DEX atlandı', name);
+      continue;
+    }
+
+    emit(segStart, `${name} okunuyor`, `${fmtBytes(0)} / ${fmtBytes(entry.compressedSize)}`);
+    try {
+      const dexBytes = await archive.readEntry(entry, {
+        maxBytes: MAX_ENTRY_BYTES,
+        onProgress: (done, total) => emit(
+          segStart + (segEnd - segStart) * (total > 0 ? done / total : 1),
+          `${name} okunuyor`,
+          `${fmtBytes(done)} / ${fmtBytes(total)}`,
+        ),
+      });
+      totalDexBytes += dexBytes.length;
+      await yieldToUi();
+      try {
+        const parsed = parseDex(dexBytes, name, index);
+        info.dexes.push(parsed);
+        emit(segEnd, `${name} ayrıştırıldı`, `${parsed.classes.length} sınıf · ${fmtBytes(dexBytes.length)}`);
+      } catch (e) {
+        info.warnings.push(`${name}: ${(e as Error).message}`);
+      }
+    } catch (e) {
+      info.warnings.push(`${name}: ${(e as Error).message}`);
+      emit(segEnd, `${name} atlandı`, (e as Error).message);
+    }
+    await yieldToUi();
+  }
+  emit(1, 'APK dizini hazır', `${info.dexes.length} DEX · ${fmtBytes(source.size)}`);
+  return info;
+}
+

@@ -8,15 +8,15 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
 - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
-  - Sürüm: `versionCode 3`, `versionName 0.2.1-wip` (`package.json` sürümü de `0.2.1-wip`).
+  - Sürüm: `versionCode 4`, `versionName 0.3.0-wip` (`package.json` sürümü de `0.3.0-wip`).
 - Paket adı: `com.ghidradroid.app`. Uygulama **internet izni istemez**, tamamen çevrimdışıdır.
 
 ## Klasör yapısı
 
-- `src/core/` — DEX/APK/AXML/ELF ayrıştırıcıları, Smali, pseudo-Java decompiler, Capstone sarmalayıcı.
+- `src/core/` — DEX/APK/AXML/ELF ayrıştırıcıları, Smali, pseudo-Java decompiler, Capstone sarmalayıcı. Parçalı okuma: `source.ts` (`ByteSource`, ilerleme), `zip.ts` (merkezi dizinden parçalı ZIP okuyucu), `platform-source.ts` (tarayıcı `File` dilimleri ve Android `readChunk` köprüsü).
 - `src/ui/` — React arayüzü; üretim çıktısı tek dosya `dist/index.html`.
 - `src/styles.css`, `src/styles-code.css`, `src/styles-views.css` — tema değişkenleri ve stiller.
-- `android/` — Kotlin kabuk (`android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`), `build-apk.sh`.
+- `android/` — Kotlin kabuk (`MainActivity.kt` + `ChunkedFileReader.kt`), `build-apk.sh`.
 - `tests/` — Vitest motor testleri. `samples-src/` — demo APK/ELF kaynakları; `samples/` üretilir (git dışı).
 - `scripts/` — örnek dosyaları çözen yardımcı script.
 - `docs/` — `VERIFICATION.md`, `ROADMAP.md`, `SECURITY_REVIEW.md`, `LICENSE_AUDIT.md`.
@@ -26,7 +26,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 
 ```bash
 npm install
-npm test                         # Vitest (5 dosya, 10 test)
+npm test                         # Vitest (6 dosya, 13 test)
 npm run build                    # tsc --noEmit + tek dosya dist/index.html
 npx tsc --noEmit --noUnusedLocals --noUnusedParameters
 ./android/build-apk.sh           # release/GhidraDroid-debug.apk üretir
@@ -59,13 +59,14 @@ export ANDROID_KEY_PASSWORD=...
 - **İmza / güncelleme:** v0.1.0-wip eski geçici anahtarla imzalandı; üstüne güncelleme kurulamaz (bir kez kaldırılmalı). v0.2.0-wip ve sonrası aynı güncelleme anahtarını kullanır (sertifika SHA-256 `dcc2a148ce69faec15dd5b44b2e6ece54d77b56b251884bb903d9dad9fc10a24`). Yeni sürümde `versionCode` artırılmalı.
 - **Durum çubuğu:** `window.insetsController` `setContentView` öncesinde `null` döner; gizleme `setContentView` sonrasında çağrılır ve `try/catch` ile korunur.
 - **Bildirim çubuğu/klavye:** `targetSdk 35` ile edge-to-edge zorunlu; içerik `OnApplyWindowInsetsListener` ile nav bar ve klavye için padlenir.
-- **Dosya boyutu sınırı yok:** Native köprü tüm dosyayı `readBytes()` + Base64 ile okur; çok büyük dosyalar belleği tüketebilir (bilinen WIP sınırı).
-- **Dosya seçici:** `startActivityForResult` + `filePathCallback`; `<input type="file">` ve `AndroidBridge.openFile()` yolları aynı callback'i kullanır.
+- **Büyük APK / parçalı okuma:** Native köprü artık tüm dosyayı Base64 göndermez. `AndroidBridge.readChunk(offset, length)` 512 KiB'a kadar parça döndürür (`""` = EOF, `!mesaj` = hata); JS `ByteSource` 256 KiB'lık parçalarla ZIP merkezi dizinini, manifesti, `resources.arsc`'yi ve DEX'leri sırayla okur. APK projelerinde `project.bytes` boştur; Hex görünümü `project.readRange` ile sayfa yükler. Bunu geri alma.
+- **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 60.000 metot / 150.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. Ham dosya 48 MiB önek okunur.
+- **Dosya seçici:** `startActivityForResult` + `filePathCallback`; `<input type="file">` callback yolu ve `AndroidBridge.openFile()` → `onFilePicked(name, size)` yolu ayrıdır. Seçilen dosya `ChunkedFileReader` tarafından kapanana kadar açık tutulur; proje kapanınca `closeFile()` çağrılır.
 
 ## Arayüz yönü
 
 - Ton: koyu, teknik, sakin bir tersine mühendislik masası; "yapay zeka ürünü" gibi parlak gradientler, cam efektleri, emoji başlıklar yok.
-- Tema `src/styles.css` `:root` içinde: koyu zemin (`#0b0d11`), amber vurgu (`#f5a524`), nötr mavi-gri metinler; semantik renkler cyan/green/violet/red/yellow.
+- Tema Miuix / Xiaomi HyperOS tasarım dili (`https://compose-miuix-ui.github.io/miuix/guide/colors`): koyu zemin `#000000`, kart/yüzeyler `#242424` / `#2d2d2d`, mavi vurgu `#277af7` (`#5daaff` açık ton), kenarlıklar `#393939` / `#404040`, metin `#f2f2f2`. Turuncu/amber yok. Arayüz WebView içindeki React sayfası olduğu için Miuix'in Compose kütüphanesi değil, resmi renk/şekil token'ları CSS'e uygulanır. Yeni ekranlarda bu değişkenleri kullan.
 - Tipografi: en fazla 2 aile — `Inter Variable` (arayüz) ve `JetBrains Mono Variable` (kod, hex, adresler). Hiyerarşi ve boyutlar mevcut stillerden devam etmeli.
 - Boşluklar 4/8/16/24 katları; dokunma hedefleri telefonda en az 48dp. Mobilde `Ctrl+K` metni kullanıcıya gösterilmez; üstteki "Ara" düğmesi ve klavye kısayolu masaüstünde kalır.
 - Yeni ekran/durum eklerken yükleniyor, boş, hata durumlarını ekle; renkleri tek tema dosyasından al.
