@@ -79,7 +79,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 
 ### Repository
 - [x] Bump version to 0.2.1-wip, versionCode 3 (same stable update signing key)
-- [ ] Publish the v0.2.1-wip pre-release from CI artifacts
+- [x] Publish the v0.2.1-wip pre-release from CI artifacts ([v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip))
 
 ## Later
 - Rename/comment annotations saved per file
