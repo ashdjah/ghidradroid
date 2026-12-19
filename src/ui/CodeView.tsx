@@ -437,7 +437,7 @@ function XrefPanel({ project, callers, outgoing, onSelectKey, onOpenString, mode
             <h4>Dizeler <span>{strs.length}</span></h4>
             {strs.map((x, i) => (
               <button type="button" className="xref-row str clickable" key={i} onClick={() => onOpenString(x.targetKey)} title={x.targetKey}>
-                <span className="xr-str mono">{`\"${x.targetKey}\"`}</span>
+                <span className="xr-str mono">{`"${x.targetKey}"`}</span>
                 <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
               </button>
             ))}
@@ -665,7 +665,7 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
           callers={callers}
           outgoing={outgoing}
           onSelectKey={onSelectKey}
-          onOpenString={() => undefined}
+          onShowHex={onShowHex}
           mode="elf"
         />
       </div>
