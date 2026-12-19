@@ -85,7 +85,7 @@ The production web build is one self-contained `dist/index.html` (about 5.6 MB):
 The app opens untrusted files, so the parsers are treated as a trust boundary:
 
 - there is no file size limit in the web UI or in the native file bridge; input is processed only on-device, and very large files can exhaust memory (known WIP limitation);
-- DEV/APK/AXML parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`);
+- DEX/APK/AXML parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`);
 - the Android WebView only navigates inside its local asset origin and exposes a single bridge call for the file picker;
 - no accounts, no telemetry, no network access.
 
