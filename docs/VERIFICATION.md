@@ -13,7 +13,7 @@ What has been checked for the current v0.1 development snapshot, and what has no
 | Dev server and production build in a desktop browser | Landing, demo APK, demo ELF, file upload, search palette, About dialog, decompiler, Smali listing, CFG, strings, hex view, Capstone disassembly |
 | CSP in dev and production builds | Capstone WASM, fonts and the UI work; a third-party script injected by the preview proxy is blocked |
 | Phone-width layout (390 px, emulated) | Landing, overview, drawer, strings, code view; no horizontal page overflow |
-| Android debug APK build | `./android/build-apk.sh` succeeds (Kotlin shell compiles); embeds the same `dist/index.html` (5,604,346 bytes) |
+| Android debug APK build | `./android/build-apk.sh` succeeds (Kotlin shell compiles); embeds the same `dist/index.html` (5,604,533 bytes, SHA-256 matches) |
 | APK signature and manifest | `apksigner verify` passes (v2 scheme); `aapt2 dump permissions` lists none; label "GhidraDroid"; `allowBackup=false`; `usesCleartextTraffic=false` |
 | Security review | [docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md) — 4 medium and 4 low findings fixed in code; 3 new tests |
 
