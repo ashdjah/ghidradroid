@@ -31,7 +31,7 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 | Workbench UI (desktop and mobile layout) | Implemented (WIP) |
 | Android WebView shell and APK build | Debug APK builds with the real UI |
 | CI (tests, web build, APK build) | Passing on GitHub (`web` and `android` jobs in `.github/workflows/ci.yml`) |
-| GitHub pre-release | [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip) — latest WIP debug snapshot from CI artifacts (hides the status bar, no file size cap, header search button for touch screens, stable update signing key); older: [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
+| GitHub pre-release | [v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip) — latest WIP debug snapshot from CI artifacts (fixes the launch crash on Samsung devices with Android 16/17 by retrying WebView creation with a native fallback; hides the status bar, no file size cap, header search button for touch screens, stable update signing key); older: [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
 | Update signing key | Pre-release APKs signed with a stable test key from GitHub Actions secrets; builds without the key fall back to the default debug key |
 | Security review | Done; see [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) and [SECURITY.md](SECURITY.md) |
 | Device testing (install, rotation, back, large files) | Not started — no Android device or emulator available yet |
@@ -68,7 +68,9 @@ The Gradle wrapper is not checked in. `./android/build-apk.sh` uses `android/gra
 
 The debug APK is written to `release/GhidraDroid-debug.apk`. It is test-signed and intended for testing only.
 
-Pre-release APKs are signed with a stable test update key so that a newer pre-release can be installed as an update over an older one with the same key. CI reads the keystore from GitHub Actions secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and passes the decoded file as `ANDROID_KEYSTORE_FILE`. Local builds without `ANDROID_KEYSTORE_FILE` fall back to the default debug key. This is a test key, not a production release key. The v0.1.0-wip APK was signed with an older ephemeral key, so uninstall it once before installing a newer pre-release.
+Pre-release APKs are signed with a stable test update key so that a newer pre-release can be installed as an update over an older one with the same key. CI reads the keystore from GitHub Actions secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and passes the decoded file as `ANDROID_KEYSTORE_FILE`. Local builds without `ANDROID_KEYSTORE_FILE` fall back to the default debug key. This is a test key, not a production release key. v0.2.0-wip, v0.2.1-wip and later pre-releases share this key, so they install as updates over each other. The v0.1.0-wip APK was signed with an older ephemeral key, so uninstall it once before installing a newer pre-release.
+
+The v0.2.1-wip Android shell retries WebView creation and shows a native error screen instead of crashing when WebView initialization fails. This works around a known Android 16/17 WebView bug on Samsung devices (`Resources$NotFoundException: failed to redirect ResourcesImpl`).
 
 The production web build is one self-contained `dist/index.html` (about 5.6 MB): the UI, fonts, the demo samples and the Capstone WebAssembly binary are inlined, so it runs from local storage without any network requests. A strict `Content-Security-Policy` meta tag blocks third-party scripts and connections.
 
@@ -76,14 +78,14 @@ The production web build is one self-contained `dist/index.html` (about 5.6 MB):
 
 - 10 engine tests pass (5 files): DEX parsing and Smali listing, pseudo-Java decompiler output, binary manifest and resource label resolution, ELF parsing with Capstone disassembly and annotations, format detection, and malformed-input limits (DEX index tables, oversized archive entries, AXML string pools).
 - The single-file production build was checked in a desktop browser and at a 390 px phone width for the earlier snapshot: demo APK and ELF flows, file upload, search palette (`Ctrl+K`), decompiler, Smali listing, CFG, strings, hex view and the About dialog. The CSP is active in both dev and production builds. The v0.2.0-wip header search button and touch layout were not re-checked in a browser or on a device.
-- The debug APK was built with the real web UI and verified with `apksigner` (v2 signature) and `aapt2`. It requests no Android permissions and has cleartext traffic disabled. It has **not** been installed or run on a device or emulator yet.
+- The debug APK was built with the real web UI and verified with `apksigner` (v2 signature) and `aapt2`. It requests no Android permissions and has cleartext traffic disabled. It has **not** been installed or run on a device or emulator in this workspace. The v0.2.1-wip launch retry workaround for Samsung Android 16/17 devices is based on a known Android/WebView bug and compiled locally, but it is not yet verified on a device.
 
 ## Security
 
 The app opens untrusted files, so the parsers are treated as a trust boundary:
 
 - there is no file size limit in the web UI or in the native file bridge; input is processed only on-device, and very large files can exhaust memory (known WIP limitation);
-- DEX/APK/AXML parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`);
+- DEV/APK/AXML parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`);
 - the Android WebView only navigates inside its local asset origin and exposes a single bridge call for the file picker;
 - no accounts, no telemetry, no network access.
 
