@@ -69,6 +69,18 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Stable update signing key for pre-release APKs (keystore in GitHub Actions secrets; local builds without it use the default debug key); version 0.2.0-wip, versionCode 2
 - [x] Publish the v0.2.0-wip pre-release with the stable update signing key ([v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), from CI artifacts)
 
+## v0.2.1 — launch fix (WIP)
+
+### Android app
+- [x] Retry WebView creation with a short delay when initialization fails, and show a native error screen instead of crashing (workaround for `Resources$NotFoundException: failed to redirect ResourcesImpl` on Samsung Android 16/17 devices)
+- [x] Hide the status bar only after `setContentView`, with exception-safe calls
+- [ ] Verify the launch fix on a Samsung Android 16/17 device
+- [ ] Install v0.2.1-wip as an update over v0.2.0-wip on a device
+
+### Repository
+- [x] Bump version to 0.2.1-wip, versionCode 3 (same stable update signing key)
+- [ ] Publish the v0.2.1-wip pre-release from CI artifacts
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery
