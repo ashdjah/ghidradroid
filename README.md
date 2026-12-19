@@ -42,7 +42,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the checklist and [docs/VERIFICATION.
 - `src/core/` — original TypeScript analysis engine: DEX parser and Dalvik decoder, Smali formatter, pseudo-Java decompiler, binary AndroidManifest and resource parser, ELF parser, ZIP/APK handling, string extraction, Capstone wrapper.
 - `src/ui/` — React workbench UI. The production build is a single self-contained HTML file.
 - `android/` — small Kotlin WebView shell (`WebViewAssetLoader`, system file picker, no INTERNET permission). It bundles the web build in `assets/www` and produces `release/GhidraDroid-debug.apk`.
-- `samples/` — original demo files built from `samples-src/` (`demo.apk`, `libdemo.so`) for testing.
+- `samples/` — original demo files built from `samples-src/` (`demo.apk`, `libdemo.so`) for testing. They are stored gzipped and base64-encoded (`*.gz.b64*` chunks) and decoded into `samples/` by `npm run samples`.
+- `scripts/` — small Node helper scripts (demo sample materialization).
 - `tests/` — engine tests (Vitest), including malformed-input limits.
 - `.github/workflows/ci.yml` — CI: tests, single-file web build, debug APK build and signature check.
 
@@ -58,6 +59,8 @@ npm test                 # engine tests (Vitest)
 npm run build            # type-check and build the single-file web app into dist/
 ./android/build-apk.sh   # bundle dist/ into the Android shell and build the debug APK
 ```
+
+`npm run samples` decodes the bundled demo chunks into `samples/demo.apk` and `samples/libdemo.so` (both ignored by git). It runs automatically before `npm test`, `npm run build` and `npm run dev`.
 
 The Gradle wrapper is not checked in. `./android/build-apk.sh` uses `android/gradlew` when a wrapper is present and otherwise `gradle` on `PATH`. To create the wrapper locally, run `gradle wrapper --gradle-version 8.11.1` inside `android/`.
 
