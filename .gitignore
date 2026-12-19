@@ -23,6 +23,10 @@ samples-src/*.class
 samples-src/*.dex
 samples-src/debug.keystore
 
+# Demo binaries are stored as gzip+base64 chunks (*.gz.b64*) and decoded by `npm run samples`
+samples/demo.apk
+samples/libdemo.so
+
 # Local review screenshots
 shots/
 

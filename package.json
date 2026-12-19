@@ -4,9 +4,13 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "samples": "node scripts/materialize-samples.mjs",
+    "predev": "npm run samples",
     "dev": "vite --host 0.0.0.0 --port 3000",
+    "prebuild": "npm run samples",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "pretest": "npm run samples",
     "test": "vitest run"
   },
   "dependencies": {
