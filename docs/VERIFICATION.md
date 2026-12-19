@@ -16,11 +16,11 @@ What has been checked for the current v0.1 development snapshot, and what has no
 | Android debug APK build | `./android/build-apk.sh` succeeds (Kotlin shell compiles); embeds the same `dist/index.html` (5,604,533 bytes, SHA-256 matches) |
 | APK signature and manifest | `apksigner verify` passes (v2 scheme); `aapt2 dump permissions` lists none; label "GhidraDroid"; `allowBackup=false`; `usesCleartextTraffic=false` |
 | Security review | [docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md) — 4 medium and 4 low findings fixed in code; 3 new tests |
+| GitHub Actions CI | `web` job (install, tests, single-file build, artifact) and `android` job (debug APK build, signature check, artifact) passed on GitHub |
 
 ## Not checked yet
 
 - Installing or running the APK on a physical Android device or an emulator (none was available in the build environment). The native file picker bridge, the read limit and the WebView navigation allowlist are compiled but not exercised at runtime.
-- The CI workflow has not run on GitHub yet; the first run happens after the push.
 - ARM64, ARM/Thumb, RISC-V and MIPS disassembly on real binaries; only x86-64 was exercised with the demo sample.
 - Large files close to the 64 MB limit, multi-dex APKs from other toolchains, and worst-case parse times.
 - Release signing and store packaging.
