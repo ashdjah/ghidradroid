@@ -31,7 +31,7 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 | Workbench UI (desktop and mobile layout) | Implemented (WIP) |
 | Android WebView shell and APK build | Debug APK builds with the real UI |
 | CI (tests, web build, APK build) | Passing on GitHub (`web` and `android` jobs in `.github/workflows/ci.yml`) |
-| GitHub pre-release | [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip) — WIP debug snapshot from CI artifacts (debug-signed, test use only). Next snapshot: v0.2.0-wip (hides the status bar, no file size cap, header search button for touch screens, stable update signing key) |
+| GitHub pre-release | [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip) — latest WIP debug snapshot from CI artifacts (hides the status bar, no file size cap, header search button for touch screens, stable update signing key); older: [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
 | Update signing key | Pre-release APKs signed with a stable test key from GitHub Actions secrets; builds without the key fall back to the default debug key |
 | Security review | Done; see [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) and [SECURITY.md](SECURITY.md) |
 | Device testing (install, rotation, back, large files) | Not started — no Android device or emulator available yet |

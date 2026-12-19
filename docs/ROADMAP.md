@@ -67,7 +67,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 
 ### Repository
 - [x] Stable update signing key for pre-release APKs (keystore in GitHub Actions secrets; local builds without it use the default debug key); version 0.2.0-wip, versionCode 2
-- [ ] Publish the v0.2.0-wip pre-release with the stable update signing key
+- [x] Publish the v0.2.0-wip pre-release with the stable update signing key ([v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), from CI artifacts)
 
 ## Later
 - Rename/comment annotations saved per file
