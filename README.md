@@ -54,7 +54,7 @@ Native disassembly uses [Capstone.js](https://github.com/AlexAltea/capstone.js) 
 Requirements: Node.js 20+, JDK 17, Android SDK (platform 35, build-tools 35.0.0), Gradle 8.11.1.
 
 ```bash
-npm ci
+npm install
 npm test                 # engine tests (Vitest)
 npm run build            # type-check and build the single-file web app into dist/
 ./android/build-apk.sh   # bundle dist/ into the Android shell and build the debug APK
