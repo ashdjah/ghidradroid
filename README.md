@@ -12,8 +12,8 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 - **Symbol tree**: packages, classes, methods and fields for DEX; functions, imports and sections for ELF.
 - **Listing**: Smali disassembly with labels, resolved references and clickable calls; Capstone disassembly for ARM64, ARM, x86-64 and x86 native code.
 - **Pseudo-Java decompiler** (beta): readable Java-like view of Dalvik methods (expressions, calls, fields, strings, branches, loops, switches, try/catch).
-- **Control-flow graph**: basic blocks and edges for the selected method or function.
-- **Cross-references**: callers, callees and string usages.
+- **Control-flow graph**: basic blocks and edges for the selected method.
+- **Cross-references**: callers, callees, field accesses and string usages.
 - **Strings and Hex views**: string extraction, searchable hex dump, jump to offset.
 - **Android app**: installable APK with a native file picker; the same UI also runs in a browser.
 - **Offline first**: no accounts, no telemetry, no INTERNET permission in the Android app.
@@ -22,16 +22,18 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 
 | Area | State |
 | --- | --- |
-| Repository, licence audit, WIP docs | In progress |
-| Analysis engine (DEX, APK, ELF, raw) | In progress |
-| Smali listing and pseudo-Java decompiler | In progress |
-| Workbench UI (desktop and mobile layout) | In progress |
-| Android WebView shell and APK build | Scaffolding builds (placeholder UI) |
+| Repository, licence audit, WIP docs | Done |
+| Analysis engine (DEX, APK, ELF, raw) | Implemented (WIP) |
+| Smali listing and pseudo-Java decompiler | Implemented; structuring is heuristic (beta) |
+| Workbench UI (desktop and mobile layout) | Implemented (WIP) |
+| Android WebView shell and APK build | Debug APK builds with the real UI |
+| Device testing (install, rotation, back, large files) | Not started — no Android device or emulator available yet |
+| Source code publication in this repository | Not yet — the source currently lives in the development workspace |
 | Release signing, store packaging | Not started |
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the checklist.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the checklist and [docs/VERIFICATION.md](docs/VERIFICATION.md) for what has been tested so far.
 
-## Architecture (target)
+## Architecture
 
 - `src/core/` — original TypeScript analysis engine: DEX parser and Dalvik decoder, Smali formatter, pseudo-Java decompiler, binary AndroidManifest and resource parser, ELF parser, ZIP/APK handling, string extraction, Capstone wrapper.
 - `src/ui/` — React workbench UI. The production build is a single self-contained HTML file.
@@ -47,12 +49,20 @@ Requirements: Node.js 20+, JDK 17, Android SDK (platform 35, build-tools 35.0.0)
 
 ```bash
 npm install
-npm test
-npm run build      # type-check and build the single-file web app into dist/
+npm test                 # engine tests (Vitest)
+npm run build            # type-check and build the single-file web app into dist/
 ./android/build-apk.sh   # bundle dist/ into the Android shell and build the debug APK
 ```
 
 The debug APK is written to `release/GhidraDroid-debug.apk`. It is debug-signed and intended for testing only.
+
+The production web build is one self-contained `dist/index.html` (about 5.6 MB): the UI, fonts, the demo samples and the Capstone WebAssembly binary are inlined, so it runs from local storage without any network requests.
+
+## Verification summary
+
+- Engine tests pass (7 tests): DEX parsing and Smali listing, pseudo-Java decompiler output, binary manifest and resource label resolution, ELF parsing with Capstone disassembly and annotations, format detection (APK / DEX / ELF / raw).
+- The single-file production build was checked in a desktop browser and at a 390 px phone width: demo APK and ELF flows, file upload, search palette, decompiler, Smali listing, CFG, strings, hex view and the About dialog.
+- The debug APK was built with the real web UI and verified with `apksigner` (v2 signature) and `aapt2`. It requests no Android permissions. It has **not** been installed or run on a device or emulator yet.
 
 ## Licence and notices
 
@@ -60,7 +70,7 @@ Project code is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)). 
 
 ## Türkçe özet
 
-GhidraDroid, Android cihazlarda çevrimdışı çalışan bir tersine mühendislik atölyesidir. Ghidra'nın çalışma düzeninden esinlenir: sembol ağacı, disassembly listesi, decompiler ve çapraz referanslar. APK/DEX dosyalarını ve yerel ELF kütüphanelerini inceler. Ghidra projesiyle bağlantılı değildir ve Ghidra kodunu içermez. Proje şu anda WIP (yapım aşamasında) durumundadır. Ayrıntılı lisans incelemesi için [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) dosyasına bakın.
+GhidraDroid, Android cihazlarda çevrimdışı çalışan bir tersine mühendislik atölyesidir. Ghidra'nın çalışma düzeninden esinlenir: sembol ağacı, disassembly listesi, decompiler ve çapraz referanslar. APK/DEX dosyalarını ve yerel ELF kütüphanelerini inceler. Ghidra projesiyle bağlantılı değildir ve Ghidra kodunu içermez. Proje şu anda WIP (yapım aşamasında) durumundadır. Kaynak kodu henüz bu depoya yüklenmedi; geliştirme çalışma alanında bulunuyor. Ayrıntılı lisans incelemesi için [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) dosyasına bakın.
 
 ## Legal
 

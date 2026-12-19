@@ -13,10 +13,14 @@ android/app/build/
 android/local.properties
 android/app/src/main/assets/www/
 
-# Samples build intermediates
+# Samples build intermediates and local test signing key
 samples-src/build/
 samples-src/*.class
 samples-src/*.dex
+samples-src/debug.keystore
+
+# Local review screenshots
+shots/
 
 # Editor and OS files
 .DS_Store

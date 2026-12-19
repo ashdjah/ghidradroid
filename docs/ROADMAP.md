@@ -8,34 +8,46 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Open the repository and mark the project as WIP
 - [x] Licence and trademark audit ([docs/LICENSE_AUDIT.md](LICENSE_AUDIT.md))
 - [x] Third-party notices; replace the unlicensed `capstone-wasm` package
-- [ ] In-app open-source licences screen
+- [x] In-app open-source licences dialog
 - [ ] Final decision on the "GhidraDroid" working name
 
 ### Analysis engine
-- [ ] DEX parser (header, strings, types, protos, fields, methods, classes, code, tries, debug lines)
-- [ ] Dalvik decoder for all opcode formats, including payloads
-- [ ] Smali listing with labels, resolved references and comments
-- [ ] Pseudo-Java decompiler (beta): expression lifting, control flow, switches, try/catch
-- [ ] APK container handling: multi-dex, binary AndroidManifest, resources.arsc labels, native libraries
-- [ ] ELF parser: sections, segments, symbols, relocations, hardening flags
-- [ ] Capstone disassembly for ARM64, ARM, x86-64 and x86
-- [ ] Cross-reference index for methods, fields and strings
-- [ ] Raw binary mode with strings, hex and manual architecture choice
+- [x] DEX parser (header, strings, types, protos, fields, methods, classes, code, tries, debug lines)
+- [x] Dalvik decoder for all opcode formats, including payloads
+- [x] Smali listing with labels, resolved references and comments
+- [x] Pseudo-Java decompiler (beta): expression lifting, control flow, switches, try/catch handler labels
+- [x] APK container handling: multi-dex, binary AndroidManifest, resources.arsc label resolution, native library table
+- [x] ELF parser: sections, segments, symbols, dynamic section, hardening flags
+- [ ] Relocation table browser (`.rela.dyn`, `.rela.plt`)
+- [x] Capstone disassembly wrapper (ARM64, ARM/Thumb, x86-64, x86, RISC-V, MIPS); verified on the x86-64 demo, other architectures not yet tested
+- [x] Cross-reference index for calls, fields, strings and types
+- [x] Raw binary mode with strings, entropy and hex view
+- [ ] Manual architecture choice and disassembly for raw files
+- [x] Engine tests (Vitest): DEX, decompiler, APK/manifest, ELF/analyzer
 
 ### Workbench UI
-- [ ] Overview with file facts, manifest and section map
-- [ ] Program tree (classes, methods, fields / functions, imports, sections) with filtering
-- [ ] Code view: decompiler, listing, control-flow graph
-- [ ] Strings view and searchable hex view
-- [ ] Global search and cross-reference panel
-- [ ] Responsive desktop and phone layouts, keyboard navigation
-- [ ] Bundle demo samples to try without picking a file
+- [x] Overview with file facts, manifest, permissions, components, hardening summary and section map
+- [x] Program tree (classes, methods / functions, imports) with filtering
+- [ ] Field browser in the program tree
+- [x] Code view: pseudo-Java decompiler, Smali listing, CFG (methods) and Capstone disassembly with annotated operands (ELF)
+- [ ] CFG view and pseudo-code for native ELF functions
+- [x] Strings view with usages and searchable hex view with jump-to-offset and highlight
+- [x] Global search palette (`Ctrl+K`) and cross-reference panel
+- [x] Responsive desktop and phone layouts, keyboard navigation
+- [x] Demo samples bundled for trying without picking a file
+- [x] In-app About and licences dialog
+- [x] File upload and drag-and-drop; Android SAF bridge receiver
 
 ### Android app
-- [ ] WebView shell with native file picker and offline assets
-- [ ] App icon and dark launch theme
-- [ ] Build the debug APK with the real UI and install it on a test device
+- [x] WebView shell with native file picker and offline assets
+- [x] App icon and dark launch theme
+- [x] Build the debug APK with the real UI (v2-signature verified; no permissions)
+- [ ] Install and test the APK on a physical device or emulator
 - [ ] Verify rotation, back navigation and large files on a device
+
+### Repository
+- [ ] Commit the source tree (`src/`, `android/`, `samples-src/`, tests, build files) to this repository
+- [ ] Publish the debug APK as a GitHub pre-release
 
 ## Later
 - Rename/comment annotations saved per file
