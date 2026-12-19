@@ -179,7 +179,7 @@ export function escapeString(s: string): string {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c === 0x5c) out += '\\\\';
-    else if (c === 0x22) out += '\\\\"';
+    else if (c === 0x22) out += '\\"';
     else if (c === 0x0a) out += '\\n';
     else if (c === 0x0d) out += '\\r';
     else if (c === 0x09) out += '\\t';
