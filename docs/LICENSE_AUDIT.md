@@ -1,0 +1,84 @@
+# Licence, copyright and trademark audit
+
+Date: 2026-12-19
+Status: WIP review. This is an engineering check, not legal advice.
+
+## 1. Summary
+
+- The project is original code. It does not copy code, assets, icons or documentation from Ghidra or from any other reverse engineering tool.
+- Project licence: Apache License 2.0.
+- One dependency problem was found and fixed before coding started: `capstone-wasm` (npm, published from CzBiX/disasm-web) has **no licence**. It was removed. Native disassembly now uses [`@alexaltea/capstone-js`](https://www.npmjs.com/package/@alexaltea/capstone-js) 5.0.9, which is BSD-3-Clause and bundles Capstone 5.0.9.
+- The name "GhidraDroid" contains "Ghidra". The Apache-2.0 licence of Ghidra does not grant trademark rights (section 6). This project uses the word only descriptively to say what kind of tool it is. It is clearly marked as independent and unaffiliated. The name is a working title and should be reviewed (or renamed) before a stable public release.
+
+## 2. Ghidra itself
+
+| Item | Finding |
+| --- | --- |
+| Repository | NationalSecurityAgency/ghidra |
+| Code licence | Apache-2.0 (NOTICE: parts written by US federal employees are public domain in the US; the rest is Apache-2.0) |
+| Trademark | Apache-2.0 section 6 does not grant rights to the Ghidra name or marks |
+| Code used in this project | None |
+| Assets used | None |
+| References | Only conceptual inspiration (program tree, listing, decompiler pane, cross-references) |
+
+Obligations taken on by this project:
+
+- State clearly in the README, NOTICE and app About screen that the project is independent and not affiliated with or endorsed by NSA or the Ghidra project.
+- Do not use Ghidra logos, screenshots or icons.
+- Treat "GhidraDroid" as a working name. If the project is published widely, consider a neutral name to remove any risk of confusion.
+
+## 3. Dependency licences
+
+| Component | Version | Licence | Copyright / notes |
+| --- | --- | --- | --- |
+| react, react-dom | 19.3.1 | MIT | Meta Platforms, Inc. and affiliates |
+| fflate | 0.8.4 | MIT | Arjun Barrett |
+| @alexaltea/capstone-js | 5.0.9 | BSD-3-Clause | Alexandro Sanchez Bach; includes Capstone 5.0.9, Copyright (c) 2013 COSEINC |
+| lucide-react | 1.94.0 | ISC | Lucide Icons and Contributors |
+| @fontsource-variable/inter | 5.3.2 | SIL OFL 1.1 | Inter Project Authors |
+| @fontsource-variable/jetbrains-mono | 5.3.1 | SIL OFL 1.1 | JetBrains Mono Project Authors |
+| androidx.webkit:webkit | 1.12.1 | Apache-2.0 | The Android Open Source Project |
+| Kotlin standard library / kotlinx | 2.0.21 | Apache-2.0 | JetBrains |
+| Vite, @vitejs/plugin-react, vite-plugin-singlefile, Vitest | build-time | MIT | Development only, not shipped except bundled build output |
+| TypeScript | 7.1.2 | Apache-2.0 | Development only |
+| Gradle, Android Gradle Plugin | 8.11.1 / 8.7.3 | Apache-2.0 | Build tools only |
+
+### Removed: capstone-wasm (CzBiX/disasm-web)
+
+- `capstone-wasm@1.0.3` has no `license` field in its `package.json`.
+- The upstream repository `CzBiX/disasm-web` has no `LICENSE` file and the GitHub API reports `"license": null`.
+- The wrapper bundles the Capstone engine (BSD-3-Clause), but the wrapper code itself is unlicensed, so it must not be redistributed as part of this project.
+- Action taken: uninstalled and replaced with `@alexaltea/capstone-js` (BSD-3-Clause, includes its LICENSE file and ships its own `capstone.wasm`). This replacement is recorded in `package.json` and `THIRD_PARTY_NOTICES.md`.
+
+### Obligations for distribution
+
+- BSD-3-Clause (Capstone.js / Capstone): reproduce the copyright notice, the list of conditions and the disclaimer in binary distributions (documentation and the app's licences screen). Do not use the names of the authors to endorse the product.
+- MIT / ISC (React, fflate, Lucide, build tools): include copyright notice and permission notice.
+- SIL OFL 1.1 (Inter, JetBrains Mono): embed the licence text and copyright notices with the fonts; the fonts may not be sold by themselves; reserved font names may not be used for modified versions.
+- Apache-2.0 (AndroidX, Kotlin, project code): include the licence and NOTICE information.
+- Before any public binary release, add an in-app licences / open-source notices screen and make sure the APK includes the third-party licence texts.
+
+## 4. Prior art (referenced, not copied)
+
+| Project | Licence | How it is used here |
+| --- | --- | --- |
+| Ghidra | Apache-2.0 | Inspiration for workflow and terminology only |
+| smali / baksmali | BSD-3-Clause | Reference for Dalvik/Smali conventions; no code or tables copied |
+| jadx | Apache-2.0 | Reference for Android decompilation concepts; no code copied |
+| Capstone | BSD-3-Clause | Used as a compiled library through Capstone.js |
+| Android Open Source Project | Apache-2.0 | Public format documentation (DEX, binary XML, resources.arsc, ELF) |
+
+The DEX parser, Dalvik decoder, Smali formatter, pseudo-Java decompiler, AXML/ARSC parsers, ELF parser, UI and the Android shell were written for this project.
+
+## 5. Sample files and keys
+
+- `samples/demo.apk` and `samples/libdemo.so` are built from original sources in `samples-src/`. No third-party APKs, libraries or binaries are redistributed.
+- `samples-src/debug.keystore` is a throwaway test signing key that only protects the demo sample. It must never be used for a release or for anything important.
+- The Android debug APK is signed with the default debug key; it is for testing only.
+
+## 6. Checks to repeat before release
+
+1. Run `npm ls` and the Android dependency report; confirm every shipped component has a permissive licence (MIT, BSD, ISC, Apache-2.0, OFL) and no GPL/LGPL or unlicensed package is bundled.
+2. Re-read `node_modules/@alexaltea/capstone-js/LICENSE` and `LICENSE` of the Capstone engine that it embeds; keep both texts in the notices screen.
+3. Confirm the name/trademark position for "GhidraDroid" or rename the project.
+4. Confirm the About screen shows the independence disclaimer.

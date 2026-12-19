@@ -1,0 +1,22 @@
+GhidraDroid
+Copyright 2026 ashdjah
+
+This repository is an independent work in progress. It is not affiliated with,
+endorsed by, or derived from the National Security Agency's Ghidra project, and
+it does not include Ghidra source code, binaries or assets.
+
+This product includes software developed by third parties:
+
+  * Capstone.js, Copyright (c) 2017-2022 Alexandro Sanchez Bach (BSD-3-Clause)
+  * Capstone disassembly framework, Copyright (c) 2013 COSEINC (BSD-3-Clause)
+  * React and React DOM, Copyright (c) Meta Platforms, Inc. and affiliates (MIT)
+  * fflate, Copyright (c) Arjun Barrett (MIT)
+  * Lucide Icons and Contributors (ISC)
+  * Inter Project Authors (SIL Open Font License 1.1)
+  * JetBrains Mono Project Authors (SIL Open Font License 1.1)
+  * AndroidX WebKit, Copyright The Android Open Source Project (Apache-2.0)
+  * Vite, Vitest, vite-plugin-singlefile, TypeScript and related build tools
+
+The dependency versions, licence texts and distribution obligations are listed
+in THIRD_PARTY_NOTICES.md. The licence and trademark review is in
+docs/LICENSE_AUDIT.md.
