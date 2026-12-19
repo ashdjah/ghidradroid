@@ -108,7 +108,7 @@ export class Reader {
     return result | 0;
   }
 
-  /** uleb128p1: 0 means \"no index\" (-1), otherwise value - 1. */
+  /** uleb128p1: 0 means "no index" (-1), otherwise value - 1. */
   readUlebp1(): number {
     const v = this.readUleb();
     return v === 0xffffffff ? -1 : v - 1;
@@ -179,18 +179,18 @@ export function escapeString(s: string): string {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c === 0x5c) out += '\\\\';
-    else if (c === 0x22) out += '\\\"';
-    else if (c === 0x0a) out += '\\\\n';
-    else if (c === 0x0d) out += '\\\\r';
-    else if (c === 0x09) out += '\\\\t';
-    else if (c < 0x20 || c === 0x7f) out += '\\\\u' + c.toString(16).padStart(4, '0');
+    else if (c === 0x22) out += '\\\\"';
+    else if (c === 0x0a) out += '\\n';
+    else if (c === 0x0d) out += '\\r';
+    else if (c === 0x09) out += '\\t';
+    else if (c < 0x20 || c === 0x7f) out += '\\u' + c.toString(16).padStart(4, '0');
     else out += s[i];
   }
   return out;
 }
 
 export function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64.replace(/\\s+/g, ''));
+  const bin = atob(b64.replace(/\s+/g, ''));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
