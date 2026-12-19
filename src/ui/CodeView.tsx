@@ -1,0 +1,745 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  ArrowUpRight, Binary, Check, Code2, Copy, CornerDownRight, ExternalLink, Info, Link2, Loader2,
+  MoveRight, Sparkles, SquareFunction, Workflow,
+} from 'lucide-react';
+import {
+  accessFlagNames, buildMethodListing, dexResolver, getMethodCode,
+  type DexFile, type DexListingLine, type MethodListing,
+} from '../core/dex';
+import { computeCfg, decompileMethod, type CfgBlock, type DecompileResult } from '../core/decompiler';
+import { formatSmali, labelForPc } from '../core/dalvik';
+import {
+  disassembleElfFunction,
+  type AnnotatedInsn, type MethodInfo, type Project, type XrefEntry,
+} from '../core/analyze';
+import { elfVaddrToOffset, type ElfFunction } from '../core/elf';
+
+interface Props {
+  project: Project;
+  selectedKey: string | null;
+  onSelectKey: (key: string) => void;
+  onOpenString: (text: string) => void;
+  onShowHex: (offset: number, len?: number) => void;
+}
+
+function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => { fallbackCopy(text); });
+  }
+  fallbackCopy(text);
+  return Promise.resolve();
+}
+
+function fallbackCopy(text: string): void {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  } catch {
+    // Clipboard is unavailable; nothing else to do.
+  }
+}
+
+function CopyButton({ getText, label = 'Kopyala' }: { getText: () => string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn btn-small"
+      onClick={() => {
+        void copyText(getText()).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1400);
+        });
+      }}
+    >
+      {copied ? <Check size={13} /> : <Copy size={13} />}
+      {copied ? 'Kopyalandı' : label}
+    </button>
+  );
+}
+
+function labelDomId(text: string): string {
+  return 'lbl-' + text.replace(/[^A-Za-z0-9_]/g, '_');
+}
+
+function scrollToLabel(text: string): void {
+  document.getElementById(labelDomId(text))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function scrollToBlock(pc: number): void {
+  document.getElementById(`cfg-${pc.toString(16)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+const JAVA_KEYWORDS = new Set([
+  'if', 'else', 'while', 'for', 'do', 'switch', 'case', 'default', 'break', 'continue', 'return',
+  'throw', 'try', 'catch', 'finally', 'new', 'instanceof', 'null', 'true', 'false', 'this', 'super', 'goto',
+]);
+const JAVA_TYPES = new Set(['int', 'long', 'void', 'boolean', 'byte', 'char', 'short', 'float', 'double']);
+
+function highlightJava(text: string, keyPrefix: string): ReactNode[] {
+  if (!text) return [];
+  const re = /("(?:\\.|[^"\\])*")|(\/\/[^\n]*)|\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?[LlFfDd]?|'(?:\\.|[^'\\])*')|([A-Za-z_$][\w$]*)/g;
+  const out: ReactNode[] = [];
+  let last = 0;
+  let k = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[1]) out.push(<span key={`${keyPrefix}${k++}`} className="tk-str">{m[1]}</span>);
+    else if (m[2]) out.push(<span key={`${keyPrefix}${k++}`} className="tk-cmt">{m[2]}</span>);
+    else if (m[3]) out.push(<span key={`${keyPrefix}${k++}`} className="tk-num">{m[3]}</span>);
+    else if (m[4]) {
+      const w = m[4];
+      if (JAVA_KEYWORDS.has(w)) out.push(<span key={`${keyPrefix}${k++}`} className="tk-kw">{w}</span>);
+      else if (JAVA_TYPES.has(w)) out.push(<span key={`${keyPrefix}${k++}`} className="tk-type">{w}</span>);
+      else if (/^[A-Z]/.test(w) && w.length > 1) out.push(<span key={`${keyPrefix}${k++}`} className="tk-cls">{w}</span>);
+      else out.push(w);
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function highlightSmali(text: string, keyPrefix: string): ReactNode[] {
+  if (!text) return [];
+  const re = /("(?:\\.|[^"\\])*")|(L[^;\s]+;)|(0x[0-9a-fA-F]+|-?\b\d+\b)|(\b[vp]\d+\b)/g;
+  const out: ReactNode[] = [];
+  let last = 0;
+  let k = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[1]) out.push(<span key={`${keyPrefix}${k++}`} className="tk-str">{m[1]}</span>);
+    else if (m[2]) out.push(<span key={`${keyPrefix}${k++}`} className="tk-cls">{m[2]}</span>);
+    else if (m[3]) out.push(<span key={`${keyPrefix}${k++}`} className="tk-num">{m[3]}</span>);
+    else if (m[4]) out.push(<span key={`${keyPrefix}${k++}`} className="tk-reg">{m[4]}</span>);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function DecompCode({ result, project, onSelectKey }: {
+  result: DecompileResult; project: Project; onSelectKey: (key: string) => void;
+}) {
+  let lineNo = 1;
+  const rows: ReactNode[] = [];
+  rows.push(
+    <div className="code-line code-sig" key="sig">
+      <span className="ln">{lineNo}</span>
+      <span className="lc">{highlightJava(result.signature, 'sig')}</span>
+    </div>,
+  );
+
+  result.lines.forEach((line, idx) => {
+    lineNo++;
+    const text = line.text;
+    const nodes: ReactNode[] = [];
+    const links = [...line.links].sort((a, b) => a.start - b.start);
+    let pos = 0;
+    let k = 0;
+    for (const l of links) {
+      if (l.start < pos || l.start > text.length) continue;
+      if (l.start > pos) nodes.push(...highlightJava(text.slice(pos, l.start), `p${idx}-${k}-`));
+      const label = text.slice(l.start, l.end);
+      const resolved = project.methods.has(l.target) || !!project.elf?.functionByKey.has(l.target);
+      nodes.push(
+        <button
+          type="button"
+          key={`lk${k++}`}
+          className={`clink${resolved ? '' : ' unresolved'}`}
+          onClick={() => onSelectKey(l.target)}
+          title={resolved ? `${l.target} — tanıma git` : `${l.target} (projede tanımlı değil)`}
+        >
+          {label}{resolved && <ArrowUpRight size={11} />}
+        </button>,
+      );
+      pos = l.end;
+    }
+    if (pos < text.length) nodes.push(...highlightJava(text.slice(pos), `t${idx}-`));
+
+    const cls = `code-line${line.kind === 'comment' ? ' cmt-line' : ''}${line.kind === 'label' ? ' lbl-line' : ''}`;
+    rows.push(
+      <div className={cls} key={idx}>
+        <span className="ln">{lineNo}</span>
+        <span className="lc">
+          {line.depth > 0 && <span className="ind">{'\u00a0\u00a0'.repeat(line.depth)}</span>}
+          {nodes}
+        </span>
+      </div>,
+    );
+  });
+
+  return <div className="code-block">{rows}</div>;
+}
+
+function InsnLine({ n, line, project, onSelectKey, onOpenString }: {
+  n: number; line: DexListingLine; project: Project;
+  onSelectKey: (key: string) => void; onOpenString: (text: string) => void;
+}) {
+  const text = line.text ?? '';
+  const raw = text.trimStart();
+  const lead = text.length - raw.length;
+  const mm = /^(\S+)(?:\s(.*))?$/.exec(raw);
+  const mnemonic = mm?.[1] ?? raw;
+  const rest = mm?.[2] ?? '';
+  const nodes: ReactNode[] = [];
+  const ref = line.ref;
+  const refText = ref?.text ?? '';
+  const at = ref && rest ? rest.indexOf(refText) : -1;
+
+  if (ref && at >= 0) {
+    if (at > 0) nodes.push(...highlightSmali(rest.slice(0, at), `p${n}a`));
+    const mid = rest.slice(at, at + refText.length);
+    const after = rest.slice(at + refText.length);
+    if (ref.kind === 'method' && project.methods.has(ref.target)) {
+      nodes.push(
+        <button type="button" key="rl" className="clink" onClick={() => onSelectKey(ref.target)} title="Metoda git">
+          {mid}<ArrowUpRight size={11} />
+        </button>,
+      );
+    } else if (ref.kind === 'string') {
+      nodes.push(
+        <button type="button" key="rl" className="clink str" onClick={() => onOpenString(ref.target)} title="Dizenin kullanımlarını aç">
+          {mid}
+        </button>,
+      );
+    } else if (ref.kind === 'label') {
+      nodes.push(
+        <button type="button" key="rl" className="clink lbl" onClick={() => scrollToLabel(ref.target)} title="Etikete git">
+          {mid}
+        </button>,
+      );
+    } else {
+      nodes.push(<span key="rl" className="tk-ref">{mid}</span>);
+    }
+    if (after) nodes.push(...highlightSmali(after, `p${n}b`));
+  } else if (rest) {
+    nodes.push(...highlightSmali(rest, `p${n}c`));
+  }
+
+  return (
+    <div className="code-line">
+      <span className="ln">{n}</span>
+      <span className="lc">
+        {lead > 0 && <span className="ind">{'\u00a0'.repeat(lead)}</span>}
+        <span className="tk-mn">{mnemonic}</span>
+        {rest && ' '}
+        {nodes}
+        {line.comment && <span className="tk-cmt">{'  # '}{line.comment}</span>}
+      </span>
+    </div>
+  );
+}
+
+function Listing({ listing, project, onSelectKey, onOpenString }: {
+  listing: MethodListing; project: Project;
+  onSelectKey: (key: string) => void; onOpenString: (text: string) => void;
+}) {
+  const rows: ReactNode[] = [];
+  let n = 0;
+  listing.header.forEach((h, i) => {
+    n++;
+    rows.push(
+      <div className="code-line" key={`h${i}`}>
+        <span className="ln">{n}</span>
+        <span className="lc"><span className="tk-dir">{h}</span></span>
+      </div>,
+    );
+  });
+  listing.lines.forEach((line, idx) => {
+    n++;
+    if (line.kind === 'label') {
+      rows.push(
+        <div className="code-line lbl-line" id={labelDomId(line.text)} key={`l${idx}`}>
+          <span className="ln">{n}</span>
+          <span className="lc"><span className="tk-lbl">{line.text}</span></span>
+        </div>,
+      );
+    } else if (line.kind === 'directive') {
+      const raw = line.text.trimStart();
+      const lead = line.text.length - raw.length;
+      rows.push(
+        <div className="code-line" key={`d${idx}`}>
+          <span className="ln">{n}</span>
+          <span className="lc">
+            {lead > 0 && <span className="ind">{'\u00a0'.repeat(lead)}</span>}
+            <span className="tk-dir">{raw}</span>
+          </span>
+        </div>,
+      );
+    } else {
+      rows.push(
+        <InsnLine key={`i${idx}`} n={n} line={line} project={project} onSelectKey={onSelectKey} onOpenString={onOpenString} />,
+      );
+    }
+  });
+  listing.footer.forEach((f, i) => {
+    n++;
+    rows.push(
+      <div className="code-line" key={`f${i}`}>
+        <span className="ln">{n}</span>
+        <span className="lc"><span className="tk-dir">{f}</span></span>
+      </div>,
+    );
+  });
+  return <div className="code-block">{rows}</div>;
+}
+
+function CfgView({ blocks, dex }: { blocks: CfgBlock[]; dex: DexFile }) {
+  const res = useMemo(() => dexResolver(dex), [dex]);
+  if (blocks.length === 0) {
+    return (
+      <div className="empty-panel">
+        <Workflow size={22} />
+        <p>Bu metot için temel blok yok.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="cfg-wrap">
+      <div className="cfg-legend">
+        <span className="cfg-lg cfg-t-if">koşul</span>
+        <span className="cfg-lg cfg-t-switch">switch</span>
+        <span className="cfg-lg cfg-t-return">dönüş / throw</span>
+        <span className="cfg-lg cfg-t-goto">atlama</span>
+        <span className="cfg-lg cfg-t-fall">ardışık</span>
+      </div>
+      <div className="cfg-grid">
+        {blocks.map((b) => (
+          <article id={`cfg-${b.pc.toString(16)}`} key={b.pc} className={`cfg-block cfg-t-${b.termKind}`}>
+            <header className="cfg-block-head">
+              <span className="cfg-label mono">{labelForPc(b.pc)}</span>
+              <span className="cfg-range mono">0x{b.pc.toString(16).padStart(4, '0')}–0x{b.pcEnd.toString(16).padStart(4, '0')}</span>
+              <span className="cfg-term" lang="en">{b.termKind}</span>
+            </header>
+            <div className="cfg-insns">
+              {b.insns.map((insn, k) => (
+                <div className="cfg-insn" key={k}>
+                  <span className="cfg-pc mono">{insn.pc.toString(16).padStart(4, '0')}</span>
+                  <span className="cfg-txt mono">{highlightSmali(formatSmali(insn, res), `c${b.pc}-${k}-`)}</span>
+                </div>
+              ))}
+            </div>
+            <footer className="cfg-foot">
+              {b.pred.length > 0 && (
+                <span className="cfg-preds">
+                  <span className="cfg-arrow">←</span>
+                  {b.pred.map((p, k) => (
+                    <button type="button" key={k} className="cfg-chip pred" onClick={() => scrollToBlock(blocks[p].pc)}>
+                      {labelForPc(blocks[p].pc)}
+                    </button>
+                  ))}
+                </span>
+              )}
+              {b.succ.length > 0 ? (
+                <span className="cfg-succs">
+                  <span className="cfg-arrow">→</span>
+                  {b.succ.map((s, k) => (
+                    <button type="button" key={k} className="cfg-chip" onClick={() => scrollToBlock(blocks[s].pc)}>
+                      {labelForPc(blocks[s].pc)}
+                    </button>
+                  ))}
+                </span>
+              ) : (
+                <span className="cfg-succs none">çıkış</span>
+              )}
+            </footer>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function XrefPanel({ project, callers, outgoing, onSelectKey, onOpenString, mode }: {
+  project: Project; callers: XrefEntry[]; outgoing: XrefEntry[];
+  onSelectKey: (key: string) => void; onOpenString: (text: string) => void; mode: 'method' | 'elf';
+}) {
+  const can = (key: string) => project.methods.has(key) || !!project.elf?.functionByKey.has(key);
+  const callList = callers.filter((x) => x.kind === 'call');
+  const outs = outgoing.filter((x) => x.kind === 'call');
+  const fields = outgoing.filter((x) => x.kind === 'field');
+  const strs = outgoing.filter((x) => x.kind === 'string');
+
+  return (
+    <aside className="xrefs">
+      <div className="xrefs-head">
+        <Link2 size={14} />
+        <span>Çapraz Referanslar</span>
+      </div>
+      <div className="xrefs-scroll">
+        <section className="xref-sec">
+          <h4>Çağıranlar <span>{callList.length}</span></h4>
+          {callList.length === 0 && (
+            <p className="xref-empty">
+              {mode === 'elf'
+                ? 'Proje içinde bu fonksiyonu doğrudan çağıran yok. Dışa aktarılan bir API olabilir.'
+                : 'Proje içinde bu metodu çağıran bulunamadı. Dış API olabilir.'}
+            </p>
+          )}
+          {callList.map((x, i) => can(x.fromKey) ? (
+            <button type="button" className="xref-row clickable" key={i} onClick={() => onSelectKey(x.fromKey)} title={x.fromKey}>
+              <CornerDownRight size={13} className="xr-ico" />
+              <span className="xr-label">{x.fromLabel}</span>
+              <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
+            </button>
+          ) : (
+            <div className="xref-row" key={i} title={x.fromKey}>
+              <CornerDownRight size={13} className="xr-ico" />
+              <span className="xr-label">{x.fromLabel}</span>
+              <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
+            </div>
+          ))}
+        </section>
+
+        <section className="xref-sec">
+          <h4>Giden çağrılar <span>{outs.length}</span></h4>
+          {outs.length === 0 && <p className="xref-empty">Çağrı yok.</p>}
+          {outs.map((x, i) => x.targetInProject ? (
+            <button type="button" className="xref-row clickable" key={i} onClick={() => onSelectKey(x.targetKey)} title={x.targetKey}>
+              <MoveRight size={13} className="xr-ico" />
+              <span className="xr-label">{x.targetLabel}</span>
+              <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
+            </button>
+          ) : (
+            <div className="xref-row ext" key={i} title={x.targetKey}>
+              <MoveRight size={13} className="xr-ico" />
+              <span className="xr-label">{x.targetLabel}</span>
+              <ExternalLink size={11} className="xr-ext" />
+            </div>
+          ))}
+        </section>
+
+        {fields.length > 0 && (
+          <section className="xref-sec">
+            <h4>Alan erişimleri <span>{fields.length}</span></h4>
+            {fields.map((x, i) => (
+              <div className="xref-row static" key={i} title={x.targetKey}>
+                <span className="xr-kind">F</span>
+                <span className="xr-label">{x.targetLabel}</span>
+                <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {strs.length > 0 && (
+          <section className="xref-sec">
+            <h4>Dizeler <span>{strs.length}</span></h4>
+            {strs.map((x, i) => (
+              <button type="button" className="xref-row str clickable" key={i} onClick={() => onOpenString(x.targetKey)} title={x.targetKey}>
+                <span className="xr-str mono">{`"${x.targetKey}"`}</span>
+                <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
+              </button>
+            ))}
+          </section>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function MethodCode({ project, info, onSelectKey, onOpenString }: {
+  project: Project; info: MethodInfo; onSelectKey: (key: string) => void; onOpenString: (text: string) => void;
+}) {
+  const dex = project.dexes.find((d) => d.index === info.dexIndex) ?? project.dexes[0];
+  const [tab, setTab] = useState<'decompiler' | 'disasm' | 'cfg'>('decompiler');
+  const decomp = useMemo(() => decompileMethod(dex, info.method), [dex, info.method]);
+  const listing = useMemo(() => buildMethodListing(dex, info.method), [dex, info.method]);
+  const code = useMemo(() => getMethodCode(dex, info.method), [dex, info.method]);
+  const blocks = useMemo(() => (tab === 'cfg' && code ? computeCfg(code) : []), [tab, code]);
+  const flags = accessFlagNames(info.method.access, 'method').filter((f) => f !== 'constructor');
+
+  const plainDecomp = useMemo(
+    () => [decomp.signature, ...decomp.lines.map((l) => `${'  '.repeat(l.depth)}${l.text}`)].join('\n'),
+    [decomp],
+  );
+  const plainListing = useMemo(
+    () => [...listing.header, ...listing.lines.map((l) => l.text), ...listing.footer].join('\n'),
+    [listing],
+  );
+  const getCopyText = (): string => {
+    if (tab === 'decompiler') return plainDecomp;
+    if (tab === 'disasm') return plainListing;
+    const res = dexResolver(dex);
+    return blocks.map((b) => {
+      const succ = b.succ.map((s) => labelForPc(blocks[s].pc)).join(', ');
+      return `${labelForPc(b.pc)}:\n${b.insns.map((i) => `    ${formatSmali(i, res)}`).join('\n')}\n    -> [${succ}]`;
+    }).join('\n\n');
+  };
+
+  const callers = project.xrefs.byTarget.get(info.key) ?? [];
+  const outgoing = project.xrefs.byFrom.get(info.key) ?? [];
+
+  return (
+    <>
+      <div className="code-header">
+        <div className="code-head-main">
+          <div className="crumbs">
+            <span>{info.packageName || '—'}</span>
+            <span className="crumb-sep">/</span>
+            <span className="mono">{info.className}</span>
+            <span className="crumb-sep">/</span>
+            <span className="mono crumb-cur">{info.method.name}</span>
+          </div>
+          <h2 className="code-title mono">{highlightJava(decomp.signature, 'title')}</h2>
+          <div className="badge-row">
+            <span className="badge badge-violet"><SquareFunction size={11} /> metot</span>
+            {flags.map((f) => <span className="badge badge-dim" key={f}>{f}</span>)}
+            <span className="badge badge-dim">{info.dexName}</span>
+            {info.hasCode && <span className="badge badge-dim">{info.argCount} argüman</span>}
+            {!info.hasCode && <span className="badge badge-warn">kod yok</span>}
+          </div>
+        </div>
+        <div className="code-actions">
+          <CopyButton getText={getCopyText} />
+        </div>
+      </div>
+
+      <div className="tabs code-tabs" role="tablist" aria-label="Kod görünümleri">
+        <button type="button" role="tab" aria-selected={tab === 'decompiler'} className={`tab${tab === 'decompiler' ? ' active' : ''}`} onClick={() => setTab('decompiler')}>
+          <Sparkles size={14} /> Çözümlenmiş Kod
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'disasm'} className={`tab${tab === 'disasm' ? ' active' : ''}`} onClick={() => setTab('disasm')}>
+          <Binary size={14} /> Disassembly
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'cfg'} className={`tab${tab === 'cfg' ? ' active' : ''}`} onClick={() => setTab('cfg')} disabled={!code}>
+          <Workflow size={14} /> CFG
+          {code && <span className="tab-count">{computeCfgSafe(code).length}</span>}
+        </button>
+      </div>
+
+      <div className="code-layout">
+        <div className="code-main">
+          {tab === 'decompiler' && (
+            <div className="code-scroll">
+              {decomp.warnings.length > 0 && (
+                <div className="code-note"><Info size={13} /> {decomp.warnings.join(' ')}</div>
+              )}
+              <DecompCode result={decomp} project={project} onSelectKey={onSelectKey} />
+            </div>
+          )}
+          {tab === 'disasm' && (
+            <div className="code-scroll">
+              <Listing listing={listing} project={project} onSelectKey={onSelectKey} onOpenString={onOpenString} />
+            </div>
+          )}
+          {tab === 'cfg' && (
+            <div className="code-scroll cfg-scroll">
+              <CfgView blocks={blocks} dex={dex} />
+            </div>
+          )}
+        </div>
+        <XrefPanel
+          project={project}
+          callers={callers}
+          outgoing={outgoing}
+          onSelectKey={onSelectKey}
+          onOpenString={onOpenString}
+          mode="method"
+        />
+      </div>
+    </>
+  );
+}
+
+function computeCfgSafe(code: NonNullable<ReturnType<typeof getMethodCode>>): CfgBlock[] {
+  try { return computeCfg(code); } catch { return []; }
+}
+
+function ElfCode({ project, fn, onSelectKey, onShowHex }: {
+  project: Project; fn: ElfFunction; onSelectKey: (key: string) => void; onShowHex: (offset: number, len?: number) => void;
+}) {
+  const elf = project.elf!;
+  const [lines, setLines] = useState<AnnotatedInsn[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLines(null);
+    setFailed(false);
+    disassembleElfFunction(project.bytes, elf, fn)
+      .then((r) => { if (alive) setLines(r); })
+      .catch(() => { if (alive) { setLines([]); setFailed(true); } });
+    return () => { alive = false; };
+  }, [project.bytes, elf, fn]);
+
+  const callers = project.xrefs.byTarget.get(fn.key) ?? [];
+  const outgoing = project.xrefs.byFrom.get(fn.key) ?? [];
+  const codeOff = elfVaddrToOffset(elf, fn.addr);
+  const addrHex = (n: number) => n.toString(16).padStart(4, '0');
+  const getCopyText = (): string => (lines ?? []).map((l) =>
+    `${addrHex(l.address)}  ${l.bytesHex.padEnd(26)}  ${l.mnemonic} ${l.opStr}${l.comment ? `  ${l.comment}` : ''}`).join('\n');
+
+  return (
+    <>
+      <div className="code-header">
+        <div className="code-head-main">
+          <div className="crumbs">
+            <span>{project.formatLabel}</span>
+            <span className="crumb-sep">/</span>
+            <span className="mono">{fn.section ?? '.text'}</span>
+            <span className="crumb-sep">/</span>
+            <span className="mono crumb-cur">{fn.name || `sub_${fn.addr.toString(16)}`}</span>
+          </div>
+          <h2 className="code-title mono">{fn.name || `sub_${fn.addr.toString(16)}`}</h2>
+          <div className="badge-row">
+            <span className="badge badge-green"><Code2 size={11} /> fonksiyon</span>
+            {fn.exported ? <span className="badge badge-amber">exported</span> : <span className="badge badge-dim">local</span>}
+            <span className="badge badge-dim">{fn.source === 'both' ? '.symtab + .dynsym' : fn.source === 'dynsym' ? '.dynsym' : '.symtab'}</span>
+            <span className="badge badge-dim mono">0x{fn.addr.toString(16)}</span>
+            <span className="badge badge-dim">{fn.size} B</span>
+            <span className="badge badge-dim">{elfArchLabel(elf, fn)}</span>
+          </div>
+        </div>
+        <div className="code-actions">
+          {codeOff !== undefined && (
+            <button type="button" className="btn btn-small" onClick={() => onShowHex(codeOff, fn.size)}>
+              <Binary size={13} /> Hex
+            </button>
+          )}
+          <CopyButton getText={getCopyText} />
+        </div>
+      </div>
+
+      <div className="code-layout">
+        <div className="code-main">
+          <div className="code-scroll asm-scroll">
+            {lines === null && (
+              <div className="loading-box">
+                <Loader2 size={18} className="spin" />
+                <span>Capstone ile ayrıştırılıyor…</span>
+              </div>
+            )}
+            {lines !== null && failed && (
+              <div className="warn-box in-code">
+                <Info size={15} />
+                <div>
+                  <strong>Ayrıştırma başarısız</strong>
+                  <p>Bu mimari veya bayt dizisi Capstone tarafından çözülemedi.</p>
+                </div>
+              </div>
+            )}
+            {lines !== null && !failed && lines.length === 0 && (
+              <div className="empty-panel">
+                <Info size={22} />
+                <p>Bu aralıkta geçerli komut çözülemedi.</p>
+                <span>Fonksiyon boyutu 0 olabilir ya da bölüm yürütülebilir değil.</span>
+              </div>
+            )}
+            {lines !== null && lines.length > 0 && (
+              <div className="asm-block">
+                {lines.map((l, i) => (
+                  <div className="asm-row" key={i}>
+                    <span className="asm-addr">{addrHex(l.address)}</span>
+                    <span className="asm-bytes">{l.bytesHex}</span>
+                    <span className="asm-mn">{l.mnemonic}</span>
+                    <span className="asm-ops">{l.opStr}</span>
+                    {l.comment && (l.targetKey ? (
+                      <span className="asm-cmt">
+                        <span className="cmt-semi">;</span>{' '}
+                        <button type="button" className="clink" onClick={() => onSelectKey(l.targetKey!)} title="Fonksiyona git">
+                          {l.targetLabel ?? l.comment.replace(/^;\s*/, '')}<ArrowUpRight size={11} />
+                        </button>
+                      </span>
+                    ) : (
+                      <span className="asm-cmt">{l.comment}</span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <XrefPanel
+          project={project}
+          callers={callers}
+          outgoing={outgoing}
+          onSelectKey={onSelectKey}
+          onOpenString={() => undefined}
+          mode="elf"
+        />
+      </div>
+    </>
+  );
+}
+
+function elfArchLabel(elf: NonNullable<Project['elf']>, fn: ElfFunction): string {
+  if (fn.thumb) return 'Thumb';
+  const machine = elf.machineLabel;
+  return `${machine} · ${elf.bits}-bit`;
+}
+
+function CodeEmpty({ project }: { project: Project }) {
+  if (project.format === 'raw') {
+    return (
+      <div className="view code-empty-view">
+        <div className="empty-panel big">
+          <Binary size={26} />
+          <h2>Ham veri için kod görünümü yok</h2>
+          <p>
+            Bu dosya APK, DEX veya ELF olarak tanınmadı. Dizeleri incelemek için Metinler,
+            baytları görmek için Hex sekmesini kullan.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  const isElf = project.format === 'elf';
+  return (
+    <div className="view code-empty-view">
+      <div className="empty-panel big">
+        <Code2 size={26} />
+        <h2>{isElf ? 'Görüntülenecek bir fonksiyon seç' : 'Görüntülenecek bir metot seç'}</h2>
+        <p>
+          Soldaki <strong>Program Ağacı</strong>'ndan bir {isElf ? 'fonksiyona' : 'sınıfı açıp bir metoda'} tıkla.
+          Aramak için <kbd>Ctrl</kbd> + <kbd>K</kbd> kısayolunu kullanabilirsin.
+        </p>
+        <ul className="empty-tips">
+          {isElf ? (
+            <>
+              <li>Capstone disassembly satırlarında çağrı hedefleri tıklanabilir bağlantıdır.</li>
+              <li>RIP-relative dize ve veri başvuruları yorum olarak gösterilir.</li>
+              <li>Genel Bakış sekmesinde sertleştirme özeti ve semboller bulunur.</li>
+            </>
+          ) : (
+            <>
+              <li>Çözümlenmiş Kod sekmesi pseudo-Java üretir; çağrılar tıklanabilir.</li>
+              <li>Disassembly sekmesi Smali listesini, CFG sekmesi temel blokları gösterir.</li>
+              <li>Sağ panelde çağıranlar, giden çağrılar, alanlar ve dizeler listelenir.</li>
+            </>
+          )}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export default function CodeView({ project, selectedKey, onSelectKey, onOpenString, onShowHex }: Props) {
+  const info = selectedKey ? project.methods.get(selectedKey) : undefined;
+  if (info) {
+    return (
+      <div className="view code-view">
+        <MethodCode key={info.key} project={project} info={info} onSelectKey={onSelectKey} onOpenString={onOpenString} />
+      </div>
+    );
+  }
+  const fn = selectedKey ? project.elf?.functionByKey.get(selectedKey) : undefined;
+  if (fn && project.elf) {
+    return (
+      <div className="view code-view">
+        <ElfCode key={fn.key} project={project} fn={fn} onSelectKey={onSelectKey} onShowHex={onShowHex} />
+      </div>
+    );
+  }
+  return <CodeEmpty project={project} />;
+}
