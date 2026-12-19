@@ -1,0 +1,127 @@
+[
+ {
+  "path": "AGENTS.md",
+  "size": 7698,
+  "sha256": "9749b89e77aa88c9ff29ea70eaf0f1aed36cf85c76572e88d821ec42c95d9617"
+ },
+ {
+  "path": "android/app/build.gradle.kts",
+  "size": 1287,
+  "sha256": "913369e09d25cf45d3b2259d140036ef9193e76c023553c0f37eee2e6b109536"
+ },
+ {
+  "path": "android/app/src/main/java/com/ghidradroid/app/ChunkedFileReader.kt",
+  "size": 4465,
+  "sha256": "6d3dd9421c17161e9b5c8b9f4bf37bd4086f9ff93c35048edd9fb7c48d99572c"
+ },
+ {
+  "path": "android/app/src/main/java/com/ghidradroid/app/MainActivity.kt",
+  "size": 8378,
+  "sha256": "1ed3dbf64d76e2be89e6c532d8b260a19205694b586eb3d8853146ca857f0b32"
+ },
+ {
+  "path": "android/app/src/main/res/drawable/ic_launcher_foreground.xml",
+  "size": 909,
+  "sha256": "9dec744d92b3dbb785679b672cc30b3f7670b6811c1f29158271567b6da2e927"
+ },
+ {
+  "path": "android/app/src/main/res/values/colors.xml",
+  "size": 223,
+  "sha256": "7cd7db1f8cb8c72e24bcd921d8f4654cd98a7729b47ae0975cc885fb1c9c993a"
+ },
+ {
+  "path": "index.html",
+  "size": 1277,
+  "sha256": "dc7da3dd43be41d1cbd5007997377bb99de7ea7f1cd494243b87103b0e1387f3"
+ },
+ {
+  "path": "package.json",
+  "size": 986,
+  "sha256": "621b224ce43e2f7879d1837c08a5317e67918742990bbddba96346e9e1a89bce"
+ },
+ {
+  "path": "src/App.tsx",
+  "size": 17408,
+  "sha256": "3bb681dd65b817d15abebcb23b3778f2709c8ce019a09f24ace744eade6b92cf"
+ },
+ {
+  "path": "src/core/analyze.ts",
+  "size": 34101,
+  "sha256": "ba298854af52a0e67f253ad58ac27b148508f7fd208b804c2354b9c4e47d3e41"
+ },
+ {
+  "path": "src/core/apk.ts",
+  "size": 13222,
+  "sha256": "ef423b06b3577009a54a0d759c06b875ea419509d05fd63aa84d9e2f9ac2f51d"
+ },
+ {
+  "path": "src/core/dex.ts",
+  "size": 27228,
+  "sha256": "a0625954af3248cac4a8d5a2cd549c9591a1d02dbf1b9d970a1751932c38f920"
+ },
+ {
+  "path": "src/core/platform-source.ts",
+  "size": 2920,
+  "sha256": "b6944219e446cf56b997c1c076cda0c0a2c0e27a52106186646310157d1fe844"
+ },
+ {
+  "path": "src/core/source.ts",
+  "size": 4188,
+  "sha256": "7004040f5688fabfa0d64b67011ade4a44d0aaed46a838fd90fa4cdb2f349996"
+ },
+ {
+  "path": "src/core/zip.ts",
+  "size": 11548,
+  "sha256": "f217b3be48aa6d71189add3fbeeb7b943263204f03ef307db9c3bf5b5e14f928"
+ },
+ {
+  "path": "src/styles-code.css",
+  "size": 22690,
+  "sha256": "193bd60cfef2bf31edb1a6a8718748259cc3e3d071d55e3ea6f38b5ec5729018"
+ },
+ {
+  "path": "src/styles-views.css",
+  "size": 12930,
+  "sha256": "5457313db4609b15de49ca875f4d82a47cde0ec38e093af5e770ba9039eb4121"
+ },
+ {
+  "path": "src/styles.css",
+  "size": 24413,
+  "sha256": "5f855ebfeaecc8407a8e5d298e6bcc2cba00f956eb8bcd7fd2bf3862262e2be0"
+ },
+ {
+  "path": "src/ui/Brand.tsx",
+  "size": 477,
+  "sha256": "a85d8bacb3ed21b9b6acdc9ab151887d338f8ce310bfff7c26a1321db6a83422"
+ },
+ {
+  "path": "src/ui/HexView.tsx",
+  "size": 9888,
+  "sha256": "3edd559c90863797f4fa20252ed9126dce23cd1d8f0cd231ac3bb13460f145ef"
+ },
+ {
+  "path": "src/ui/Landing.tsx",
+  "size": 4855,
+  "sha256": "19168f5eb5975795df19854e72f3d15ae012065d097773d4c6fac5efa8d03784"
+ },
+ {
+  "path": "src/ui/Overview.tsx",
+  "size": 19831,
+  "sha256": "9ea6b1c8f97167795a9da21ca0599fbceae12a30e82bc187500da641b308f6f5"
+ },
+ {
+  "path": "src/ui/Sidebar.tsx",
+  "size": 9493,
+  "sha256": "8b5bf0a8e2dc58a0fe4684a1fef74fa5b4e58df69e398eccd81d27b7b12e68e8"
+ },
+ {
+  "path": "src/ui/StringsView.tsx",
+  "size": 9043,
+  "sha256": "829e9b1482d431fa25490b6d43cfcb2376ca8b7fc7e09fb678288f2b621a208d"
+ },
+ {
+  "path": "tests/streaming.test.ts",
+  "size": 6709,
+  "sha256": "a20c1420b170f103289ee10935c04ba055ade7fe316aeba78b0917a49f4ec703"
+ }
+]
