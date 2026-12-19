@@ -72,7 +72,7 @@ Residual risk: `'unsafe-inline'` is required for the single-file inline bundle, 
 ### S7 — Repository completeness (low, confirmed)
 Where: repository root.
 Gap: the repository held only documentation; there was no source, no CI, no security policy, and the development workspace had no copy of the Apache-2.0 licence file (the repository already had one).
-Fix: source, tests, samples, Android shell and build files are committed; `LICENSE` matches the repository copy; `SECURITY.md` explains private reporting; `.github/workflows/ci.yml` runs tests, the web build, the debug APK build and the signature check with `permissions: contents: read`, `npm ci` and GitHub actions pinned to commit SHAs.
+Fix: source, tests, samples, Android shell and build files are committed; `LICENSE` matches the repository copy; `SECURITY.md` explains private reporting; `.github/workflows/ci.yml` runs tests, the web build, the debug APK build and the signature check with `permissions: contents: read`, `npm install --no-audit --no-fund` and GitHub actions pinned to commit SHAs.
 
 ### S8 — Gradle distribution checksum (low, confirmed)
 Where: `android/gradle/wrapper/gradle-wrapper.properties`.
@@ -87,7 +87,7 @@ Residual risk: the Android Gradle plugin (8.7.3), Kotlin (2.0.21) and `androidx.
 - No secrets, tokens or signing keys in repository files (`samples-src/debug.keystore`, `local.properties`, `node_modules`, `dist`, `release` are ignored; the debug keystore is public test material and not published).
 - Android manifest: no `uses-permission` entries (including no `INTERNET`), `allowBackup=false`.
 - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
-- `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is committed and CI uses `npm ci`.
+- `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
 - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
 - CI workflow: `pull_request` (not `pull_request_target`), read-only token, no secrets, actions pinned by commit SHA.
 
