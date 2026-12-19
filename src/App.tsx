@@ -18,7 +18,6 @@ import AboutDialog from './ui/AboutDialog';
 
 type ViewKey = 'overview' | 'code' | 'strings' | 'hex';
 
-const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
 interface AndroidBridge {
@@ -73,10 +72,6 @@ export default function App() {
   }, [toast]);
 
   const loadBytes = useCallback(async (name: string, data: Uint8Array) => {
-    if (data.length > MAX_FILE_BYTES) {
-      setToast({ msg: `Dosya çok büyük (${formatBytes(data.length)}). En fazla 64 MB desteklenir.`, kind: 'err' });
-      return;
-    }
     setBusy('Dosya çözümleniyor…');
     await new Promise((r) => window.setTimeout(r, 30));
     try {
@@ -253,7 +248,7 @@ export default function App() {
           {project && (
             <button type="button" className="btn btn-ghost search-btn" onClick={() => setSearchOpen(true)} aria-label="Her şeyde ara">
               <Search size={15} />
-              <span className="hide-sm">Ara</span>
+              <span className="search-label">Ara</span>
               <kbd>{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
           )}

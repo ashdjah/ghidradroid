@@ -33,7 +33,7 @@ export default function Landing({ busy, dragging, onOpenFile, onOpenDemo, onAbou
           </div>
           <div className="dropzone-text">
             <strong>APK, DEX, ELF veya ham veri bırak</strong>
-            <span>veya cihazından bir dosya seç · en fazla 64 MB</span>
+            <span>veya cihazından bir dosya seç</span>
           </div>
           <button type="button" className="btn btn-primary btn-lg" onClick={onOpenFile} disabled={busy}>
             {busy ? 'Çözümleniyor…' : 'Dosya Aç'}
