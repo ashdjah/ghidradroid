@@ -30,7 +30,8 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 | Smali listing and pseudo-Java decompiler | Implemented; structuring is heuristic (beta) |
 | Workbench UI (desktop and mobile layout) | Implemented (WIP) |
 | Android WebView shell and APK build | Debug APK builds with the real UI |
-| CI (tests, web build, APK build) | Workflow added in `.github/workflows/ci.yml` |
+| CI (tests, web build, APK build) | Passing on GitHub (`web` and `android` jobs in `.github/workflows/ci.yml`) |
+| GitHub pre-release | [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip) — WIP debug snapshot from CI artifacts (debug-signed, test use only) |
 | Security review | Done; see [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) and [SECURITY.md](SECURITY.md) |
 | Device testing (install, rotation, back, large files) | Not started — no Android device or emulator available yet |
 | Release signing, store packaging | Not started |

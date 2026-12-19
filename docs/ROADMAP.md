@@ -52,7 +52,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 ### Repository
 - [x] Commit the source tree (`src/`, `android/`, `samples-src/`, tests, build files) to this repository
 - [x] CI workflow (tests, web build, debug APK build, signature check)
-- [ ] Publish the debug APK as a GitHub pre-release
+- [x] Publish the debug APK as a GitHub pre-release ([v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip), from CI artifacts)
 
 ## Later
 - Rename/comment annotations saved per file
