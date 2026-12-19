@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Demo Vault</string>
+    <string name="vault_locked">Vault is locked. Enter the access code to continue.</string>
+    <string name="vault_open">Access granted. Welcome back.</string>
+</resources>
