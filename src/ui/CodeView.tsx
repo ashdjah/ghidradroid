@@ -665,7 +665,7 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
           callers={callers}
           outgoing={outgoing}
           onSelectKey={onSelectKey}
-          onShowHex={onShowHex}
+          onOpenString={() => undefined}
           mode="elf"
         />
       </div>
