@@ -81,6 +81,35 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Bump version to 0.2.1-wip, versionCode 3 (same stable update signing key)
 - [x] Publish the v0.2.1-wip pre-release from CI artifacts ([v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip))
 
+## v0.3 — large APK streaming and Miuix theme (WIP)
+
+### Analysis engine
+- [x] `ByteSource` abstraction plus browser `File` slices and Android `readChunk` bridge sources
+- [x] Streaming ZIP reader from the central directory (ZIP64, chunked reads, inflate output caps)
+- [x] Streaming APK inspector and analyzer: lazy `AndroidManifest.xml`, `resources.arsc` and DEX reads; APK projects keep bytes empty and load Hex pages via `project.readRange`
+- [x] Real determinate progress (throttled, monotonic 0-100, Turkish step labels)
+- [x] Limits with Turkish warnings: ZIP entry 128 MiB, resources.arsc 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 refs; raw prefix 48 MiB
+- [x] Engine tests: streaming ZIP/APK, 64 MiB synthetic APK, chunk-bounded source, cap warnings (6 files, 13 tests)
+
+### Android app
+- [x] `ChunkedFileReader` native bridge (positional reads, 512 KiB max chunk, EOF/error markers, closes old file)
+- [x] File picker passes name/size to JS and reads chunks on demand; no whole-file Base64 copy
+- [ ] Verify opening a 90+ MB APK on a physical device
+- [ ] Install v0.3.0-wip over v0.2.1-wip on a device
+
+### UI and theme
+- [x] Miuix / HyperOS dark colour and shape tokens in CSS (`#000000` background, `#242424` / `#2d2d2d` surfaces, `#277af7` / `#5daaff` accent, `#393939` / `#404040` borders, `#f2f2f2` text); orange/amber accents and gradients removed
+- [x] Blue launcher icon and blue/black native launch colours
+- [x] Progress overlay (label, percent, track/fill, detail) with `role="progressbar"`
+- [x] Lazy Hex loading and render caps for huge class/component/library/string lists
+- [x] Note: UI is React in a WebView, so the Miuix Compose library is not linked; official colour/shape tokens are applied in CSS
+- [ ] Phone-width visual check of the new theme on a device
+
+### Repository
+- [x] Bump version to 0.3.0-wip, versionCode 4 (same stable update signing key)
+- [x] CI run `50547175003` passed; APK and web artifacts verified
+- [x] Publish the v0.3.0-wip pre-release ([v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip))
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery
