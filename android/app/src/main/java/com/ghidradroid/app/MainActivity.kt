@@ -5,11 +5,15 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -19,7 +23,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 
 /**
  * Single-activity host for the GhidraDroid web workbench.
@@ -36,15 +39,15 @@ class MainActivity : Activity() {
         private const val REQ_PICK_FILE = 1001
         private const val BG = "#0b0e12"
         private const val START_URL = "https://appassets.androidplatform.net/assets/www/index.html"
-        private const val MAX_FILE_BYTES = 64 * 1024 * 1024
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.parseColor(BG)
+        window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.parseColor(BG)
+        hideStatusBar()
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain("appassets.androidplatform.net")
@@ -69,6 +72,17 @@ class MainActivity : Activity() {
                 allowFileAccess = false
                 allowContentAccess = false
                 textZoom = 100
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // On Android 15+ (targetSdk 35) edge-to-edge is enforced; keep content
+                // clear of the navigation bar and the keyboard.
+                setOnApplyWindowInsetsListener { v, insets ->
+                    val bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() or WindowInsets.Type.ime()
+                    )
+                    v.setPadding(bars.left, 0, bars.right, bars.bottom)
+                    insets
+                }
             }
             addJavascriptInterface(Bridge(), "AndroidBridge")
             webViewClient = object : WebViewClient() {
@@ -100,6 +114,34 @@ class MainActivity : Activity() {
 
         setContentView(webView)
         webView.loadUrl(START_URL)
+    }
+
+    /** Hide the status bar (notification bar); the navigation bar stays visible. */
+    private fun hideStatusBar() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.statusBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideStatusBar()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideStatusBar()
     }
 
     inner class Bridge {
@@ -157,11 +199,8 @@ class MainActivity : Activity() {
     private fun deliverFile(uri: Uri) {
         Thread {
             try {
-                val bytes = readFileCapped(uri, MAX_FILE_BYTES)
-                if (bytes == null) {
-                    postError("File is too large. The limit is 64 MB.")
-                    return@Thread
-                }
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Empty stream")
                 val name = displayName(uri)
                 val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 val js = "window.GhidraDroid && window.GhidraDroid.onFile(" +
@@ -172,23 +211,6 @@ class MainActivity : Activity() {
                 postError(e.message ?: "Could not read the file")
             }
         }.start()
-    }
-
-    private fun readFileCapped(uri: Uri, limit: Int): ByteArray? {
-        val stream = contentResolver.openInputStream(uri) ?: throw IllegalStateException("Empty stream")
-        stream.use {
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(64 * 1024)
-            var total = 0
-            while (true) {
-                val n = it.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > limit) return null
-                out.write(buf, 0, n)
-            }
-            return out.toByteArray()
-        }
     }
 
     private fun postError(message: String) {

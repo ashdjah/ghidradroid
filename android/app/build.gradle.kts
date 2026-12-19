@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val updateKeystore = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.ghidradroid.app"
     compileSdk = 35
@@ -11,11 +13,27 @@ android {
         applicationId = "com.ghidradroid.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "0.2.0-wip"
+    }
+
+    signingConfigs {
+        if (updateKeystore != null) {
+            create("update") {
+                storeFile = file(updateKeystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (updateKeystore != null) {
+                signingConfig = signingConfigs.getByName("update")
+            }
+        }
         release {
             isMinifyEnabled = false
         }
