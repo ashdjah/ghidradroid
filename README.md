@@ -8,48 +8,41 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 
 > **Not affiliated with Ghidra.** This project is not affiliated with, endorsed by, or derived from the National Security Agency's Ghidra project. It contains no Ghidra code or assets. "Ghidra" is used only to describe the kind of tool this is, and the name is a working title. See [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
 
-## Target features for v0.1
+## Features
 
-- **APK / DEX analysis**: multi-dex support, binary `AndroidManifest.xml` decoding, app label resolution from resources, permissions, components, native libraries.
-- **Symbol tree**: packages, classes and methods for DEX; functions, imports and sections for ELF.
-- **Listing**: Smali disassembly with labels, resolved references and clickable calls; Capstone disassembly for ARM64, ARM, x86-64 and x86 native code.
-- **Pseudo-Java decompiler** (beta): readable Java-like view of Dalvik methods (expressions, calls, fields, strings, branches, loops, switches, try/catch).
-- **Control-flow graph**: basic blocks and edges for the selected method.
-- **Cross-references**: callers, callees, field accesses and string usages.
-- **Strings and Hex views**: string extraction, searchable hex dump, jump to offset.
-- **Android app**: installable APK with a native file picker; the same UI also runs in a browser.
-- **Offline first**: no accounts, no telemetry, no INTERNET permission in the Android app.
+- **APK / DEX analysis**: multi-dex DEX parsing, binary `AndroidManifest.xml`, resource label resolution, permissions, components, native libraries, strings, cross-references.
+- **Chunked reading for large APKs**: the Android bridge serves up to 512 KiB chunks; the engine reads the ZIP central directory, manifest, `resources.arsc` and DEX files lazily, with no whole-APK Base64 copy. Analysis shows a real, monotonic progress bar (0-100).
+- **Code views**: Smali listing, pseudo-Java decompiler (beta), CFG, and Capstone disassembly for ARM64, ARM, x86-64, x86, RISC-V and MIPS native code.
+- **Hex and strings**: searchable strings, on-demand hex pages (`project.readRange`), jump-to-offset.
+- **Miuix / HyperOS dark theme**: black background, dark grey surfaces, blue accent (`#277af7`); orange and amber accents are removed.
+- **Android app**: debug APK with a native file picker; the same UI runs in a browser.
+- **Offline first**: no accounts, no telemetry, no INTERNET permission.
 
 ## Status
 
 | Area | State |
 | --- | --- |
-| Repository, licence audit, WIP docs | Done |
-| Source tree, tests, samples and Android shell in this repository | Published (WIP) |
-| Analysis engine (DEX, APK, ELF, raw) | Implemented (WIP) |
-| Smali listing and pseudo-Java decompiler | Implemented; structuring is heuristic (beta) |
-| Workbench UI (desktop and mobile layout) | Implemented (WIP) |
-| Android WebView shell and APK build | Debug APK builds with the real UI |
-| CI (tests, web build, APK build) | Passing on GitHub (`web` and `android` jobs in `.github/workflows/ci.yml`) |
-| GitHub pre-release | [v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip) — latest WIP debug snapshot from CI artifacts (fixes the launch crash on Samsung devices with Android 16/17 by retrying WebView creation with a native fallback; hides the status bar, no file size cap, header search button for touch screens, stable update signing key); older: [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
-| Update signing key | Pre-release APKs signed with a stable test key from GitHub Actions secrets; builds without the key fall back to the default debug key |
-| Security review | Done; see [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) and [SECURITY.md](SECURITY.md) |
-| Device testing (install, rotation, back, large files) | Not started — no Android device or emulator available yet |
+| Analysis engine (DEX, APK, ELF, raw) | Implemented (WIP); chunked streaming path for APK |
+| Smali, decompiler, CFG, disassembly | Implemented; decompiler structuring is heuristic (beta) |
+| Workbench UI | Implemented (WIP), Miuix dark tokens, desktop and mobile layouts |
+| Android WebView shell | Debug APK builds with the real UI and `ChunkedFileReader` bridge |
+| CI (`web` + `android` jobs) | Passing on GitHub |
+| GitHub pre-release | [v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip) — latest WIP debug snapshot from CI run `50547175003` (chunked APK reading, real progress bar, Miuix theme, blue icon, versionCode 4); older: [v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip), [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
+| Update signing key | Stable test key from GitHub Actions secrets; builds without it use the default debug key |
+| Device testing | Not started — no Android device or emulator available yet |
 | Release signing, store packaging | Not started |
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the checklist and [docs/VERIFICATION.md](docs/VERIFICATION.md) for what has been tested so far.
+See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Architecture
 
-- `src/core/` — original TypeScript analysis engine: DEX parser and Dalvik decoder, Smali formatter, pseudo-Java decompiler, binary AndroidManifest and resource parser, ELF parser, ZIP/APK handling, string extraction, Capstone wrapper.
-- `src/ui/` — React workbench UI. The production build is a single self-contained HTML file.
-- `android/` — small Kotlin WebView shell (`WebViewAssetLoader`, system file picker, no INTERNET permission). It bundles the web build in `assets/www` and produces `release/GhidraDroid-debug.apk`.
-- `samples/` — original demo files built from `samples-src/` (`demo.apk`, `libdemo.so`) for testing. They are stored gzipped and base64-encoded (`*.gz.b64*` chunks) and decoded into `samples/` by `npm run samples`.
-- `scripts/` — small Node helper scripts (demo sample materialization).
-- `tests/` — engine tests (Vitest), including malformed-input limits.
-- `.github/workflows/ci.yml` — CI: tests, single-file web build, debug APK build and signature check.
+- `src/core/` — original TypeScript engine: `ByteSource` and streaming ZIP reader (`source.ts`, `zip.ts`), DEX/APK/AXML/ELF parsers, Smali, pseudo-Java decompiler, string extraction, Capstone wrapper.
+- `src/ui/` — React workbench UI; production build is one self-contained HTML file.
+- `android/` — Kotlin WebView shell (`WebViewAssetLoader`, system file picker, `ChunkedFileReader`, no INTERNET permission). Bundles the web build and produces `release/GhidraDroid-debug.apk`.
+- `samples-src/`, `samples/` — original demo APK/ELF (`npm run samples` decodes them).
+- `tests/` — Vitest engine tests, including malformed-input limits and a 64 MiB synthetic APK streaming test.
 
-Native disassembly uses [Capstone.js](https://github.com/AlexAltea/capstone.js) (BSD-3-Clause, Capstone 5.0.9). The earlier candidate package `capstone-wasm` (CzBiX/disasm-web) was removed because it declares no licence; details are in the licence audit.
+Native disassembly uses [Capstone.js](https://github.com/AlexAltea/capstone.js) (BSD-3-Clause, Capstone 5.0.9).
 
 ## Build
 
@@ -62,45 +55,30 @@ npm run build            # type-check and build the single-file web app into dis
 ./android/build-apk.sh   # bundle dist/ into the Android shell and build the debug APK
 ```
 
-`npm run samples` decodes the bundled demo chunks into `samples/demo.apk` and `samples/libdemo.so` (both ignored by git). It runs automatically before `npm test`, `npm run build` and `npm run dev`.
+The debug APK is written to `release/GhidraDroid-debug.apk`. It is test-signed and for testing only. Pre-release APKs use a stable test update key from GitHub Actions secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). v0.2.0-wip and later share that key, so they install as updates over each other; uninstall v0.1.0-wip once (older key). This is not a production release key.
 
-The Gradle wrapper is not checked in. `./android/build-apk.sh` uses `android/gradlew` when a wrapper is present and otherwise `gradle` on `PATH`. To create the wrapper locally, run `gradle wrapper --gradle-version 8.11.1` inside `android/`.
+The shell retries WebView creation and shows a native error screen instead of crashing when WebView initialization fails (workaround for a known Android 16/17 WebView bug on Samsung devices). In v0.3.0-wip the file picker no longer sends the whole file as Base64: `ChunkedFileReader` serves chunks of at most 512 KiB through `AndroidBridge.readChunk(offset, length)` (`""` = EOF, `!message` = error) and the JS `ByteSource` reads the APK piece by piece.
 
-The debug APK is written to `release/GhidraDroid-debug.apk`. It is test-signed and intended for testing only.
-
-Pre-release APKs are signed with a stable test update key so that a newer pre-release can be installed as an update over an older one with the same key. CI reads the keystore from GitHub Actions secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and passes the decoded file as `ANDROID_KEYSTORE_FILE`. Local builds without `ANDROID_KEYSTORE_FILE` fall back to the default debug key. This is a test key, not a production release key. v0.2.0-wip, v0.2.1-wip and later pre-releases share this key, so they install as updates over each other. The v0.1.0-wip APK was signed with an older ephemeral key, so uninstall it once before installing a newer pre-release.
-
-The v0.2.1-wip Android shell retries WebView creation and shows a native error screen instead of crashing when WebView initialization fails. This works around a known Android 16/17 WebView bug on Samsung devices (`Resources$NotFoundException: failed to redirect ResourcesImpl`).
-
-The production web build is one self-contained `dist/index.html` (about 5.6 MB): the UI, fonts, the demo samples and the Capstone WebAssembly binary are inlined, so it runs from local storage without any network requests. A strict `Content-Security-Policy` meta tag blocks third-party scripts and connections.
+The production web build is one self-contained `dist/index.html` (about 5.6 MB) with fonts, demo samples and Capstone WASM inlined. A strict `Content-Security-Policy` blocks third-party scripts and connections.
 
 ## Verification summary
 
-- 10 engine tests pass (5 files): DEX parsing and Smali listing, pseudo-Java decompiler output, binary manifest and resource label resolution, ELF parsing with Capstone disassembly and annotations, format detection, and malformed-input limits (DEX index tables, oversized archive entries, AXML string pools).
-- The single-file production build was checked in a desktop browser and at a 390 px phone width for the earlier snapshot: demo APK and ELF flows, file upload, search palette (`Ctrl+K`), decompiler, Smali listing, CFG, strings, hex view and the About dialog. The CSP is active in both dev and production builds. The v0.2.0-wip header search button and touch layout were not re-checked in a browser or on a device.
-- The debug APK was built with the real web UI and verified with `apksigner` (v2 signature) and `aapt2`. It requests no Android permissions and has cleartext traffic disabled. It has **not** been installed or run on a device or emulator in this workspace. The v0.2.1-wip launch retry workaround for Samsung Android 16/17 devices is based on a known Android/WebView bug and compiled locally, but it is not yet verified on a device.
+- 13 engine tests pass (6 files), including a 64 MiB synthetic APK streaming test and chunk-bounded reads.
+- A 42 MiB synthetic APK was opened in the desktop preview browser: analysis completed with no warnings, the progress bar was observed at 81%, overview, lazy Hex and decompiled code views worked.
+- CI run `50547175003` on commit `6b235119` passed. Its APK is byte-identical to the local build (SHA-256 `ec0da3b0…1015d`), signed with the update key (cert SHA-256 `dcc2a148…0a24`), versionCode 4, versionName `0.3.0-wip`, no permissions, and embeds the web artifact `index.html` (SHA-256 `c7976f61…0e524`).
+- **Not device-tested**: the APK was not installed or run on a device or emulator. Opening a 90+ MB APK through the native chunk bridge, installing v0.3.0-wip over v0.2.1-wip and the Samsung Android 16/17 launch retry are compiled but not runtime-tested. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Security
 
-The app opens untrusted files, so the parsers are treated as a trust boundary:
+- APK files are read in chunks and lazily. Caps with Turkish warnings protect memory: ZIP entry 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 unique strings; cross-reference scan 60,000 methods / 150,000 references; raw prefix 48 MiB. Very large inputs may be truncated at these limits (WIP limitation).
+- Parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`).
+- The WebView only navigates inside its local asset origin; the bridge exposes the file picker and chunked read only.
+- No accounts, no telemetry, no network access. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
-- there is no file size limit in the web UI or in the native file bridge; input is processed only on-device, and very large files can exhaust memory (known WIP limitation);
-- DEX/APK/AXML parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`);
-- the Android WebView only navigates inside its local asset origin and exposes a single bridge call for the file picker;
-- no accounts, no telemetry, no network access.
+## Licence, notices and legal
 
-Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
-
-## Licence and notices
-
-Project code is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)). Third-party components and their licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The copyright and trademark review is in [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md). This is not legal advice.
+Project code is Apache-2.0 ([LICENSE](LICENSE)). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the review is in [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md). This is not legal advice. Use this tool only on software you are allowed to analyse. Ghidra is a project of the National Security Agency; this repository contains no Ghidra code, binaries or assets. The project name is a working title.
 
 ## Türkçe özet
 
-GhidraDroid, Android cihazlarda çevrimdışı çalışan bir tersine mühendislik atölyesidir. Ghidra'nın çalışma düzeninden esinlenir: sembol ağacı, disassembly listesi, decompiler ve çapraz referanslar. APK/DEX dosyalarını ve yerel ELF kütüphanelerini inceler. Ghidra projesiyle bağlantılı değildir ve Ghidra kodunu içermez. Proje şu anda WIP (yapım aşamasında) durumundadır. Kaynak kodu, testler, örnekler ve Android kabuğu bu depoda bulunur; APK debug imzalıdır ve henüz gerçek bir cihazda denenmemiştir. Ayrıntılı lisans incelemesi için [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md), güvenlik incelemesi için [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) dosyasına bakın.
-
-## Legal
-
-- Use this tool only on software you are allowed to analyse. Reverse engineering may be restricted by law or by licence agreements.
-- Ghidra is a project of the National Security Agency. This repository does not include Ghidra source code, binaries or assets.
-- The project name is a working title and may change before the first stable release.
+GhidraDroid, Android cihazlarda çevrimdışı çalışan bir tersine mühendislik atölyesidir; Ghidra projesiyle bağlantılı değildir ve Ghidra kodunu içermez. v0.3.0-wip ile büyük APK'lar dosyanın tamamı kopyalanmadan parça parça okunur ve gerçek bir ilerleme çubuğu gösterilir. Arayüz Miuix / HyperOS koyu renk ve şekil değerlerini kullanır; turuncu/amber renkler kaldırılmıştır. Arayüz WebView içinde React olduğu için Miuix'in Compose kütüphanesi eklenmemiş, resmi renk ve şekil token'ları CSS'e uygulanmıştır. APK debug imzalıdır, internet izni istemez ve henüz gerçek bir cihazda denenmemiştir. Ayrıntılar: [docs/VERIFICATION.md](docs/VERIFICATION.md), [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md), [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
