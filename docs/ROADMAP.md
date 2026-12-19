@@ -34,7 +34,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Code view: pseudo-Java decompiler, Smali listing, CFG (methods) and Capstone disassembly with annotated operands (ELF)
 - [ ] CFG view and pseudo-code for native ELF functions
 - [x] Strings view with usages and searchable hex view with jump-to-offset and highlight
-- [x] Global search palette (`Ctrl+K`) and cross-reference panel
+- [x] Global search palette (`Ctrl+K` on desktop; visible header button on touch screens) and cross-reference panel
 - [x] Responsive desktop and phone layouts, keyboard navigation
 - [x] Demo samples bundled for trying without picking a file
 - [x] In-app About and licences dialog
@@ -44,7 +44,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 ### Android app
 - [x] WebView shell with native file picker and offline assets
 - [x] App icon and dark launch theme
-- [x] WebView hardening: local-origin navigation allowlist, DOM storage and file access off, bounded file read (64 MB)
+- [x] WebView hardening: local-origin navigation allowlist, DOM storage and file access off, file bridge without a fixed size cap (WIP limitation)
 - [x] Build the debug APK with the real UI (v2-signature verified; no permissions; cleartext off)
 - [ ] Install and test the APK on a physical device or emulator
 - [ ] Verify rotation, back navigation and large files on a device
@@ -53,6 +53,21 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Commit the source tree (`src/`, `android/`, `samples-src/`, tests, build files) to this repository
 - [x] CI workflow (tests, web build, debug APK build, signature check)
 - [x] Publish the debug APK as a GitHub pre-release ([v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip), from CI artifacts)
+
+## v0.2 — pre-release polish (WIP)
+
+### Workbench UI
+- [x] Visible search button in the header for touch screens (`Ctrl+K` stays as the desktop shortcut)
+- [x] Text no longer tells phone users to use `Ctrl+K`
+- [x] Remove the 64 MB file size limit (known WIP limitation: very large files can exhaust memory)
+
+### Android app
+- [x] Hide the status bar while the app is open
+- [x] Native file bridge reads the whole picked file without a fixed cap
+
+### Repository
+- [x] Stable update signing key for pre-release APKs (keystore in GitHub Actions secrets; local builds without it use the default debug key); version 0.2.0-wip, versionCode 2
+- [ ] Publish the v0.2.0-wip pre-release with the stable update signing key
 
 ## Later
 - Rename/comment annotations saved per file

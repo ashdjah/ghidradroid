@@ -27,11 +27,11 @@ In scope:
 Out of scope:
 
 - attacks that need a rooted device or a compromised operating system;
-- denial of service from files larger than the documented 64 MB limit;
+- memory or CPU exhaustion from very large or crafted input: there is no file size cap in this WIP build, so such denial of service is a known limitation; memory-safety bugs in the parsers remain in scope;
 - issues in third-party dependencies with no exploit path in this project.
 
 ## Notes
 
 - The Android app requests no Android permissions and does not declare `INTERNET`.
-- Debug APKs are signed with a public debug key and are for testing only.
+- Pre-release APKs are test-signed (stable test update key in CI secrets, or the public debug key when it is not configured). They are not production-signed and are for testing only.
 - See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the current review, fixes and residual risks.
