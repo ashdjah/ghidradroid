@@ -11,6 +11,11 @@ export interface AndroidFileBridge {
 
 const CHUNK_BYTES = 256 * 1024;
 
+/** Lets the WebView paint progress between synchronous Java bridge reads. */
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function clampRange(size: number, offset: number, length: number): { start: number; want: number } {
   const start = Math.max(0, Math.min(size, Math.floor(offset)));
   const want = Math.max(0, Math.min(Math.floor(length), size - start));
@@ -52,15 +57,16 @@ export function nativeSource(name: string, size: number, bridge: AndroidFileBrid
     name,
     size,
     async read(offset, length) {
-      const readChunk = bridge.readChunk;
-      if (!readChunk) throw new Error('Native dosya köprüsü kullanılamıyor');
+      if (!bridge.readChunk) throw new Error('Native dosya köprüsü kullanılamıyor');
       const { start, want } = clampRange(size, offset, length);
       if (want === 0) return new Uint8Array(0);
       const out = new Uint8Array(want);
       let filled = 0;
       while (filled < want) {
         const n = Math.min(CHUNK_BYTES, want - filled);
-        const raw = readChunk(start + filled, n);
+        // Call through the injected object: Android WebView rejects Java bridge
+        // methods that are invoked as detached functions (wrong `this`).
+        const raw = bridge.readChunk(start + filled, n);
         if (raw === null || raw === undefined) throw new Error('Dosya okunamadı');
         if (raw === '') break;
         if (raw.startsWith('!')) throw new Error(raw.slice(1) || 'Dosya okunamadı');
@@ -68,6 +74,9 @@ export function nativeSource(name: string, size: number, bridge: AndroidFileBrid
         const copy = Math.min(chunk.length, want - filled);
         out.set(chunk.subarray(0, copy), filled);
         filled += copy;
+        // Bridge reads are synchronous; yield so React can paint the progress
+        // update before the next chunk is requested.
+        await yieldToUi();
         if (chunk.length < n) break;
       }
       if (filled === 0) return new Uint8Array(0);
