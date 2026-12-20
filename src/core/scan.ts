@@ -1,0 +1,502 @@
+/**
+ * Original heuristic malware-indicator scanner for GhidraDroid.
+ * It looks at manifest permissions/components, DEX API references, ELF imports,
+ * hardening flags and embedded strings. It is not an antivirus engine and does
+ * not use ClamAV, YARA or any third-party signature database.
+ */
+
+import {
+  API_MATCHERS, ELF_IMPORT_RULES, INFO_PERMISSIONS, PACKER_LIBS, PERMISSION_RULES, SUSPICIOUS_STRINGS,
+  type ScanCategory, type ScanSeverity, type ScanVerdict,
+} from './scan-rules';
+
+export {
+  SEVERITY_LABELS, VERDICT_LABELS,
+  type ScanCategory, type ScanSeverity, type ScanVerdict,
+} from './scan-rules';
+
+export interface ScanFinding {
+  id: string;
+  title: string;
+  severity: ScanSeverity;
+  category: ScanCategory;
+  detail: string;
+  evidence: string[];
+  /** Total matches when the evidence list is capped. */
+  evidenceTotal?: number;
+}
+
+export interface ScanStats {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
+  total: number;
+}
+
+export interface ScanReport {
+  verdict: ScanVerdict;
+  riskScore: number;
+  findings: ScanFinding[];
+  stats: ScanStats;
+  scanned: { dexes: number; methodRefs: number; strings: number; nativeLibs: number };
+  notes: string[];
+}
+
+export const SCAN_DISCLAIMER =
+  'Sezgisel tarama: bilinen izin, bileşen, API ve dize kalıplarına bakar. İmza tabanlı antivirüs değildir; ClamAV veya başka bir motor/veritabanı içermez. Sonuçlar yanlış pozitif veya negatif olabilir.';
+
+export interface ScanComponent {
+  kind: string;
+  name: string;
+  exported: boolean | null;
+  intentActions: string[];
+  isLauncher: boolean;
+}
+
+export interface ScanManifest {
+  permissions: string[];
+  debuggable?: boolean;
+  allowBackup?: boolean;
+  usesCleartextTraffic?: boolean;
+  rawXml?: string;
+  components: ScanComponent[];
+}
+
+export interface ScanDex {
+  types: string[];
+  methodRefs: { classType: string; name: string; ref: string }[];
+  classes: { descriptor: string; simpleName: string }[];
+}
+
+export interface ScanApk {
+  entries: { name: string }[];
+  nativeLibs: { name: string; path: string }[];
+}
+
+export interface ScanElf {
+  imports: { name: string }[];
+  security: { nx: boolean | null; canary: boolean; relro: string; pie: boolean | null; fortify: boolean; stripped: boolean };
+  segments: { flags: number; filesz: number }[];
+}
+
+export interface ScanInput {
+  format: 'apk' | 'dex' | 'elf' | 'raw';
+  size: number;
+  manifest?: ScanManifest;
+  apk?: ScanApk;
+  elf?: ScanElf;
+  dexes: ScanDex[];
+  strings: readonly { text: string }[];
+  xrefs?: { byTarget: { get(key: string): readonly { fromLabel: string }[] | undefined } };
+  entropy?: number;
+}
+
+const SEVERITY_ORDER: Record<ScanSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+const SEVERITY_WEIGHT: Record<ScanSeverity, number> = { critical: 40, high: 20, medium: 8, low: 3, info: 0 };
+const MAX_EVIDENCE = 12;
+const MAX_LABELS = 10;
+const MAX_SCAN_STRINGS = 200_000;
+const MAX_URLS = 200;
+const URL_RE = /https?:\/\/[^\s"'<>\\]+/gi;
+const RAW_IP_URL_RE = /^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:[/?#]|$)/i;
+const ONION_URL_RE = /\.onion(?:[/?#:]|$)/i;
+
+function shortType(desc: string): string {
+  const inner = desc.startsWith('L') && desc.endsWith(';') ? desc.slice(1, -1) : desc;
+  const slash = inner.lastIndexOf('/');
+  return slash >= 0 ? inner.slice(slash + 1) : inner;
+}
+
+function addFinding(list: ScanFinding[], f: Omit<ScanFinding, 'evidence'> & { evidence?: string[] }): void {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const e of f.evidence ?? []) {
+    if (!seen.has(e)) { seen.add(e); unique.push(e); }
+  }
+  const total = Math.max(f.evidenceTotal ?? unique.length, unique.length);
+  const finding: ScanFinding = {
+    id: f.id, title: f.title, severity: f.severity, category: f.category, detail: f.detail,
+    evidence: unique.slice(0, MAX_EVIDENCE),
+  };
+  if (total > finding.evidence.length) finding.evidenceTotal = total;
+  list.push(finding);
+}
+
+function callerLabels(xrefs: ScanInput['xrefs'], key: string): string[] {
+  const entries = xrefs?.byTarget.get(key);
+  if (!entries) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (!e.fromLabel || seen.has(e.fromLabel)) continue;
+    seen.add(e.fromLabel);
+    out.push(`çağıran: ${e.fromLabel}`);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function addPerm(list: ScanFinding[],id: string, title: string, severity: ScanSeverity, detail: string, evidence?: string[], evidenceTotal?: number): void {
+  addFinding(list, { id, title, severity, category: 'permissions', detail, evidence, evidenceTotal });
+}
+
+export function scanFile(input: ScanInput): ScanReport {
+  const findings: ScanFinding[] = [];
+  const notes: string[] = [SCAN_DISCLAIMER];
+  const m = input.manifest;
+  const perms = m ? [...new Set(m.permissions)] : [];
+  const permSet = new Set(perms);
+
+  // Permissions and permission combinations.
+  if (m) {
+    const infoPerms: string[] = [];
+    for (const p of perms) {
+      const rule = PERMISSION_RULES[p];
+      if (rule) {
+        addPerm(findings, `perm:${p}`, rule.title, rule.severity, `${p} — ${rule.detail}`);
+      } else if (INFO_PERMISSIONS[p]) {
+        infoPerms.push(`${p} — ${INFO_PERMISSIONS[p]}`);
+      }
+    }
+    if (infoPerms.length) addPerm(findings, 'perm-info', 'Bilgilendirici izinler', 'info', 'Tek başına risk sayılmayan ama veri erişimi veya iletişim anlamına gelen izinler:', infoPerms);
+  }
+
+  const comps = m?.components ?? [];
+  const accessibilityComps = comps.filter((c) => c.intentActions.includes('android.accessibilityservice.AccessibilityService'));
+  const rawA11y = !!m?.rawXml && /BIND_ACCESSIBILITY_SERVICE/.test(m.rawXml);
+  const hasAccessibility = accessibilityComps.length > 0 || rawA11y;
+  const adminComps = comps.filter((c) => c.intentActions.includes('android.app.action.DEVICE_ADMIN_ENABLED'));
+  const rawAdmin = !!m?.rawXml && /BIND_DEVICE_ADMIN|DEVICE_ADMIN_ENABLED/.test(m.rawXml);
+  const hasAdmin = adminComps.length > 0 || rawAdmin;
+
+  if (m) {
+    if (hasAccessibility) {
+      addFinding(findings, {
+        id: 'comp-accessibility', title: 'Erişilebilirlik hizmeti', severity: 'high', category: 'components',
+        detail: 'Manifest bir AccessibilityService bildiriyor (veya BIND_ACCESSIBILITY_SERVICE iznini kullanıyor). Bu hizmet ekran içeriğini okuyabilir ve kullanıcı adına tıklama/eylem yapabilir; bankacılık truva atları ve casus yazılımlar bunu kötüye kullanır.',
+        evidence: [
+          ...accessibilityComps.map((c) => `hizmet: ${c.name}`),
+          ...(rawA11y && accessibilityComps.length === 0 ? ['manifest: BIND_ACCESSIBILITY_SERVICE'] : []),
+        ],
+      });
+    }
+    if (hasAdmin) {
+      addFinding(findings, {
+        id: 'comp-device-admin', title: 'Cihaz yöneticisi bileşeni', severity: 'high', category: 'components',
+        detail: 'Manifest bir cihaz yöneticisi (DeviceAdminReceiver) bildiriyor. Ekran kilidi, veri silme ve politika değiştirme yetkisi verir; fidye yazılımları ve kilitleyici truva atları kullanır.',
+        evidence: [
+          ...adminComps.map((c) => `alıcı: ${c.name}`),
+          ...(rawAdmin && adminComps.length === 0 ? ['manifest: DEVICE_ADMIN'] : []),
+        ],
+      });
+    }
+    const notifComps = comps.filter((c) => c.intentActions.includes('android.service.notification.NotificationListenerService'));
+    const rawNotif = !!m.rawXml && /BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService/.test(m.rawXml);
+    if (notifComps.length || rawNotif) {
+      addFinding(findings, {
+        id: 'comp-notification-listener', title: 'Bildirim dinleyici hizmeti', severity: 'high', category: 'components',
+        detail: 'Manifest bir NotificationListenerService bildiriyor. Tüm bildirimler (banka ve doğrulama kodları dahil) okunabilir.',
+        evidence: [
+          ...notifComps.map((c) => `hizmet: ${c.name}`),
+          ...(rawNotif && notifComps.length === 0 ? ['manifest: NotificationListenerService'] : []),
+        ],
+      });
+    }
+    const bootComps = comps.filter((c) => c.kind === 'receiver' && c.intentActions.includes('android.intent.action.BOOT_COMPLETED'));
+    if (bootComps.length) {
+      addFinding(findings, {
+        id: 'comp-boot-receiver', title: 'Önyüklemede başlayan alıcı', severity: 'low', category: 'components',
+        detail: 'Cihaz açıldığında çalışacak bir receiver var. Kalıcılık için kullanılabilir; bazı meşru uygulamalar da kullanır.',
+        evidence: bootComps.map((c) => `alıcı: ${c.name}`),
+      });
+    }
+    const exportedComps = comps.filter((c) => c.exported === true && !c.isLauncher);
+    if (exportedComps.length) {
+      addFinding(findings, {
+        id: 'manifest-exported', title: 'Dışa açık bileşenler', severity: 'medium', category: 'manifest',
+        detail: `${exportedComps.length} bileşen exported=true. Dışa açık bileşenler diğer uygulamalardan çağrılabilir. Bu tarama bileşen düzeyindeki android:permission kısıtını denetlemez; exported değeri belirtilmeyen bileşenlerin örtük dışa açıklığı da değerlendirilmez.`,
+        evidence: exportedComps.map((c) => `${c.kind}: ${c.name}`),
+        evidenceTotal: exportedComps.length,
+      });
+    }
+    if (m.debuggable === true) {
+      addFinding(findings, { id: 'manifest-debuggable', title: 'Debuggable uygulama', severity: 'medium', category: 'manifest', detail: 'android:debuggable="true". Hata ayıklanabilir uygulamalara ekleme yapılabilir ve hassas veriler debug araçlarıyla okunabilir.' });
+    }
+    if (m.usesCleartextTraffic === true) {
+      addFinding(findings, { id: 'manifest-cleartext', title: 'Şifresiz (cleartext) ağ trafiği', severity: 'low', category: 'manifest', detail: 'android:usesCleartextTraffic="true". Ağ trafiği şifrelenmeden gönderilebilir; yerel ağdaki saldırganlar okuyabilir.' });
+    }
+    if (m.allowBackup === true) {
+      addFinding(findings, { id: 'manifest-backup', title: 'Yedeklemeye izin veriliyor', severity: 'low', category: 'manifest', detail: 'android:allowBackup="true". ADB veya bulut yedeğiyle uygulama verileri çıkarılabilir. Birçok meşru uygulamada varsayılan değerdir.' });
+    }
+
+    const smsPerms = ['android.permission.SEND_SMS', 'android.permission.RECEIVE_SMS', 'android.permission.READ_SMS'].filter((p) => permSet.has(p));
+    if (hasAccessibility && smsPerms.length) {
+      addFinding(findings, {
+        id: 'combo-sms-accessibility', title: 'SMS izni + erişilebilirlik hizmeti', severity: 'critical', category: 'permissions',
+        detail: 'SMS izinleri ve erişilebilirlik hizmeti birlikte. Tek kullanımlık kodları okuma, gizli SMS gönderme ve ekranı ele geçirme riski var; bankacılık truva atlarının tipik bileşimidir.',
+        evidence: smsPerms,
+      });
+    }
+    if (hasAccessibility && permSet.has('android.permission.SYSTEM_ALERT_WINDOW')) {
+      addFinding(findings, {
+        id: 'combo-overlay-accessibility', title: 'Ekran üstü pencere + erişilebilirlik', severity: 'critical', category: 'permissions',
+        detail: 'Ekran üstü pencere ve erişilebilirlik hizmeti birlikte. Sahte giriş ekranı çizip erişilebilirlik API\'leriyle tıklama yapmak (overlay + accessibility) için kullanılabilir.',
+        evidence: ['android.permission.SYSTEM_ALERT_WINDOW', 'erişilebilirlik hizmeti'],
+      });
+    }
+    if (hasAdmin && (hasAccessibility || permSet.has('android.permission.SYSTEM_ALERT_WINDOW') || permSet.has('android.permission.REQUEST_INSTALL_PACKAGES'))) {
+      const adminComboEvidence = [
+        ...(hasAccessibility ? ['erişilebilirlik hizmeti'] : []),
+        ...(permSet.has('android.permission.SYSTEM_ALERT_WINDOW') ? ['android.permission.SYSTEM_ALERT_WINDOW'] : []),
+        ...(permSet.has('android.permission.REQUEST_INSTALL_PACKAGES') ? ['android.permission.REQUEST_INSTALL_PACKAGES'] : []),
+      ];
+      addFinding(findings, {
+        id: 'combo-admin', title: 'Cihaz yöneticisi + yüksek riskli yetki', severity: 'high', category: 'permissions',
+        detail: 'Cihaz yöneticisi bileşeni ekran üstü pencere, erişilebilirlik veya APK yükleme yetkisiyle birlikte. Kilit ekranı ve kaldırma engelleme davranışı fidye yazılımlarında görülür.',
+        evidence: adminComboEvidence,
+      });
+    }
+  } else if (input.format === 'apk') {
+    notes.push('Manifest çözümlenemedi; izin ve bileşen kuralları uygulanmadı.');
+  }
+
+  // DEX API references, types and class-name obfuscation.
+  let methodRefCount = 0;
+  let hasFileList = false;
+  for (const dex of input.dexes) {
+    methodRefCount += dex.methodRefs.length;
+    for (const ref of dex.methodRefs) {
+      if (ref.classType === 'Ljava/io/File;' && (ref.name === 'listFiles' || ref.name === 'list')) hasFileList = true;
+    }
+  }
+
+  for (const matcher of API_MATCHERS) {
+    const labels: string[] = [];
+    const seenLabels = new Set<string>();
+    const keys: string[] = [];
+    const seenKeys = new Set<string>();
+    let total = 0;
+    const hit = (label: string, key: string): void => {
+      total++;
+      if (!seenLabels.has(label) && labels.length < MAX_LABELS) { seenLabels.add(label); labels.push(label); }
+      if (!seenKeys.has(key) && keys.length < 40) { seenKeys.add(key); keys.push(key); }
+    };
+    const typeSet = new Set(matcher.types);
+    for (const dex of input.dexes) {
+      if (typeSet.size) {
+        for (const t of dex.types) if (typeSet.has(t)) hit(shortType(t), t);
+      }
+      for (const ref of dex.methodRefs) {
+        const names = matcher.methods[ref.classType];
+        if (!names || !names.includes(ref.name)) continue;
+        hit(`${shortType(ref.classType)}.${ref.name}`, ref.ref);
+      }
+    }
+    if (total === 0) continue;
+    if (matcher.id === 'api-accessibility' && hasAccessibility) continue;
+    const callers: string[] = [];
+    for (const key of keys) {
+      for (const c of callerLabels(input.xrefs, key)) {
+        if (!callers.includes(c)) callers.push(c);
+        if (callers.length >= 3) break;
+      }
+      if (callers.length >= 3) break;
+    }
+    let severity = matcher.severity;
+    let title = matcher.title;
+    let detail = matcher.detail;
+    if (matcher.id === 'api-sms-send' && permSet.has('android.permission.SEND_SMS')) {
+      severity = 'critical';
+      detail += ' Manifest SEND_SMS iznini de istiyor; kod izinle birlikte doğrudan SMS gönderebilir.';
+    }
+    if (matcher.id === 'api-crypto' && hasFileList) {
+      severity = 'medium';
+      title = 'Dosya listeleme + şifreleme işareti';
+      detail += ' Dosya listeleme API\'si de var; fidye yazılımı davranışı olabilir, ancak önbellek/veri şifreleme için de kullanılır.';
+    }
+    addFinding(findings, {
+      id: matcher.id, title, severity, category: 'code', detail,
+      evidence: [...labels, ...callers], evidenceTotal: total,
+    });
+  }
+
+  // Obfuscation: mostly 1-2 character class names across many classes.
+  const uniqueClasses = new Map<string, string>();
+  for (const dex of input.dexes) {
+    for (const c of dex.classes) if (!uniqueClasses.has(c.descriptor)) uniqueClasses.set(c.descriptor, c.simpleName);
+  }
+  if (uniqueClasses.size >= 30) {
+    let shortNames = 0;
+    for (const name of uniqueClasses.values()) if (name.length > 0 && name.length <= 2) shortNames++;
+    if (shortNames / uniqueClasses.size >= 0.5) {
+      addFinding(findings, {
+        id: 'dex-obfuscated', title: 'Kod karartma (obfuscation) işareti', severity: 'low', category: 'obfuscation',
+        detail: `${shortNames}/${uniqueClasses.size} sınıfın adı 1-2 karakter. ProGuard/R8 gibi araçların normal çıktısı olabilir; tek başına zararlı kanıtı değildir.`,
+        evidence: [`kısa adlı sınıf: ${shortNames} / ${uniqueClasses.size}`],
+      });
+    }
+  }
+
+  // APK-level indicators: packer libraries, embedded DEX/JAR assets.
+  const apk = input.apk;
+  if (apk) {
+    const packerHits: string[] = [];
+    for (const e of apk.entries) {
+      const base = e.name.split('/').pop()?.toLowerCase() ?? '';
+      if (PACKER_LIBS.has(base)) packerHits.push(e.name);
+    }
+    if (packerHits.length) {
+      addFinding(findings, {
+        id: 'apk-packer-lib', title: 'Koruma/packer kütüphanesi olabilir', severity: 'low', category: 'obfuscation',
+        detail: 'Bilinen paketleme/kod koruma kütüphanelerinden biriyle aynı ada sahip dosya var (ör. 360 Jiagu, Tencent Shell, Alibaba SecurityGuard, Baidu). Bu kütüphaneler meşru uygulama koruması için de kullanılır; tek başına zararlı kanıtı değildir.',
+        evidence: packerHits, evidenceTotal: packerHits.length,
+      });
+    }
+    const embedded = apk.entries.filter((e) => /^assets\/.+\.(dex|jar)$/i.test(e.name)).map((e) => e.name);
+    if (embedded.length) {
+      addFinding(findings, {
+        id: 'apk-embedded-dex', title: 'Varlıklar içinde DEX/JAR dosyası', severity: 'low', category: 'obfuscation',
+        detail: 'assets klasöründe DEX/JAR dosyası var. Çalışma zamanında dinamik kod yüklemek için kullanılabilir; eklenti sistemleri de böyle paketler.',
+        evidence: embedded, evidenceTotal: embedded.length,
+      });
+    }
+  }
+
+  // Strings: embedded URLs and anti-analysis/root markers.
+  const strings = input.strings;
+  const limit = Math.min(strings.length, MAX_SCAN_STRINGS);
+  if (strings.length > limit) {
+    notes.push(`Dize taraması ilk ${limit.toLocaleString('tr-TR')} benzersiz dizeyle sınırlandı (${strings.length.toLocaleString('tr-TR')} dize var).`);
+  }
+  const urls = new Map<string, number>();
+  let urlMatches = 0;
+  let riskyUrl = false;
+  const markerHits = new Map<string, { label: string; text: string }>();
+  for (let i = 0; i < limit; i++) {
+    const text = strings[i].text;
+    if (!text) continue;
+    if (text.length <= 8192 && (text.includes('http://') || text.includes('https://'))) {
+      const found = text.match(URL_RE);
+      if (found) {
+        for (const raw of found) {
+          const url = raw.length > 180 ? raw.slice(0, 180) : raw;
+          urlMatches++;
+          if (urls.size < MAX_URLS || urls.has(url)) urls.set(url, (urls.get(url) ?? 0) + 1);
+          if (RAW_IP_URL_RE.test(url) || ONION_URL_RE.test(url)) riskyUrl = true;
+        }
+      }
+    }
+    if (text.length <= 512) {
+      const lower = text.toLowerCase();
+      for (const marker of SUSPICIOUS_STRINGS) {
+        if (!lower.includes(marker.needle)) continue;
+        if (!markerHits.has(marker.needle) && markerHits.size < 40) {
+          markerHits.set(marker.needle, { label: marker.label, text: text.length > 120 ? `${text.slice(0, 120)}…` : text });
+        }
+      }
+    }
+  }
+  if (urlMatches > 0) {
+    addFinding(findings, {
+      id: 'strings-urls', title: 'Gömülü ağ adresleri', severity: riskyUrl ? 'medium' : 'low', category: 'network',
+      detail: `${urlMatches.toLocaleString('tr-TR')} adres eşleşmesi bulundu (${urls.size} benzersiz). ${riskyUrl ? 'Ham IP adresi veya .onion adresi içerenler var; komuta-kontrol (C2) veya veri sızıntısı işareti olabilir. ' : ''}HTTP (şifresiz) adresler ve meşru SDK uç noktaları da yaygındır.`,
+      evidence: [...urls.keys()].slice(0, MAX_EVIDENCE), evidenceTotal: urls.size,
+    });
+  }
+  if (markerHits.size > 0) {
+    addFinding(findings, {
+      id: 'strings-anti-analysis', title: 'Şüpheli sistem/anti-analiz dizeleri', severity: 'low', category: 'strings',
+      detail: 'Dizelerde root, enjeksiyon veya anti-analiz araçlarına işaret eden ifadeler var. Hata ayıklama ve test kütüphaneleri de bu dizeleri içerebilir.',
+      evidence: [...markerHits.values()].map((v) => `${v.label}: ${v.text}`), evidenceTotal: markerHits.size,
+    });
+  }
+
+  // Native ELF indicators.
+  const elf = input.elf;
+  if (elf) {
+    const importSet = new Set(elf.imports.map((i) => i.name));
+    for (const rule of ELF_IMPORT_RULES) {
+      const matched = rule.names.filter((n) => importSet.has(n));
+      if (!matched.length) continue;
+      addFinding(findings, {
+        id: rule.id, title: rule.title, severity: rule.severity, category: 'native', detail: rule.detail,
+        evidence: matched.map((n) => `içe aktarılan: ${n}`), evidenceTotal: matched.length,
+      });
+    }
+    const rwx = elf.segments.filter((s) => (s.flags & 0x1) !== 0 && (s.flags & 0x2) !== 0 && s.filesz > 0);
+    if (rwx.length) {
+      addFinding(findings, {
+        id: 'elf-rwx', title: 'Yazılabilir ve çalıştırılabilir (RWX) segment', severity: 'medium', category: 'native',
+        detail: 'ELF içinde hem yazılabilir hem çalıştırılabilir segment var. Kendini değiştiren kod, paketleyici veya JIT motorları kullanır; zararlı kod yükleme işareti olabilir.',
+        evidence: rwx.map((s) => `segment: flags=0x${s.flags.toString(16)} boyut=${s.filesz}`), evidenceTotal: rwx.length,
+      });
+    }
+    const sec = elf.security;
+    if (sec.nx === false) {
+      addFinding(findings, { id: 'elf-nx', title: 'Çalıştırılabilir yığın (NX yok)', severity: 'low', category: 'hardening', detail: 'PT_GNU_STACK çalıştırılabilir; klasik bellek bozma saldırılarına karşı koruma yok.' });
+    }
+    const gaps: string[] = [];
+    if (!sec.canary) gaps.push('Stack canary yok');
+    if (sec.pie === false) gaps.push('PIE yok');
+    if (sec.relro !== 'full') gaps.push(`RELRO: ${sec.relro}`);
+    if (!sec.fortify) gaps.push('FORTIFY yok');
+    if (sec.stripped) gaps.push('Semboller soyulmuş');
+    if (gaps.length) {
+      addFinding(findings, {
+        id: 'elf-hardening', title: 'Sertleştirme eksikleri', severity: 'info', category: 'hardening',
+        detail: 'İkili dosyada bazı derleyici sertleştirmeleri yok. Bu bir güvenlik zayıflığıdır; tek başına zararlı yazılım göstergesi değildir.',
+        evidence: gaps,
+      });
+    }
+  }
+
+  // Raw files: high entropy note.
+  if (input.format === 'raw' && input.entropy !== undefined && input.entropy >= 7.5 && input.size >= 4096) {
+    addFinding(findings, {
+      id: 'raw-entropy', title: 'Yüksek entropi', severity: 'info', category: 'strings',
+      detail: `Entropi ${input.entropy.toFixed(2)} bit/bayt. Veri sıkıştırılmış veya şifrelenmiş olabilir; tek başına zararlılık göstergesi değildir.`,
+    });
+  }
+
+  // Scope notes.
+  if (input.format === 'apk') {
+    notes.push('Bileşen düzeyindeki android:permission kısıtları ve exported değeri belirtilmeyen bileşenlerin örtük dışa açıklığı değerlendirilmez.');
+    const libs = input.apk?.nativeLibs.length ?? 0;
+    if (libs > 0) notes.push(`APK içindeki ${libs} yerel kütüphane (.so) bu taramada ayrıştırılmaz; ayrı dosya olarak açıp tarayın.`);
+    notes.push('Çalışma zamanı davranışı izlenmez; şifreli veya tamamen karartılmış kodda göstergeler görünmeyebilir.');
+  } else if (input.format === 'dex') {
+    notes.push('Yalnızca DEX başvuru tabloları, sınıflar ve dizeler taranır; manifest izinleri bu dosyada yoktur.');
+  } else if (input.format === 'elf') {
+    notes.push('ELF taraması içe aktarılan sembollere, segment/sertleştirme bayraklarına ve dizelere bakar; çalışma zamanı davranışı izlenmez.');
+  } else {
+    notes.push('Ham veride yalnızca dizeler ve entropi taranır; yapısal kod analizi yapılmaz.');
+  }
+
+  findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.title.localeCompare(b.title, 'tr'));
+  const stats: ScanStats = { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: findings.length };
+  let riskScore = 0;
+  for (const f of findings) {
+    stats[f.severity]++;
+    riskScore += SEVERITY_WEIGHT[f.severity];
+  }
+  riskScore = Math.min(100, riskScore);
+  const verdict: ScanVerdict = stats.critical > 0 || riskScore >= 50
+    ? 'dangerous'
+    : riskScore >= 16 ? 'suspicious' : riskScore > 0 ? 'low' : 'clean';
+
+  return {
+    verdict,
+    riskScore,
+    findings,
+    stats,
+    scanned: {
+      dexes: input.dexes.length,
+      methodRefs: methodRefCount,
+      strings: limit,
+      nativeLibs: input.apk?.nativeLibs.length ?? 0,
+    },
+    notes,
+  };
+}
