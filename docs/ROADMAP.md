@@ -110,6 +110,20 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] CI run `50547175003` passed; APK and web artifacts verified
 - [x] Publish the v0.3.0-wip pre-release ([v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip))
 
+## v0.3.1 — native bridge fix (WIP)
+
+### Android app
+- [x] Fix the device error `Error invoking readChunk: Java bridge method can't be invoked on a non-injected object` reported with v0.3.0-wip: call `bridge.readChunk(...)` as a method on the injected AndroidBridge object instead of a detached function
+- [x] Yield to the UI after each native chunk (`setTimeout(0)`) so progress updates can paint
+- [x] Regression test with a mock bridge that rejects detached calls (7 test files, 15 tests)
+- [ ] Verify opening a 90+ MB APK through the native bridge on a physical device
+- [ ] Install v0.3.1-wip over v0.3.0-wip on a device
+
+### Repository
+- [x] Bump version to 0.3.1-wip, versionCode 5 (same stable update signing key)
+- [x] CI run `50670276106` passed; APK and web artifacts verified
+- [x] Publish the v0.3.1-wip pre-release ([v0.3.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.1-wip))
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery
