@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Binary, BookOpen, Code2, Cpu, FileCode, LayoutDashboard, Lock, MoreHorizontal,
-  PanelLeft, Search, Smartphone, Type, Upload, X,
+  PanelLeft, Search, ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
 import { analyzeSource, formatBytes, type Project } from './core/analyze';
@@ -15,10 +15,11 @@ import Overview from './ui/Overview';
 import CodeView from './ui/CodeView';
 import StringsView from './ui/StringsView';
 import HexView from './ui/HexView';
+import ScanView from './ui/ScanView';
 import SearchOverlay from './ui/SearchOverlay';
 import AboutDialog from './ui/AboutDialog';
 
-type ViewKey = 'overview' | 'code' | 'strings' | 'hex';
+type ViewKey = 'overview' | 'scan' | 'code' | 'strings' | 'hex';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
@@ -322,6 +323,13 @@ export default function App() {
           <div className="viewbar-tabs">
             <IconTab icon={<LayoutDashboard size={14} />} label="Genel Bakış" active={view === 'overview'} onClick={() => setView('overview')} />
             <IconTab
+              icon={<ShieldAlert size={14} />}
+              label="Tarama"
+              count={String(project.scan.findings.length)}
+              active={view === 'scan'}
+              onClick={() => setView('scan')}
+            />
+            <IconTab
               icon={<Code2 size={14} />}
               label="Kod"
               count={codeCount !== undefined ? String(codeCount) : undefined}
@@ -351,6 +359,7 @@ export default function App() {
           {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
           <main className="main">
             {view === 'overview' && <Overview project={project} onSelectKey={handleSelectKey} />}
+            {view === 'scan' && <ScanView project={project} />}
             {view === 'code' && (
               <CodeView
                 project={project}

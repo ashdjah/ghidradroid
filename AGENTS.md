@@ -8,12 +8,12 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
 - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
-  - Sürüm: `versionCode 5`, `versionName 0.3.1-wip` (`package.json` sürümü de `0.3.1-wip`).
+  - Sürüm: `versionCode 6`, `versionName 0.4.0-wip` (`package.json` sürümü de `0.4.0-wip`).
 - Paket adı: `com.ghidradroid.app`. Uygulama **internet izni istemez**, tamamen çevrimdışıdır.
 
 ## Klasör yapısı
 
-- `src/core/` — DEX/APK/AXML/ELF ayrıştırıcıları, Smali, pseudo-Java decompiler, Capstone sarmalayıcı. Parçalı okuma: `source.ts` (`ByteSource`, ilerleme), `zip.ts` (merkezi dizinden parçalı ZIP okuyucu), `platform-source.ts` (tarayıcı `File` dilimleri ve Android `readChunk` köprüsü).
+- `src/core/` — DEX/APK/AXML/ELF ayrıştırıcıları, Smali, pseudo-Java decompiler, Capstone sarmalayıcı. Parçalı okuma: `source.ts` (`ByteSource`, ilerleme), `zip.ts` (merkezi dizinden parçalı ZIP okuyucu), `platform-source.ts` (tarayıcı `File` dilimleri ve Android `readChunk` köprüsü). Zararlı yazılım göstergesi taraması: `scan.ts` (motor, `Project.scan`) ve `scan-rules.ts` (özgün kural tabloları).
 - `src/ui/` — React arayüzü; üretim çıktısı tek dosya `dist/index.html`.
 - `src/styles.css`, `src/styles-code.css`, `src/styles-views.css` — tema değişkenleri ve stiller.
 - `android/` — Kotlin kabuk (`MainActivity.kt` + `ChunkedFileReader.kt`), `build-apk.sh`.
@@ -26,7 +26,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 
 ```bash
 npm install
-npm test                         # Vitest (7 dosya, 15 test)
+npm test                         # Vitest (8 dosya, 19 test)
 npm run build                    # tsc --noEmit + tek dosya dist/index.html
 npx tsc --noEmit --noUnusedLocals --noUnusedParameters
 ./android/build-apk.sh           # release/GhidraDroid-debug.apk üretir
@@ -52,6 +52,7 @@ export ANDROID_KEY_PASSWORD=...
 - Lisans/izin metinlerini "GhidraDroid, NSA Ghidra ile bağlantılı değildir" uyarısını koru.
 - Derlenmemiş veya cihazda denenmemiş şeyi "çalışıyor" diye bildirme. Cihaz testi bu ortamda yapılamıyorsa `docs/VERIFICATION.md` ve son mesajda açıkça yaz.
 - Hata susturmak için `@ts-ignore`, `any`, boş `catch` veya lint kapatma kullanma. Kök nedeni düzelt.
+- Taramaya ClamAV/libclamav (GPLv2-only, Apache-2.0 ile uyumsuz), üçüncü taraf motor veya imza veritabanı ekleme. Tarama özgün sezgisel kurallarla kalır (`src/core/scan.ts`, `src/core/scan-rules.ts`). Sezgisel sonucu kesin "zararlı" veya "temiz" diye sunma; "Bu bir antivirüs değildir" uyarısını koru.
 
 ## Bilinen tuzaklar
 

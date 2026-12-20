@@ -1,6 +1,6 @@
 # Licence, copyright and trademark audit
 
-Date: 2026-12-19
+Date: 2026-12-20
 Status: WIP review. This is an engineering check, not legal advice.
 
 ## 1. Summary
@@ -50,6 +50,13 @@ Obligations taken on by this project:
 - The wrapper bundles the Capstone engine (BSD-3-Clause), but the wrapper code itself is unlicensed, so it must not be redistributed as part of this project.
 - Action taken: uninstalled and replaced with `@alexaltea/capstone-js` (BSD-3-Clause, includes its LICENSE file and ships its own `capstone.wasm`). This replacement is recorded in `package.json` and `THIRD_PARTY_NOTICES.md`.
 
+### Not added: ClamAV / libclamav and third-party signature databases
+
+- ClamAV and libclamav are licensed **GPLv2-only**. ClamAV's own documentation states that all software using libclamav must be GPL compliant; that is incompatible with this project's Apache-2.0 licence.
+- The official ClamAV signature databases are large (`main.cvd` about 80 MB, `daily.cvd` about 20 MB) and `freshclam` needs network access to update them. GhidraDroid is offline and requests no `INTERNET` permission.
+- Action taken: no ClamAV, YARA or vendor engine, rule set or signature database is bundled, linked or downloaded. The scan feature is original heuristic code (`src/core/scan.ts`, `src/core/scan-rules.ts`): risky Android permission/API identifiers (public platform names), manifest flags, ELF imports and hardening flags, URL and anti-analysis string markers (bounded), and generic obfuscation/packer hints. No third-party rule text or code was copied.
+- The scanner is labelled in the UI as "not an antivirus"; results are indicators and can have false positives and false negatives.
+
 ### Obligations for distribution
 
 - BSD-3-Clause (Capstone.js / Capstone): reproduce the copyright notice, the list of conditions and the disclaimer in binary distributions (documentation and the app's licences screen). Do not use the names of the authors to endorse the product.
@@ -68,7 +75,7 @@ Obligations taken on by this project:
 | Capstone | BSD-3-Clause | Used as a compiled library through Capstone.js |
 | Android Open Source Project | Apache-2.0 | Public format documentation (DEX, binary XML, resources.arsc, ELF) |
 
-The DEX parser, Dalvik decoder, Smali formatter, pseudo-Java decompiler, AXML/ARSC parsers, ELF parser, UI and the Android shell were written for this project.
+The DEX parser, Dalvik decoder, Smali formatter, pseudo-Java decompiler, AXML/ARSC parsers, ELF parser, heuristic scanner, UI and the Android shell were written for this project.
 
 ## 5. Sample files and keys
 

@@ -14,6 +14,7 @@ import {
   type ByteSource, type ProgressFn, type ProgressReporter,
 } from './source';
 import type { ManifestInfo } from './axml';
+import { scanFile, type ScanReport } from './scan';
 import { disasm } from './capstone';
 import {
   elfFunctionCode, elfOffsetToVaddr, elfSectionForVaddr, elfVaddrToOffset, parseElf, readAsciiAtOffset,
@@ -112,6 +113,8 @@ export interface Project {
   strings: ProjectString[];
   sections: SectionItem[];
   xrefs: XrefIndex;
+  /** Original heuristic malware-indicator scan (not an antivirus engine). */
+  scan: ScanReport;
   warnings: string[];
   analyzedAt: number;
   durationMs: number;
@@ -271,6 +274,7 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project
   }));
   const fieldCount = dex.classes.reduce((n, c) => n + c.staticFields.length + c.instanceFields.length, 0);
   const h = dex.header;
+  const scan = scanFile({ format: 'dex', size: bytes.length, dexes: [dex], strings, xrefs });
   const project: Project = {
     id: `dex-${Date.now()}`,
     name,
@@ -295,6 +299,7 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project
     strings,
     sections,
     xrefs,
+    scan,
     warnings,
     analyzedAt: Date.now(),
     durationMs: 0,
@@ -310,6 +315,7 @@ interface BuildApkOptions {
   size: number;
   readRange: (offset: number, length: number) => Promise<Uint8Array>;
   report: (percent: number, label: string, detail?: string) => void;
+  forceReport: (percent: number, label: string, detail?: string) => void;
 }
 
 async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildApkOptions): Promise<Project> {
@@ -402,6 +408,18 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
   await yieldToEventLoop();
   for (const s of strings) s.xrefs = xrefs.stringUses.get(s.text)?.length ?? 0;
 
+  opts.forceReport(99, 'Güvenlik taraması', 'Sezgisel göstergeler denetleniyor');
+  await yieldToEventLoop();
+  const scan = scanFile({
+    format: 'apk',
+    size: opts.size,
+    ...(apk.manifest ? { manifest: apk.manifest } : {}),
+    apk,
+    dexes: apk.dexes,
+    strings,
+    xrefs,
+  });
+
   const multiDex = apk.dexes.length > 1;
   const sections: SectionItem[] = [];
   for (const dex of apk.dexes) {
@@ -442,6 +460,7 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
     strings,
     sections,
     xrefs,
+    scan,
     warnings,
     analyzedAt: Date.now(),
     durationMs: 0,
@@ -562,6 +581,7 @@ async function buildElfProject(name: string, bytes: Uint8Array): Promise<Project
     { label: 'Strings', value: String(strings.length), hint: 'allocated sections' },
     { label: 'Hardening', value: hardening, hint: elf.hasSymtab ? 'not stripped' : 'stripped' },
   ];
+  const scan = scanFile({ format: 'elf', size: bytes.length, elf, dexes: [], strings });
   return {
     id: `elf-${Date.now()}`,
     name,
@@ -578,6 +598,7 @@ async function buildElfProject(name: string, bytes: Uint8Array): Promise<Project
     strings,
     sections,
     xrefs,
+    scan,
     warnings: elf.warnings,
     analyzedAt: Date.now(),
     durationMs: 0,
@@ -595,6 +616,7 @@ function buildRawProject(name: string, bytes: Uint8Array): Project {
     { label: 'Entropy', value: `${entropy.toFixed(2)} bits/byte`, hint: entropy > 7.2 ? 'packed or encrypted?' : entropy > 5 ? 'mixed / code' : 'low (text or sparse)' },
     { label: 'Strings', value: String(strings.length), hint: 'ASCII, length ≥ 4' },
   ];
+  const scan = scanFile({ format: 'raw', size: bytes.length, dexes: [], strings, entropy });
   return {
     id: `raw-${Date.now()}`,
     name,
@@ -610,6 +632,7 @@ function buildRawProject(name: string, bytes: Uint8Array): Project {
     strings,
     sections: [{ name: 'raw bytes', offset: 0, size: bytes.length, kind: 'data' }],
     xrefs: { all: [], byTarget: new Map(), byFrom: new Map(), stringUses: new Map() },
+    scan,
     warnings: [],
     analyzedAt: Date.now(),
     durationMs: 0,
@@ -721,6 +744,7 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
           size: source.size,
           readRange,
           report: (percent, label, detail) => reporter.report(percent, label, detail),
+          forceReport: (percent, label, detail) => reporter.force(percent, label, detail),
         });
         project.readRange = readRange;
       }

@@ -1,4 +1,4 @@
-import { BookOpen, Cpu, Lock, ShieldCheck, Smartphone, Upload, WifiOff } from 'lucide-react';
+import { BookOpen, Cpu, Lock, ShieldAlert, ShieldCheck, Smartphone, Upload, WifiOff } from 'lucide-react';
 import type { AnalysisProgress } from '../core/source';
 import { BrandMark } from './Brand';
 
@@ -98,6 +98,10 @@ export default function Landing({ busy, progress, dragging, onOpenFile, onOpenDe
           <li>
             <span className="feature-icon"><Lock size={15} /></span>
             <span><strong>Senin cihazın, senin verin</strong>Analiz WebView içinde, bellekte yapılır.</span>
+          </li>
+          <li>
+            <span className="feature-icon"><ShieldAlert size={15} /></span>
+            <span><strong>Zararlı yazılım göstergesi taraması</strong>İzinler, bileşenler, API çağrıları ve dizeler özgün sezgisel kurallarla denetlenir. Antivirüs değildir.</span>
           </li>
         </ul>
 

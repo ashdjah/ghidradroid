@@ -13,7 +13,7 @@ GhidraDroid is an independent, offline reverse engineering workbench for Android
 - **APK / DEX analysis**: multi-dex DEX parsing, binary `AndroidManifest.xml`, resource label resolution, permissions, components, native libraries, strings, cross-references.
 - **Chunked reading for large APKs**: the Android bridge serves up to 512 KiB chunks; the engine reads the ZIP central directory, manifest, `resources.arsc` and DEX files lazily (no whole-APK Base64 copy) with a real, monotonic 0-100 progress bar.
 - **Code views**: Smali listing, pseudo-Java decompiler (beta), CFG, and Capstone disassembly for ARM64, ARM, x86-64, x86, RISC-V and MIPS native code.
-- **Hex and strings**: searchable strings, on-demand hex pages (`project.readRange`), jump-to-offset.
+- **Malware-indicator scan**: a "Tarama" tab scores heuristic indicators from permissions and risky permission combinations, manifest components/flags, DEX API references (with caller evidence), strings/URLs, packer hints and ELF imports/hardening. Original offline code; no ClamAV, no third-party engine or signature database, no new dependency. It is not an antivirus; false positives and negatives are possible.
 - **Miuix / HyperOS dark theme**: black background, dark grey surfaces, blue accent (`#277af7`); orange and amber accents are removed.
 - **Android app**: debug APK with a native file picker; the same UI runs in a browser.
 - **Offline first**: no accounts, no telemetry, no INTERNET permission.
@@ -36,11 +36,11 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/VERIFICATION.md](docs/VERIFICAT
 
 ## Architecture
 
-- `src/core/` — original TypeScript engine: `ByteSource` and streaming ZIP reader (`source.ts`, `zip.ts`), DEX/APK/AXML/ELF parsers, Smali, pseudo-Java decompiler, string extraction, Capstone wrapper.
+- `src/core/` — original TypeScript engine: `ByteSource` and streaming ZIP reader (`source.ts`, `zip.ts`), DEX/APK/AXML/ELF parsers, Smali, pseudo-Java decompiler, string extraction, heuristic malware-indicator scanner (`scan.ts`, `scan-rules.ts`), Capstone wrapper.
 - `src/ui/` — React workbench UI; production build is one self-contained HTML file.
 - `android/` — Kotlin WebView shell (`WebViewAssetLoader`, system file picker, `ChunkedFileReader`, no INTERNET permission). Bundles the web build and produces `release/GhidraDroid-debug.apk`.
 - `samples-src/`, `samples/` — original demo APK/ELF (`npm run samples` decodes them).
-- `tests/` — Vitest engine tests (limits, streaming, 64 MiB synthetic APK, Android bridge).
+- `tests/` — Vitest engine tests (limits, streaming, 64 MiB synthetic APK, Android bridge, heuristic scan).
 
 Native disassembly uses [Capstone.js](https://github.com/AlexAltea/capstone.js) (BSD-3-Clause, Capstone 5.0.9).
 

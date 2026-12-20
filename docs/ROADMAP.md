@@ -124,6 +124,24 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] CI run `50670276106` passed; APK and web artifacts verified
 - [x] Publish the v0.3.1-wip pre-release ([v0.3.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.1-wip))
 
+## v0.4 — heuristic malware-indicator scan (WIP)
+
+### Analysis engine
+- [x] Original offline heuristic scanner (`src/core/scan.ts`, `src/core/scan-rules.ts`): permission and permission-combo rules; manifest checks (accessibility service, device admin, notification listener, boot receiver, exported components, debuggable, cleartext, backup); DEX API reference rules with caller evidence; obfuscation hint; APK packer-library and embedded-DEX hints; bounded URL and anti-analysis string markers; ELF import, RWX, NX and hardening checks; raw entropy note
+- [x] No ClamAV/libclamav (GPLv2-only, incompatible with Apache-2.0), no vendor engine and no third-party signature database; CVD databases are large and need network updates. No new dependency; app stays offline
+- [x] Scan report attached to every project (`Project.scan`), with a progress step for APK analysis
+- [x] Engine tests: demo APK, synthetic malicious APK with combos and caller evidence, ELF indicators, clean input (8 files, 19 tests)
+
+### Workbench UI
+- [x] "Tarama" tab: heuristic verdict and 0-100 risk score, severity filter counters, finding cards with collapsible evidence, permanent "not an antivirus" notice, scope and notes panel
+- [x] Landing page and About dialog mention the original heuristic scan and that it is not an antivirus
+- [x] Phone-width layout for the scan view (48dp filter targets), checked in the preview browser
+
+### Repository
+- [x] Bump version to 0.4.0-wip, versionCode 6 (same stable update signing key)
+- [ ] CI run and artifact verification
+- [ ] Publish the v0.4.0-wip pre-release
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery

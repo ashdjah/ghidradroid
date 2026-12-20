@@ -17,7 +17,7 @@ Date: 2026-12-19. Scope: the web workbench (`src/`), the Android shell (`android
 
 ## Attack surface and attacker models
 
-- **Entry points / trust boundaries:** user-picked files and demo samples → web app (`loadBytes` in `src/App.tsx`, no size limit since v0.2.0-wip) → parsers (`src/core/dex.ts`, `axml.ts`, `apk.ts`, `elf.ts`, `dalvik.ts`, `decompiler.ts`). On Android: system file picker → `MainActivity.deliverFile` → base64 → `window.GhidraDroid.onFile`; `AndroidBridge.openFile()` JS bridge; WebView loading local assets from `WebViewAssetLoader`.
+- **Entry points / trust boundaries:** user-picked files and demo samples → web app (`analyzeSource` in `src/core/analyze.ts`, no size limit since v0.2.0-wip) → parsers (`src/core/dex.ts`, `axml.ts`, `apk.ts`, `elf.ts`, `dalvik.ts`, `decompiler.ts`, `scan.ts`). On Android: system file picker → `MainActivity` → `ChunkedFileReader` → `AndroidBridge.readChunk(offset, length)` → `platform-source.ts`; legacy base64 bridge paths remain for the `<input type="file">` callback; WebView loads local assets from `WebViewAssetLoader`.
 - **Assets:** user files opened for analysis. The app has no accounts, tokens, network access or stored data.
 - **Attacker models:** malicious file opened by the user (main model); remote web content (only relevant if the WebView can be navigated away — blocked by no `INTERNET` permission and the navigation allowlist); malicious local app (can launch the exported launcher activity; no data exposure); compromised dependency or CI action.
 
@@ -80,6 +80,16 @@ Where: `android/gradle/wrapper/gradle-wrapper.properties`.
 Gap: the wrapper properties did not pin `distributionSha256Sum`. The wrapper JAR is not checked into the repository; `build-apk.sh` uses `./android/gradlew` when present and otherwise `gradle` from `PATH` (CI installs Gradle 8.11.1 with `gradle/actions/setup-gradle`).
 Fix/mitigation: for local wrappers, use `gradle-8.11.1-bin.zip` with SHA-256 `f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6` and add it as `distributionSha256Sum` in the generated wrapper properties.
 Residual risk: the Android Gradle plugin (8.7.3), Kotlin (2.0.21) and `androidx.webkit:webkit:1.12.1` are pinned by version but without Gradle dependency verification.
+
+## v0.4.0-wip — heuristic malware-indicator scanner
+
+Where: `src/core/scan.ts`, `src/core/scan-rules.ts`, `src/ui/ScanView.tsx`, `Project.scan` in `src/core/analyze.ts`.
+
+- Runs in-process on data already parsed for the project (manifest, DEX, ELF, strings). No network calls, no `eval`, no `new Function`, no `innerHTML`, no new dependency, no signature downloads.
+- Bounds: at most 200,000 strings, URL extraction only from strings up to 8192 characters, at most 200 unique URLs kept, at most 40 marker keys, 12 evidence rows shown per finding (with a total count). All file-derived text (URLs, markers, component names, API labels) is rendered by React as text.
+- ELF rules read only names of imported symbols and parsed segment/security flags; the scanner does not execute or follow anything from the file.
+- Output is a heuristic indicator list with a 0–100 risk score, not a malware verdict. The view always shows the "not an antivirus" disclaimer; reports and docs must not describe a clean result as proof of safety.
+- Test: `tests/scan.test.ts` covers the demo APK, a synthetic malicious APK (permissions, combos, components, API refs with caller evidence, URLs, ELF indicators) and a clean input.
 
 ## Checked and clean
 

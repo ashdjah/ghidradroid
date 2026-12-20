@@ -54,6 +54,11 @@ export default function AboutDialog({ open, onClose }: Props) {
               Uygulama <code>INTERNET</code> izni istemez. Açtığın dosyalar cihazdan çıkmaz.
               Yalnızca sahibi olduğun veya inceleme iznin bulunan dosyaları analiz et.
             </p>
+            <p>
+              Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya
+              başka bir üçüncü taraf tarama motoru ya da imza veritabanı içermez. Bu bir
+              antivirüs değildir; sonuçlar yanlış pozitif veya negatif olabilir.
+            </p>
           </div>
 
           <h3>Üçüncü taraf bileşenler ve lisanslar</h3>

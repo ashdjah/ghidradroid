@@ -34,6 +34,10 @@ This file lists the third-party components that are shipped with, or used to bui
 
 `capstone-wasm@1.0.3` (published from github.com/CzBiX/disasm-web) declares no licence and its repository has no `LICENSE` file. It was removed from this project and replaced by `@alexaltea/capstone-js`. Do not add it back without written permission from its author or a licence. See [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
 
+## Malware-indicator scanner (original)
+
+The heuristic scan feature (`src/core/scan.ts`, `src/core/scan-rules.ts`) is original code written for this project under Apache-2.0. It uses only public Android permission/API names and a short list of publicly documented packer library file names. No third-party scanning engine, rule set or signature database (for example ClamAV/libclamav, YARA rules or vendor definitions) is included or downloaded. ClamAV is GPLv2-only and is not compatible with this project's Apache-2.0 licence; its signature databases are also large and need network updates. See [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
+
 ## Capstone.js / Capstone BSD 3-Clause licence
 
 The following notice applies to `@alexaltea/capstone-js` (Copyright (c) 2017-2022 Alexandro Sanchez Bach) and the Capstone disassembly framework it embeds (Copyright (c) 2013 COSEINC, designed and implemented by Nguyen Anh Quynh):
