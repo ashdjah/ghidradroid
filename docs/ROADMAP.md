@@ -139,8 +139,9 @@ This file tracks what exists and what is still missing. Items are checked only w
 
 ### Repository
 - [x] Bump version to 0.4.0-wip, versionCode 6 (same stable update signing key)
-- [ ] CI run and artifact verification
-- [ ] Publish the v0.4.0-wip pre-release
+- [x] CI run `50674636501` passed (commit `710381d3`); APK and web artifacts verified (APK SHA-256 `05b7427b…4994`, cert `dcc2a148…0a24`, versionCode 6, no permissions, embedded web build matches)
+- [x] Publish the v0.4.0-wip pre-release ([v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip), release id `490371190`)
+- [ ] Install and test the scan tab on a physical device
 
 ## Later
 - Rename/comment annotations saved per file
