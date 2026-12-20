@@ -8,7 +8,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
 - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
-  - Sürüm: `versionCode 4`, `versionName 0.3.0-wip` (`package.json` sürümü de `0.3.0-wip`).
+  - Sürüm: `versionCode 5`, `versionName 0.3.1-wip` (`package.json` sürümü de `0.3.1-wip`).
 - Paket adı: `com.ghidradroid.app`. Uygulama **internet izni istemez**, tamamen çevrimdışıdır.
 
 ## Klasör yapısı
@@ -26,7 +26,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 
 ```bash
 npm install
-npm test                         # Vitest (6 dosya, 13 test)
+npm test                         # Vitest (7 dosya, 15 test)
 npm run build                    # tsc --noEmit + tek dosya dist/index.html
 npx tsc --noEmit --noUnusedLocals --noUnusedParameters
 ./android/build-apk.sh           # release/GhidraDroid-debug.apk üretir
@@ -59,6 +59,7 @@ export ANDROID_KEY_PASSWORD=...
 - **İmza / güncelleme:** v0.1.0-wip eski geçici anahtarla imzalandı; üstüne güncelleme kurulamaz (bir kez kaldırılmalı). v0.2.0-wip ve sonrası aynı güncelleme anahtarını kullanır (sertifika SHA-256 `dcc2a148ce69faec15dd5b44b2e6ece54d77b56b251884bb903d9dad9fc10a24`). Yeni sürümde `versionCode` artırılmalı.
 - **Durum çubuğu:** `window.insetsController` `setContentView` öncesinde `null` döner; gizleme `setContentView` sonrasında çağrılır ve `try/catch` ile korunur.
 - **Bildirim çubuğu/klavye:** `targetSdk 35` ile edge-to-edge zorunlu; içerik `OnApplyWindowInsetsListener` ile nav bar ve klavye için padlenir.
+- **Android köprüsünde `this`:** `@JavascriptInterface` metotları yalnızca köprü nesnesi üzerinden (`bridge.readChunk(...)`, `window.AndroidBridge.openFile()`) çağrılmalı. `const fn = bridge.readChunk; fn(...)` gibi kopuk çağrı WebView'da "Java bridge method can't be invoked on a non-injected object" hatası verir; v0.3.0-wip'teki cihaz hatası buydu. `tests/platform-source.test.ts` bunu korur. Native okuma senkron olduğundan `nativeSource` her parçadan sonra `setTimeout(0)` ile UI'ya nefes verir; bu bekleme kaldırılmamalı.
 - **Büyük APK / parçalı okuma:** Native köprü artık tüm dosyayı Base64 göndermez. `AndroidBridge.readChunk(offset, length)` 512 KiB'a kadar parça döndürür (`""` = EOF, `!mesaj` = hata); JS `ByteSource` 256 KiB'lık parçalarla ZIP merkezi dizinini, manifesti, `resources.arsc`'yi ve DEX'leri sırayla okur. APK projelerinde `project.bytes` boştur; Hex görünümü `project.readRange` ile sayfa yükler. Bunu geri alma.
 - **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 60.000 metot / 150.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. Ham dosya 48 MiB önek okunur.
 - **Dosya seçici:** `startActivityForResult` + `filePathCallback`; `<input type="file">` callback yolu ve `AndroidBridge.openFile()` → `onFilePicked(name, size)` yolu ayrıdır. Seçilen dosya `ChunkedFileReader` tarafından kapanana kadar açık tutulur; proje kapanınca `closeFile()` çağrılır.
