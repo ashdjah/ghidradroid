@@ -1,64 +1,46 @@
-diff --git a/README.md b/README.md
---- a/README.md
-+++ b/README.md
-@@ -70,7 +70,7 @@
- - On a device, v0.3.0-wip reached the native picker but analysis failed with `Error invoking readChunk: Java bridge method can't be invoked on a non-injected object` (raw fallback). v0.3.1-wip fixes the cause; v0.3.1-wip, v0.4.0-wip and v0.4.1-wip have not been retested on a device here.
- - CI run `50880901810` (commit `211b8107`) passed: APK SHA-256 `83e18be4…c0a` (3,286,185 bytes), signed with the update key (cert `dcc2a148…0a24`), versionCode 8, versionName `0.4.2-wip`, no permissions, embeds web `index.html` (`f518d31a…96d6`, 5,659,389 bytes). Artifact zip digests: `ghidradroid-debug-apk.zip` `831186b6…baa4f`, `ghidradroid-web.zip` `3c168835…e30f`.
- - Release `v0.4.2-wip` (id `491730404`) has one asset, `GhidraDroid-debug.apk` (3,286,185 bytes, SHA-256 `83e18be4…c0a`), attached by the `Release APK` workflow (run `50881381685`, success, tag commit `211b8107`). The release APK is byte-identical to the CI APK. No zip or web asset is attached.
--- **Not device-tested**: v0.4.2-wip was not installed or run on a device or emulator here. The component table/cards, the xref scan of a 22k-method APK on a phone, the scan tab, opening a 90+ MB APK through the native bridge, progress repaint, installing over v0.4.2-wip and the Samsung launch retry are built but not runtime-tested on a device. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
-+- **Not device-tested**: v0.4.2-wip was not installed or run on a device or emulator here. The component table/cards, the xref scan of a 22k-method APK on a phone, the scan tab, opening a 90+ MB APK through the native bridge, progress repaint, installing over v0.4.1-wip and the Samsung launch retry are built but not runtime-tested on a device. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
+diff --git a/docs/VERIFICATION.md b/docs/VERIFICATION.md
+--- a/docs/VERIFICATION.md
++++ b/docs/VERIFICATION.md
+@@ -1,6 +1,6 @@
+ # Verification status (WIP)
  
- ## Security
+-What has been checked for the current WIP development snapshot (v0.4.1-wip), and what has not.
++What has been checked for the current WIP development snapshot (v0.4.2-wip), and what has not.
  
-diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
---- a/docs/ROADMAP.md
-+++ b/docs/ROADMAP.md
-@@ -161,6 +161,21 @@
- - [x] Publish the v0.4.1-wip pre-release ([v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip), release id `491700055`)
- - [ ] Install and test on a physical device
+ ## Checked
  
-+## v0.4.2 — component table columns and direct APK releases (WIP)
-+
-+### Workbench UI
-+- [x] Component table: Tür / Dışa açık / Durum columns keep fixed widths with `white-space: nowrap`; the Ad column takes the remaining width; long intent lists in Durum truncate with `text-overflow: ellipsis` and expose the full list in `title` (phone cards show the full list)
-+- [x] Component names break after dots, not mid-word (`word-break: normal` on `.components-table td.comp-cell-name`, `<wbr>` after dots)
-+- [x] Checked in the preview browser with the synthetic 23,107-method APK at 360px, 800px and 1280px (name column 265px / 421px; no horizontal overflow)
-+
-+### Repository
-+- [x] `Release APK` workflow (`.github/workflows/release.yml`): on published `v*-wip` releases, builds the tag, verifies the APK signature and uploads `GhidraDroid-debug.apk` directly to the release (`contents: write`); no zip or web asset in releases. The browser build is for development, test and WebView packaging only
-+- [x] Decision: no in-app OTA updater; it needs the INTERNET permission and the app stays offline; users update by installing the release APK
-+- [x] Bump version to 0.4.2-wip, versionCode 8 (same stable update signing key)
-+- [x] CI run `50880901810` passed (commit `211b8107`); APK and web artifacts verified (APK SHA-256 `83e18be4…c0a`, cert `dcc2a148…0a24`, versionCode 8, no permissions, embedded web build matches)
-+- [x] Publish the v0.4.2-wip pre-release ([v0.4.2-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.2-wip), release id `491730404`); `Release APK` run `50881381685` attached `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, byte-identical to the CI APK) and no other asset
-+- [ ] Install and test on a physical device
-+
- ## Later
- - Rename/comment annotations saved per file
- - Richer decompiler structuring and type recovery
-diff --git a/docs/SECURITY_REVIEW.md b/docs/SECURITY_REVIEW.md
---- a/docs/SECURITY_REVIEW.md
-+++ b/docs/SECURITY_REVIEW.md
-@@ -99,6 +99,14 @@
- - Cross-reference caps are raised from 60,000 methods / 150,000 entries to 150,000 methods / 600,000 entries. The scan stays chunked (1,500 methods per chunk with a yield to the event loop), releases decoded method code after each chunk, and still stops with the Turkish warning above the cap. A 600,000-entry index was measured at roughly 84 MB of V8 heap in a synthetic benchmark when target labels are shared; a 23,107-method test APK scanned fully with no warning in the preview browser.
- - Target labels (`XrefLabelCache`) are computed once per target and reused, so file-controlled strings are not duplicated per reference.
+@@ -8,22 +8,22 @@
+ | --- | --- |
+ | `tsc --noEmit --noUnusedLocals --noUnusedParameters` | Passes |
+ | `npm test` (Vitest, 8 files, 19 tests) | Passes, including malformed-input limits, streaming ZIP/APK reads, a 64 MiB synthetic APK with chunk-bounded source, the native bridge regression test and heuristic scan tests (demo APK, synthetic malicious APK with permission combos, components, API refs with caller evidence and URLs, ELF indicators, clean input) |
+-| `npm run build` | Produces a single self-contained `dist/index.html` (5,659,034 bytes, SHA-256 `12db6a05…ba01`) with a CSP meta tag |
+-| Local APK build | `./android/build-apk.sh` succeeds with the new web build (3,286,105 bytes, SHA-256 `667257d6681b62a8dca253f94bbcccaf797ef7c6f6cbdc66ef4a0ca4b140e188`). The update keystore is not present in this workspace, so the local APK uses the default debug key and is not byte-identical to the CI APK |
+-| Component table in the preview browser | Phone widths (360px and 456px): `demo.apk` and a synthetic `geode-test.apk` render the "Bileşenler" panel as cards; long names such as `com.geode.launcher.InstallerReceiver` stay on one line, with kind badge, exported/LAUNCHER/disabled pills and "Niyetler" intent labels. 800px: table with a 265px name column; names wrap after dots (`com.ghidradroid.demo.` / `VaultActivity`). 1280px: table with a 421px name column and single-line names. Not exercised: touch interaction on a real device |
+-| Cross-reference limits | Synthetic 23,107-method APK (`geode-test.apk`, 3.0 MB DEX built with javac 17 + d8 35.0.0, 7 components with long names and intent filters) analysed on the dev server: no truncation warning; Overview shows 427 classes / 23,107 methods; `Gen419.m20(int)` (near the end of the method list) shows 7 outgoing calls, 1 field access and 1 string xref. The old caps stopped at 150,000 refs / 13,500 methods on a file of this size. A 600,000-entry synthetic index measured about 84 MB of V8 heap. The real `geode-launcher-v1.9.1.apk` from the user report (22,181 methods, 5.37 MB) was not available here; it fits the new caps by arithmetic, but that exact file was not run |
+-| CI run `50875551632` (commit `b53a866b`) | `web` and `android` jobs passed; artifacts `ghidradroid-web` (zip SHA-256 `9cf373ff…17b2`, 1,791,778 bytes) and `ghidradroid-debug-apk` (zip SHA-256 `56528bd0…d37a`, 3,235,853 bytes) uploaded. `main` has only `.github/workflows/ci.yml`; the temporary sync workflow and `.sync/` helper files were deleted |
+-| CI APK verification | APK SHA-256 `e8d7714620f365a5f870397681f89873d6779a56a8cfdf1832bcc023b9da49a2` (3,286,105 bytes); `apksigner verify --verbose --print-certs` passes (v2); certificate SHA-256 `dcc2a148…0a24` (update test key); `aapt2 dump permissions` lists no permissions; package `com.ghidradroid.app`, versionCode `7`, versionName `0.4.1-wip`, minSdk 26, targetSdk 35; embedded `assets/www/index.html` SHA-256 `12db6a05…ba01` matches the CI web artifact and the local `dist/index.html` byte for byte |
+-| CI bundle content | Contains `components-table`, `comp-intent-label`, `Niyetler`, `comp-col-kind`, the Turkish xref truncation warning, the minified constants `15e4` (150,000) / `6e5` (600,000) / `1500` chunk size, and the "Bu bir antivirüs değildir" disclaimer. No new dependency was added (`package.json` unchanged except version `0.4.1-wip`) |
+-| Release `v0.4.1-wip` | Pre-release created at commit `b53a866b` (release id `491700055`); assets `ghidradroid-debug-apk.zip` (SHA-256 `56528bd0acb6f15c649b96385cee7868117468a6a06de457605bfa71a292d37a`, 3,235,853 bytes) and `ghidradroid-web.zip` (SHA-256 `9cf373ff3c97c21b9bf108807248526c6471dc8ab906e8c648491199f52717b2`, 1,791,778 bytes) uploaded |
++| `npm run build` | Produces a single self-contained `dist/index.html` (5,659,389 bytes, SHA-256 `f518d31a…96d6`) with a CSP meta tag |
++| Local APK build | `./android/build-apk.sh` succeeds with the new web build (3,286,185 bytes, SHA-256 `87fc200aa2dfa0f4c0f6a81163128e14c52140e78d1ac71110eaa7c6f9c3178a`). The update keystore is not present in this workspace, so the local APK uses the default debug key and is not byte-identical to the CI APK; its embedded `assets/www/index.html` matches `dist/index.html` (`f518d31a…96d6`) |
++| Component table in the preview browser | v0.4.2-wip with the synthetic `geode-test.apk` (7 components, 23,107 methods): at 800px the columns are Tür 118px / Ad 265px / Dışa açık 160px / Durum 171px; at 1280px 118px / 421px / 160px / 221px. Kind, exported and status cells compute `white-space: nowrap`; a Durum cell with a long intent list computes `text-overflow: ellipsis` (`clientWidth` 171 / 221, `scrollWidth` 349) and its `title` holds the full list; name cells compute `word-break: normal` and names wrap after dots (`com.geode.launcher.` / `SettingsActivity`). The table wrapper has no horizontal overflow (`scrollWidth` = `clientWidth` = 714px at 800px and 920px at 1280px). At 360px the card layout shows the full intent list and 272px-wide name lines. Not exercised: touch interaction on a real device. Screenshots: `shots/v042-components-{360,800,1280}.png` (local, gitignored) |
++| Cross-reference limits | Synthetic 23,107-method APK (`geode-test.apk`, 3.0 MB DEX built with javac 17 + d8 35.0.0, 7 components with long names and intent filters) analysed on the dev server: no truncation warning; Overview shows 427 classes / 23,107 methods; `Gen419.m20(int)` (near the end of the method list) shows 7 outgoing calls, 1 field access and 1 string xref. The old caps stopped at 150,000 refs / 13,500 methods on a file of this size. A 600,000-entry synthetic index measured about 84 MB of V8 heap. The real `geode-launcher-v1.9.1.apk` from the user report (22,181 methods, 5.37 MB) was not available here; it fits the new caps by arithmetic, but that exact file was not run. The cross-reference code did not change in v0.4.2-wip |
++| CI run `50880901810` (commit `211b8107`) | `web` and `android` jobs passed; artifacts `ghidradroid-web` (zip SHA-256 `3c168835eca57d9de791af4a5c838078bc3ed19141f50f367b6cb4d4eef7e30f`, 1,791,842 bytes) and `ghidradroid-debug-apk` (zip SHA-256 `831186b6ded741b358853a6d769ae6f9ba7301c401ef2c56d6574657371baa4f`, 3,235,928 bytes) uploaded. `main` and tag `v0.4.2-wip` point to `211b81074de66a095ea59adee7a1520f6f61d984`; the workflows are `.github/workflows/ci.yml` and `.github/workflows/release.yml`; the temporary sync workflow and `.sync/` helper files were deleted |
++| CI APK verification | APK SHA-256 `83e18be4ea4a8ab13b4458c0e08e6e78bee4edbec528a93f4bf7c0c6ee2cac0a` (3,286,185 bytes); `apksigner verify --verbose --print-certs` passes (v2); certificate SHA-256 `dcc2a148…0a24` (update test key); `aapt2 dump permissions` lists no permissions; package `com.ghidradroid.app`, versionCode `8`, versionName `0.4.2-wip`, minSdk 26, targetSdk 35; `allowBackup=false`, `usesCleartextTraffic=false`; embedded `assets/www/index.html` SHA-256 `f518d31a01b3792cffb22b94a226b4dc9fb0a2b60f4c164e6ffa84d4b34896d6` matches the CI web artifact and the local `dist/index.html` byte for byte |
++| CI bundle content | Contains `components-table` (19), `comp-intent-label` (3), `Niyetler`, `comp-col-kind` (2), `text-overflow:ellipsis` (11), `word-break:normal` (1), the Turkish xref truncation warning constants `15e4` (150,000) / `6e5` (600,000), and the "Bu bir antivirüs değildir" disclaimer (2). No new dependency was added (`package.json` unchanged except version `0.4.2-wip`) |
++| Release `v0.4.2-wip` | Pre-release created at commit `211b8107` (release id `491730404`). One asset: `GhidraDroid-debug.apk` (asset id `917536203`, 3,286,185 bytes, SHA-256 `83e18be4…c0a`), uploaded by the `Release APK` workflow (run `50881381685`, completed/success; triggered by `release: published`). No zip and no web asset. The downloaded release asset was verified independently: SHA-256 `83e18be4ea4a8ab13b4458c0e08e6e78bee4edbec528a93f4bf7c0c6ee2cac0a` — byte-identical to the CI APK; v2 signature valid, certificate `dcc2a148…0a24`, versionCode 8 / `0.4.2-wip`, no permissions, embedded web build `f518d31a…96d6` |
  
-+## v0.4.2-wip — component table columns and release APK workflow
-+
-+Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `.github/workflows/release.yml`.
-+
-+- UI-only table change: the status cell adds a `title` attribute built from the parsed intent action names (plain React text, no HTML), and CSS sets `white-space: nowrap` / `text-overflow: ellipsis` on non-name cells and `word-break: normal` on name cells. No new data source, dependency, network call or storage.
-+- New `Release APK` workflow (`.github/workflows/release.yml`): triggered only by `release: [published]` for tags that start with `v` and contain `-wip`. It has its own `contents: write` permission (the CI workflow keeps `contents: read`), checks out the release tag, uses the same pinned actions, builds the APK with the same update signing secrets, verifies the signature with `apksigner`, and uploads only `release/GhidraDroid-debug.apk` with the job token. Workflow expressions are passed through environment variables (`TAG`, `GH_REPO`) instead of being interpolated into the shell command; `pull_request` runs do not trigger this workflow and never receive the signing secrets.
-+- Releases attach the raw APK only; no zip or web asset. The app still has no `INTERNET` permission and no in-app OTA updater.
-+
- ## Checked and clean
+-Earlier snapshots: v0.4.0-wip passed 19 tests in 8 files, CI run `50674636501`, the scan-tab preview check and release `v0.4.0-wip`; v0.3.x checks (Miuix theme screenshots, 42 MiB synthetic APK browser check, CSP check, native bridge regression) are recorded in the release notes and git history.
++Earlier snapshots: v0.4.1-wip passed 19 tests in 8 files, CI run `50875551632` (commit `b53a866b`) and release `491700055` (phone component cards, wider xref caps); v0.4.0-wip passed CI run `50674636501`, the scan-tab preview check and release `490371190`; v0.3.x checks (Miuix theme screenshots, 42 MiB synthetic APK browser check, CSP check, native bridge regression) are recorded in the release notes and git history.
  
- - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
-@@ -108,7 +116,7 @@
- - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
- - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
- - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
--- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key.
-+- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*-wip` releases, passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`).
+ ## Not checked yet
  
- ## Not checked
- 
+-- **No Android device or emulator is available in this workspace.** v0.4.1-wip, v0.4.0-wip and v0.3.1-wip have not been installed or run on a device: the component cards/tables, the raised xref caps, the "Tarama" tab, the fixed native `readChunk` bridge, opening a 90+ MB APK, progress-bar repaint on device, the SAF picker, the hidden status bar, WebView navigation allowlist and rotation/back behaviour are compiled and built, but not exercised at runtime here.
+-- Installing v0.4.1-wip as an update over v0.4.0-wip/v0.3.1-wip on a device (same update test key and higher versionCode, but not run).
+-- The user's real `geode-launcher-v1.9.1.apk` (22,181 methods): the full xref scan, absence of the truncation warning and the component table were checked with a synthetic 23,107-method APK only. Real-world false-positive/false-negative behaviour of the heuristic scanner on large APKs is still untested.
++- **No Android device or emulator is available in this workspace.** v0.4.2-wip, v0.4.1-wip, v0.4.0-wip and v0.3.1-wip have not been installed or run on a device: the component table/cards, the raised xref caps, the "Tarama" tab, the fixed native `readChunk` bridge, opening a 90+ MB APK, progress-bar repaint on device, the SAF picker, the hidden status bar, WebView navigation allowlist and rotation/back behaviour are compiled and built, but not exercised at runtime here.
++- Installing v0.4.2-wip as an update over v0.4.1-wip/v0.4.0-wip/v0.3.1-wip on a device (same update test key and higher versionCode, but not run).
++- The user's real `geode-launcher-v1.9.1.apk` (22,181 methods): the component table and the full xref scan were checked with a synthetic 23,107-method APK only. Real-world false-positive/false-negative behaviour of the heuristic scanner on large APKs is still untested.
+ - Memory and time behaviour of 600,000-entry xref indexes on a low-memory phone (desktop V8 benchmark only).
+ - On-device verification of the launch retry workaround on Samsung Android 16/17 devices.
+ - A real 90+ MB APK from a third-party toolchain; the earlier browser test used a 42 MiB synthetic APK, and the unit test uses a 64 MiB synthetic APK. Files above the documented caps are truncated with Turkish warnings.
