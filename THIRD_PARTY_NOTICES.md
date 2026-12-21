@@ -15,6 +15,7 @@ This file lists the third-party components that are shipped with, or used to bui
 | @fontsource-variable/inter | 5.3.2 | SIL OFL 1.1 | Copyright 2016 The Inter Project Authors |
 | @fontsource-variable/jetbrains-mono | 5.3.1 | SIL OFL 1.1 | Copyright 2020 The JetBrains Mono Project Authors |
 | androidx.webkit:webkit | 1.12.1 | Apache-2.0 | The Android Open Source Project |
+| androidx.core:core (transitive via webkit; FileProvider for the update APK hand-off) | 1.1.0 | Apache-2.0 | The Android Open Source Project |
 | Kotlin standard library | 2.0.21 | Apache-2.0 | JetBrains s.r.o. and contributors |
 
 ## Build and test tools (not shipped as separate components)

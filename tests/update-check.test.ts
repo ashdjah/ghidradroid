@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_UPDATE_APK_BYTES,
   RELEASES_API_URL,
   checkForUpdate,
   compareReleaseVersions,
+  isAllowedDownloadUrl,
   isAllowedReleaseUrl,
   isVersionNewer,
   parseReleaseVersion,
+  parseSha256Digest,
   pickNewestRelease,
 } from '../src/core/update-check';
 
@@ -15,6 +18,19 @@ function release(tag: string, extra: Record<string, unknown> = {}): Record<strin
     html_url: `https://github.com/ashdjah/ghidradroid/releases/tag/${tag}`,
     draft: false,
     prerelease: tag.includes('-'),
+    ...extra,
+  };
+}
+
+const SHA = 'a'.repeat(64);
+
+function apkAsset(tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    name: 'GhidraDroid-debug.apk',
+    state: 'uploaded',
+    size: 3288441,
+    digest: `sha256:${SHA}`,
+    browser_download_url: `https://github.com/ashdjah/ghidradroid/releases/download/${tag}/GhidraDroid-debug.apk`,
     ...extra,
   };
 }
@@ -66,6 +82,29 @@ describe('release page URLs', () => {
   });
 });
 
+describe('update download URLs and digests', () => {
+  it('accepts only this repository\'s APK release asset download URL', () => {
+    const ok = 'https://github.com/ashdjah/ghidradroid/releases/download/v0.6.0-wip/GhidraDroid-debug.apk';
+    expect(isAllowedDownloadUrl(ok)).toBe(true);
+    expect(isAllowedDownloadUrl(ok.replace('GhidraDroid-debug.apk', 'other.apk'))).toBe(false);
+    expect(isAllowedDownloadUrl(ok.replace('/ashdjah/ghidradroid/', '/ashdjah/other/'))).toBe(false);
+    expect(isAllowedDownloadUrl(ok.replace('https://', 'http://'))).toBe(false);
+    expect(isAllowedDownloadUrl(ok.replace('/v0.6.0-wip/', '/../v0.6.0-wip/'))).toBe(false);
+    expect(isAllowedDownloadUrl(ok + '?x=1')).toBe(false);
+    expect(isAllowedDownloadUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v0.6.0-wip')).toBe(false);
+  });
+
+  it('parses only sha256 digests with 64 hex characters', () => {
+    expect(parseSha256Digest(`sha256:${SHA}`)).toBe(SHA);
+    expect(parseSha256Digest(`sha256:${SHA.toUpperCase()}`)).toBe(SHA);
+    expect(parseSha256Digest(`sha512:${SHA}`)).toBeNull();
+    expect(parseSha256Digest('sha256:abc')).toBeNull();
+    expect(parseSha256Digest(`sha256:${'g'.repeat(64)}`)).toBeNull();
+    expect(parseSha256Digest(null)).toBeNull();
+    expect(parseSha256Digest(42)).toBeNull();
+  });
+});
+
 describe('pickNewestRelease', () => {
   it('returns a newer release, including pre-releases', () => {
     const info = pickNewestRelease([release('v0.4.2-wip'), release('v0.5.0-wip', { prerelease: true })], '0.4.2-wip');
@@ -74,6 +113,7 @@ describe('pickNewestRelease', () => {
       version: '0.5.0-wip',
       url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip',
       prerelease: true,
+      download: null,
     });
   });
 
@@ -94,6 +134,44 @@ describe('pickNewestRelease', () => {
     expect(pickNewestRelease([release('v0.5.0-wip')], '0.5.0')).toBeNull();
     expect(pickNewestRelease([], '0.5.0-wip')).toBeNull();
     expect(pickNewestRelease(null, '0.5.0-wip')).toBeNull();
+  });
+
+  it('includes the APK download info from the chosen release assets', () => {
+    const tag = 'v0.6.0-wip';
+    const info = pickNewestRelease(
+      [
+        release('v0.6.0-wip', { assets: [apkAsset(tag, { digest: `sha256:${SHA.toUpperCase()}` })] }),
+      ],
+      '0.5.0-wip',
+    );
+    expect(info?.download).toEqual({
+      url: `https://github.com/ashdjah/ghidradroid/releases/download/${tag}/GhidraDroid-debug.apk`,
+      sha256: SHA,
+      size: 3288441,
+    });
+  });
+
+  it('drops incomplete or invalid download info but keeps the notice', () => {
+    const tag = 'v0.6.0-wip';
+    const badAssets: Record<string, unknown>[][] = [
+      [apkAsset(tag, { digest: null })],
+      [apkAsset(tag, { digest: `sha512:${SHA}` })],
+      [apkAsset(tag, { digest: 'sha256:abc' })],
+      [apkAsset(tag, { browser_download_url: 'https://github.com/ashdjah/other/releases/download/v0.6.0-wip/GhidraDroid-debug.apk' })],
+      [apkAsset(tag, { browser_download_url: `http://github.com/ashdjah/ghidradroid/releases/download/${tag}/GhidraDroid-debug.apk` })],
+      [apkAsset(tag, { browser_download_url: 'https://github.com/ashdjah/ghidradroid/releases/download/v0.5.0-wip/GhidraDroid-debug.apk' })],
+      [apkAsset(tag, { name: 'other.apk' })],
+      [apkAsset(tag, { state: 'new' })],
+      [apkAsset(tag, { size: 0 })],
+      [apkAsset(tag, { size: MAX_UPDATE_APK_BYTES + 1 })],
+      [apkAsset(tag, { size: 'big' })],
+      [],
+    ];
+    for (const assets of badAssets) {
+      const info = pickNewestRelease([release(tag, { assets })], '0.5.0-wip');
+      expect(info?.tag).toBe(tag);
+      expect(info?.download).toBeNull();
+    }
   });
 
   it('ignores drafts, foreign URLs and unparseable tags', () => {

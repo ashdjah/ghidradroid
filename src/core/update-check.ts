@@ -4,12 +4,17 @@
  * The app sends one anonymous HTTPS request (no device or file data). Drafts
  * are ignored; pre-releases are treated like any other release. When a release
  * is newer than the running app, the UI offers a link to its release notes
- * page. The browser opens that page; the app never downloads or installs an
- * update itself.
+ * page and, when the release has a valid APK asset entry, an in-app update
+ * download. The APK is downloaded by the native Android shell only, verified
+ * against this digest and the pinned update certificate; the browser never
+ * downloads or installs anything.
  */
 
 export const RELEASES_API_URL = 'https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20';
 export const RELEASE_PAGE_PREFIX = 'https://github.com/ashdjah/ghidradroid/releases/tag/';
+export const RELEASE_DOWNLOAD_PREFIX = 'https://github.com/ashdjah/ghidradroid/releases/download/';
+export const UPDATE_APK_NAME = 'GhidraDroid-debug.apk';
+export const MAX_UPDATE_APK_BYTES = 64 * 1024 * 1024;
 export const UPDATE_CHECK_TIMEOUT_MS = 8000;
 
 export interface ReleaseVersion {
@@ -23,14 +28,25 @@ export interface ParsedVersion {
   prerelease: boolean;
 }
 
+export interface UpdateDownload {
+  /** Release asset URL on github.com (exact tag and file name only). */
+  url: string;
+  /** Lowercase hex SHA-256 from the release asset's `digest` field. */
+  sha256: string;
+  /** Asset size in bytes. */
+  size: number;
+}
+
 export interface UpdateInfo {
-  /** Release tag, for example `v0.5.0-wip`. */
+  /** Release tag, for example `v0.6.0-wip`. */
   tag: string;
   /** Tag without the leading `v`. */
   version: string;
   /** GitHub release notes page. */
   url: string;
   prerelease: boolean;
+  /** Release APK asset info, or null when the release has no valid APK asset entry. */
+  download: UpdateDownload | null;
 }
 
 /** Parses `X.Y.Z` or `X.Y.Z-suffix` with an optional leading `v`. */
@@ -61,6 +77,39 @@ export function isAllowedReleaseUrl(url: string): boolean {
   return /^[0-9A-Za-z][0-9A-Za-z._-]{0,79}$/.test(tag) && !tag.includes('..');
 }
 
+/** Only the APK asset of this repository's release downloads is accepted. */
+export function isAllowedDownloadUrl(url: string): boolean {
+  if (!url.startsWith(RELEASE_DOWNLOAD_PREFIX)) return false;
+  const rest = url.slice(RELEASE_DOWNLOAD_PREFIX.length);
+  const match = /^([0-9A-Za-z][0-9A-Za-z._-]{0,79})\/(GhidraDroid-debug\.apk)$/.exec(rest);
+  return match !== null && !match[1].includes('..');
+}
+
+/** Accepts `sha256:<64 hex>` and returns lowercase hex, or null. */
+export function parseSha256Digest(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = /^sha256:([0-9a-fA-F]{64})$/.exec(value.trim());
+  return match ? match[1].toLowerCase() : null;
+}
+
+function findUpdateDownload(release: Record<string, unknown>, tag: string): UpdateDownload | null {
+  if (!Array.isArray(release.assets)) return null;
+  for (const raw of release.assets) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const asset = raw as Record<string, unknown>;
+    if (asset.name !== UPDATE_APK_NAME) continue;
+    if (asset.state !== undefined && asset.state !== 'uploaded') continue;
+    const url = typeof asset.browser_download_url === 'string' ? asset.browser_download_url : '';
+    const sha256 = parseSha256Digest(asset.digest);
+    const size = typeof asset.size === 'number' && Number.isInteger(asset.size) ? asset.size : -1;
+    if (!sha256 || size <= 0 || size > MAX_UPDATE_APK_BYTES) continue;
+    if (url !== `${RELEASE_DOWNLOAD_PREFIX}${tag}/${UPDATE_APK_NAME}`) continue;
+    if (!isAllowedDownloadUrl(url)) continue;
+    return { url, sha256, size };
+  }
+  return null;
+}
+
 /** Returns the newest release that is newer than `currentVersion`, or null. */
 export function pickNewestRelease(payload: unknown, currentVersion: string): UpdateInfo | null {
   const current = parseReleaseVersion(currentVersion);
@@ -82,6 +131,7 @@ export function pickNewestRelease(payload: unknown, currentVersion: string): Upd
         version: tag.replace(/^v/, ''),
         url,
         prerelease: parsed.prerelease || release.prerelease === true,
+        download: findUpdateDownload(release, tag),
       },
       parsed,
     };

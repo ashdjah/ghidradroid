@@ -8,6 +8,9 @@ export interface AndroidFileBridge {
   readChunk?: (offset: number, length: number) => string | null;
   closeFile?: () => void;
   openExternal?: (url: string) => void;
+  startUpdateDownload?: (url: string, sha256: string, size: number) => string | null;
+  getUpdateState?: () => string | null;
+  installUpdate?: () => string | null;
 }
 
 const CHUNK_BYTES = 256 * 1024;

@@ -51,11 +51,13 @@ export default function AboutDialog({ open, onClose }: Props) {
               olarak kullanılmıştır; proje erken aşamada (WIP) ve deneyseldir.
             </p>
             <p>
-              Uygulama <code>INTERNET</code> iznini yalnızca açılışta GitHub'da yeni sürüm olup
-              olmadığını denetlemek için kullanır; istek <code>api.github.com</code> adresine gider ve
-              dosyalarınla ilgili hiçbir veri göndermez. Güncelleme notları bağlantısı tarayıcıda
-              açılır. Açtığın dosyalar cihazdan çıkmaz. Yalnızca sahibi olduğun veya inceleme iznin
-              bulunan dosyaları analiz et.
+              Uygulama <code>INTERNET</code> iznini açılışta GitHub'da yeni sürüm olup olmadığını
+              denetlemek, güncelleme notlarını tarayıcıda açmak ve yeni sürüm APK'sını indirmek için
+              kullanır; istekler GitHub'a gider ve dosyalarınla ilgili hiçbir veri göndermez.
+              İndirilen APK'nın SHA-256 özeti GitHub'daki değerle, imzası da güncelleme anahtarıyla
+              karşılaştırılır; sonuç bilgi olarak gösterilir ve kurulum sistem kurulum ekranında
+              onayına sunulur. Açtığın dosyalar cihazdan çıkmaz. Yalnızca sahibi olduğun veya inceleme
+              iznin bulunan dosyaları analiz et.
             </p>
             <p>
               Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya

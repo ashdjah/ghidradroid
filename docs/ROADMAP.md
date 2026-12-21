@@ -184,7 +184,7 @@ Supersedes the v0.4.2 decision to avoid all network use: there is still no in-ap
 - [x] Launch-time update check (`src/core/update-check.ts`): one anonymous HTTPS GET to the public GitHub releases API (`releases?per_page=20`), drafts ignored, pre-releases included, newest version compared numerically (with pre-release ordering) against `__APP_VERSION__` injected from `package.json`
 - [x] Update banner "Güncelleme var: vX.Y.Z-wip" with an embedded link (`<a>`) "Güncelleme notları" that opens the release notes page in the external browser (Android: `AndroidBridge.openExternal`, allowlisted to this repository's repo and release-tag URLs; browser: new tab) and a close button; 48dp touch targets on phones
 - [x] Offline, rate-limit (403), timeout (8 s) and malformed responses stay silent; no error UI
-- [x] `INTERNET` permission added for this check only; CSP `connect-src` limited to `https://api.github.com`; WebView still blocks remote navigation; no in-app download or install (no OTA)
+- [x] `INTERNET` permission added for this check only; CSP `connect-src` limited to `https://api.github.com`; WebView still blocks remote navigation; no in-app download or install at v0.5.0-wip (v0.6.0-wip adds the verified in-app download)
 - [x] Landing page, About dialog and status bar text updated; the About dialog repository link also uses `openExternal`
 - [x] Unit tests for the update check (9 files, 29 tests)
 - [x] Checked in the preview browser with a mocked newer release: banner text, link href/target/rel, new-tab popup to the release notes page, bridge call, close button, 360px/800px layout, silent offline and 403 responses
@@ -195,6 +195,21 @@ Supersedes the v0.4.2 decision to avoid all network use: there is still no in-ap
 - [x] CI run `50893223157` passed (commit `974c48e0`); APK and web artifacts verified (APK SHA-256 `bbb3a4ad…0f3e`, cert `dcc2a148…0a24`, versionCode 9, only `android.permission.INTERNET`, embedded web build matches)
 - [x] Publish the v0.5.0-wip pre-release ([v0.5.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip), release id `491829746`); `Release APK` run `50894302119` attached `GhidraDroid-debug.apk` (asset id `917796396`, SHA-256 `bbb3a4ad…0f3e`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
+
+## v0.6.0 — verified in-app update download (WIP)
+
+Adds an in-app update download on top of the v0.5.0-wip update notice. The APK is checked against the GitHub SHA-256 digest and the pinned update certificate; the result is information only.
+
+### Android app and UI
+- [x] Release asset selection in `update-check.ts`: `GhidraDroid-debug.apk` asset with `state: uploaded`, `sha256:<64 hex>` digest, size 1..64 MiB and exact release download URL; otherwise the banner keeps only the notes link
+- [x] `UpdateManager.kt`: allowlisted download URL, HTTPS-only redirects to GitHub hosts, 64 MiB cap and timeouts, streaming SHA-256, pinned update certificate (`dcc2a148…0a24`), package name and version code check, non-exported `FileProvider` installer hand-off (`REQUEST_INSTALL_PACKAGES`, unknown-sources settings when needed)
+- [x] Banner `İndir ve güncelle` button, progress/verification status line (information only; a mismatch never blocks `Kur`), error state with `Yeniden dene`, installer auto-opened once after download; hidden in the browser without the Android bridge
+- [x] Unit tests for asset/digest validation and download state/result helpers (10 files, 40 tests)
+- [x] Preview browser check with a mocked release (`v0.7.0-wip`) and mocked bridge: download progress, verification summary, auto-install call, mismatch information, error state, 360px/800px layout (48px touch targets)
+- [ ] Verify download, SHA-256/signature check and system installer on a physical device
+
+### Repository
+- [x] Bump version to 0.6.0-wip, versionCode 10 (same stable update signing key)
 
 ## Later
 - Rename/comment annotations saved per file

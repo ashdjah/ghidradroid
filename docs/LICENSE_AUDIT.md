@@ -38,6 +38,7 @@ Obligations taken on by this project:
 | @fontsource-variable/inter | 5.3.2 | SIL OFL 1.1 | Inter Project Authors |
 | @fontsource-variable/jetbrains-mono | 5.3.1 | SIL OFL 1.1 | JetBrains Mono Project Authors |
 | androidx.webkit:webkit | 1.12.1 | Apache-2.0 | The Android Open Source Project |
+| androidx.core:core (transitive via webkit; used for FileProvider) | 1.1.0 | Apache-2.0 | The Android Open Source Project |
 | Kotlin standard library / kotlinx | 2.0.21 | Apache-2.0 | JetBrains |
 | Vite, @vitejs/plugin-react, vite-plugin-singlefile, Vitest | build-time | MIT | Development only, not shipped except bundled build output |
 | TypeScript | 7.1.2 | Apache-2.0 | Development only |
@@ -53,7 +54,7 @@ Obligations taken on by this project:
 ### Not added: ClamAV / libclamav and third-party signature databases
 
 - ClamAV and libclamav are licensed **GPLv2-only**. ClamAV's own documentation states that all software using libclamav must be GPL compliant; that is incompatible with this project's Apache-2.0 licence.
-- The official ClamAV signature databases are large (`main.cvd` about 80 MB, `daily.cvd` about 20 MB) and `freshclam` needs network access to update them. The scan feature stays offline and never downloads signatures; since v0.5.0-wip the app holds the `INTERNET` permission only for the launch-time GitHub update check (no file or device data is sent).
+- The official ClamAV signature databases are large (`main.cvd` about 80 MB, `daily.cvd` about 20 MB) and `freshclam` needs network access to update them. The scan feature stays offline and never downloads signatures; since v0.5.0-wip the app holds the `INTERNET` permission only for the launch-time GitHub update check (no file or device data is sent), and since v0.6.0-wip for downloading its own release APK for the in-app update.
 - Action taken: no ClamAV, YARA or vendor engine, rule set or signature database is bundled, linked or downloaded. The scan feature is original heuristic code (`src/core/scan.ts`, `src/core/scan-rules.ts`): risky Android permission/API identifiers (public platform names), manifest flags, ELF imports and hardening flags, URL and anti-analysis string markers (bounded), and generic obfuscation/packer hints. No third-party rule text or code was copied.
 - The scanner is labelled in the UI as "not an antivirus"; results are indicators and can have false positives and false negatives.
 

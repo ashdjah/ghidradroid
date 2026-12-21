@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  Binary, BookOpen, Code2, Cpu, ExternalLink, FileCode, LayoutDashboard, Lock, MoreHorizontal,
+  Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, LayoutDashboard, Lock, MoreHorizontal,
   PanelLeft, Search, ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
@@ -8,6 +8,10 @@ import { analyzeSource, formatBytes, type Project } from './core/analyze';
 import { base64ToBytes } from './core/bytes';
 import { fileSource, nativeSource, type AndroidFileBridge } from './core/platform-source';
 import { UPDATE_CHECK_TIMEOUT_MS, checkForUpdate, type UpdateInfo } from './core/update-check';
+import {
+  createUpdateErrorState, formatDownloadProgress, formatVerifySummary, parseInstallResult, parseUpdateState,
+  type UpdateState,
+} from './core/update-ota';
 import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
 import { BrandMark } from './ui/Brand';
 import Landing from './ui/Landing';
@@ -59,6 +63,9 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [otaState, setOtaState] = useState<UpdateState | null>(null);
+  const [otaNote, setOtaNote] = useState<string | null>(null);
+  const otaAutoInstallRef = useRef(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -87,6 +94,53 @@ export default function App() {
       controller.abort();
     };
   }, []);
+
+  const launchUpdateInstaller = useCallback(() => {
+    const result = parseInstallResult(window.AndroidBridge?.installUpdate?.());
+    if (!result) {
+      setOtaNote('Kurulum başlatılamadı.');
+    } else if (result.status === 'started') {
+      setOtaNote('Kurulum ekranı açıldı.');
+    } else if (result.status === 'permission') {
+      setOtaNote("Kurulum izni gerekli: Ayarlar'da bu uygulamaya izin ver, sonra Kur'a bas.");
+    } else {
+      setOtaNote(result.error ? `Kurulum açılamadı: ${result.error}` : 'Kurulum açılamadı.');
+    }
+  }, []);
+
+  const startUpdateDownload = useCallback(() => {
+    if (!update?.download) return;
+    const b = window.AndroidBridge;
+    if (!b?.startUpdateDownload || !b.getUpdateState) return;
+    otaAutoInstallRef.current = false;
+    setOtaNote(null);
+    const first = parseUpdateState(b.startUpdateDownload(update.download.url, update.download.sha256, update.download.size));
+    const next = first ?? createUpdateErrorState('İndirme başlatılamadı.');
+    setOtaState(next);
+    if (next.status === 'error') setOtaNote(next.error);
+  }, [update]);
+
+  // Poll the native download state while the APK is fetched or checked.
+  const otaBusy = otaState !== null && (otaState.status === 'downloading' || otaState.status === 'verifying');
+  useEffect(() => {
+    if (!otaBusy || updateDismissed) return undefined;
+    const b = window.AndroidBridge;
+    if (!b?.getUpdateState) return undefined;
+    const timer = window.setInterval(() => {
+      const next = parseUpdateState(b.getUpdateState?.() ?? null);
+      if (!next) return;
+      setOtaState((prev) => (prev && prev.status === next.status && prev.bytes === next.bytes ? prev : next));
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [otaBusy, updateDismissed]);
+
+  // After the download is checked, open the system installer. The check result is information only.
+  useEffect(() => {
+    if (otaState?.status !== 'done' || updateDismissed) return;
+    if (otaAutoInstallRef.current) return;
+    otaAutoInstallRef.current = true;
+    launchUpdateInstaller();
+  }, [otaState?.status, updateDismissed, launchUpdateInstaller]);
 
   const loadSource = useCallback(async (name: string, source: ByteSource) => {
     setProgress({ percent: 0, label: 'Dosya hazırlanıyor…' });
@@ -243,6 +297,33 @@ export default function App() {
     ? (project.format === 'elf' ? project.elf?.functions.length : project.format === 'raw' ? undefined : project.methods.size)
     : undefined;
 
+  const bridge = window.AndroidBridge;
+  const canOta = Boolean(
+    update?.download && bridge?.startUpdateDownload && bridge.getUpdateState && bridge.installUpdate,
+  );
+  let otaButtonLabel = 'İndir ve güncelle';
+  let otaStatusText: string | null = null;
+  if (otaState) {
+    if (otaState.status === 'downloading') {
+      otaButtonLabel = 'İndiriliyor…';
+      otaStatusText = formatDownloadProgress(otaState);
+    } else if (otaState.status === 'verifying') {
+      otaButtonLabel = 'Doğrulanıyor…';
+      otaStatusText = 'Doğrulanıyor…';
+    } else if (otaState.status === 'done') {
+      otaButtonLabel = 'Kur';
+      otaStatusText = formatVerifySummary(otaState) + (otaNote ? ` · ${otaNote}` : '');
+    } else if (otaState.status === 'error') {
+      otaButtonLabel = 'Yeniden dene';
+      otaStatusText = `İndirme başarısız: ${otaState.error ?? otaNote ?? 'bilinmeyen hata'}`;
+    }
+  }
+  const otaDisabled = otaState !== null && (otaState.status === 'downloading' || otaState.status === 'verifying');
+  const onOtaClick = () => {
+    if (otaState && otaState.status === 'done') launchUpdateInstaller();
+    else startUpdateDownload();
+  };
+
   return (
     <div
       className={`app${dragging ? ' is-dragging' : ''}`}
@@ -335,34 +416,52 @@ export default function App() {
       </header>
 
       {update && !updateDismissed && (
-        <div className="update-banner" role="status">
-          <span className="update-banner-text">
-            Güncelleme var: <strong className="mono">{update.tag}</strong>
-          </span>
-          <a
-            className="btn btn-primary update-banner-link"
-            href={update.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              const bridge = window.AndroidBridge;
-              if (bridge?.openExternal) {
-                e.preventDefault();
-                bridge.openExternal(update.url);
-              }
-            }}
-          >
-            Güncelleme notları
-            <ExternalLink size={14} />
-          </a>
-          <button
-            type="button"
-            className="icon-btn update-banner-close"
-            onClick={() => setUpdateDismissed(true)}
-            aria-label="Güncelleme bildirimini kapat"
-          >
-            <X size={16} />
-          </button>
+        <div className="update-banner">
+          <div className="update-banner-main">
+            <span className="update-banner-text">
+              Güncelleme var: <strong className="mono">{update.tag}</strong>
+            </span>
+            <div className="update-banner-actions">
+              {canOta && (
+                <button
+                  type="button"
+                  className="btn btn-primary update-banner-ota"
+                  onClick={onOtaClick}
+                  disabled={otaDisabled}
+                >
+                  <Download size={14} />
+                  {otaButtonLabel}
+                </button>
+              )}
+              <a
+                className={`btn update-banner-link${canOta ? '' : ' btn-primary'}`}
+                href={update.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  const b = window.AndroidBridge;
+                  if (b?.openExternal) {
+                    e.preventDefault();
+                    b.openExternal(update.url);
+                  }
+                }}
+              >
+                Güncelleme notları
+                <ExternalLink size={14} />
+              </a>
+            </div>
+            <button
+              type="button"
+              className="icon-btn update-banner-close"
+              onClick={() => setUpdateDismissed(true)}
+              aria-label="Güncelleme bildirimini kapat"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          {canOta && otaStatusText && (
+            <div className="update-banner-status" role="status">{otaStatusText}</div>
+          )}
         </div>
       )}
 

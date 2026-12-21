@@ -28,6 +28,7 @@ class MainActivity : Activity() {
 private var webView: WebView? = null
 private var filePathCallback: ValueCallback<Array<Uri>>? = null
 private val fileReader by lazy { ChunkedFileReader(contentResolver) }
+private val updateManager by lazy { UpdateManager(this) }
 companion object {
 private const val TAG = "GhidraDroid"
 private const val REQ_PICK_FILE = 1001
@@ -234,6 +235,13 @@ Log.e(TAG, "Could not open the browser", e)
 }
 }
 }
+@JavascriptInterface
+fun startUpdateDownload(url: String, sha256: String, size: Int): String =
+updateManager.start(url, sha256, size)
+@JavascriptInterface
+fun getUpdateState(): String = updateManager.stateJson()
+@JavascriptInterface
+fun installUpdate(): String = updateManager.install()
 }
 private fun isAllowedExternalUrl(url: String): Boolean {
 val uri = Uri.parse(url)
