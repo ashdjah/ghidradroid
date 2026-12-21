@@ -88,7 +88,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Streaming ZIP reader from the central directory (ZIP64, chunked reads, inflate output caps)
 - [x] Streaming APK inspector and analyzer: lazy `AndroidManifest.xml`, `resources.arsc` and DEX reads; APK projects keep bytes empty and load Hex pages via `project.readRange`
 - [x] Real determinate progress (throttled, monotonic 0-100, Turkish step labels)
-- [x] Limits with Turkish warnings: ZIP entry 128 MiB, resources.arsc 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 refs; raw prefix 48 MiB
+- [x] Limits with Turkish warnings: ZIP entry 128 MiB, resources.arsc 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 refs (raised in v0.4.1-wip to 150,000 methods / 600,000 refs); raw prefix 48 MiB
 - [x] Engine tests: streaming ZIP/APK, 64 MiB synthetic APK, chunk-bounded source, cap warnings (6 files, 13 tests)
 
 ### Android app
@@ -142,6 +142,24 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] CI run `50674636501` passed (commit `710381d3`); APK and web artifacts verified (APK SHA-256 `05b7427b…4994`, cert `dcc2a148…0a24`, versionCode 6, no permissions, embedded web build matches)
 - [x] Publish the v0.4.0-wip pre-release ([v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip), release id `490371190`)
 - [ ] Install and test the scan tab on a physical device
+
+## v0.4.1 — component table and xref limits (WIP)
+
+### Workbench UI
+- [x] Component table: fixed column widths on desktop (`table-layout: fixed`, 118px / 160px / 24% for kind, exported, status; name takes the rest), `<wbr>` after dots so long class names wrap at package boundaries
+- [x] Component table on phones (≤720px): stacked cards instead of a four-column table (kind badge + exported/LAUNCHER/disabled pills, full class name, intent actions with a "Niyetler" label); fixes names wrapping one or two characters per line
+- [x] Checked in the preview browser at 360px, 456px, 800px and 1280px widths with `demo.apk` and a synthetic 23,107-method APK (long component names, intent filters)
+
+### Analysis engine
+- [x] Cross-reference caps raised from 60,000 methods / 150,000 references to 150,000 methods / 600,000 references; the Turkish truncation warning only appears above the new caps
+- [x] Target labels are cached per target (`XrefLabelCache`) so large indexes do not keep duplicate label strings
+- [x] Checked with a synthetic 23,107-method / 7-component APK (3.0 MB DEX, built with javac + d8): no truncation warning, the last class `Gen419` method `m20(int)` shows its outgoing calls, field and string xrefs
+
+### Repository
+- [ ] Bump version to 0.4.1-wip, versionCode 7 (same stable update signing key)
+- [ ] CI passed; APK and web artifacts verified
+- [ ] Publish the v0.4.1-wip pre-release
+- [ ] Install and test on a physical device
 
 ## Later
 - Rename/comment annotations saved per file

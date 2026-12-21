@@ -8,7 +8,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
 - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
-  - Sürüm: `versionCode 6`, `versionName 0.4.0-wip` (`package.json` sürümü de `0.4.0-wip`).
+  - Sürüm: `versionCode 7`, `versionName 0.4.1-wip` (`package.json` sürümü de `0.4.1-wip`).
 - Paket adı: `com.ghidradroid.app`. Uygulama **internet izni istemez**, tamamen çevrimdışıdır.
 
 ## Klasör yapısı
@@ -62,7 +62,8 @@ export ANDROID_KEY_PASSWORD=...
 - **Bildirim çubuğu/klavye:** `targetSdk 35` ile edge-to-edge zorunlu; içerik `OnApplyWindowInsetsListener` ile nav bar ve klavye için padlenir.
 - **Android köprüsünde `this`:** `@JavascriptInterface` metotları yalnızca köprü nesnesi üzerinden (`bridge.readChunk(...)`, `window.AndroidBridge.openFile()`) çağrılmalı. `const fn = bridge.readChunk; fn(...)` gibi kopuk çağrı WebView'da "Java bridge method can't be invoked on a non-injected object" hatası verir; v0.3.0-wip'teki cihaz hatası buydu. `tests/platform-source.test.ts` bunu korur. Native okuma senkron olduğundan `nativeSource` her parçadan sonra `setTimeout(0)` ile UI'ya nefes verir; bu bekleme kaldırılmamalı.
 - **Büyük APK / parçalı okuma:** Native köprü artık tüm dosyayı Base64 göndermez. `AndroidBridge.readChunk(offset, length)` 512 KiB'a kadar parça döndürür (`""` = EOF, `!mesaj` = hata); JS `ByteSource` 256 KiB'lık parçalarla ZIP merkezi dizinini, manifesti, `resources.arsc`'yi ve DEX'leri sırayla okur. APK projelerinde `project.bytes` boştur; Hex görünümü `project.readRange` ile sayfa yükler. Bunu geri alma.
-- **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 60.000 metot / 150.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. Ham dosya 48 MiB önek okunur.
+- **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 150.000 metot / 600.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. 22.000 metotlu APK'lar (ör. `geode-launcher-v1.9.1.apk`) tümüyle taranır; hedef etiketleri önbellekle paylaşılır (`XrefLabelCache`). Ham dosya 48 MiB önek okunur.
+- **Bileşen tablosu:** `.components-table` masaüstünde `table-layout: fixed` ve `.comp-col-*` genişlikleriyle isim sütununu korur; ≤720px'te kart düzenine geçer (isim, tür, dışa açık rozetleri, niyetler). İsimler `.` sonrasında `<wbr>` ile kırılır. Sütunları kaldırma veya isim hücresinden `wrap` sınıfını çıkarma; yoksa isimler tek karakterlik satırlara sıkışır.
 - **Dosya seçici:** `startActivityForResult` + `filePathCallback`; `<input type="file">` callback yolu ve `AndroidBridge.openFile()` → `onFilePicked(name, size)` yolu ayrıdır. Seçilen dosya `ChunkedFileReader` tarafından kapanana kadar açık tutulur; proje kapanınca `closeFile()` çağrılır.
 
 ## Arayüz yönü

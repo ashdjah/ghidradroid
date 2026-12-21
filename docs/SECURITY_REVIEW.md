@@ -91,6 +91,14 @@ Where: `src/core/scan.ts`, `src/core/scan-rules.ts`, `src/ui/ScanView.tsx`, `Pro
 - Output is a heuristic indicator list with a 0–100 risk score, not a malware verdict. The view always shows the "not an antivirus" disclaimer; reports and docs must not describe a clean result as proof of safety.
 - Test: `tests/scan.test.ts` covers the demo APK, a synthetic malicious APK (permissions, combos, components, API refs with caller evidence, URLs, ELF indicators) and a clean input.
 
+## v0.4.1-wip — component table and xref limits
+
+Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `src/core/analyze.ts`.
+
+- UI-only table change: React renders component names as text with `<wbr>` elements after dots; no HTML injection, no new dependency, no new data source. The phone card layout uses the same parsed manifest values.
+- Cross-reference caps are raised from 60,000 methods / 150,000 entries to 150,000 methods / 600,000 entries. The scan stays chunked (1,500 methods per chunk with a yield to the event loop), releases decoded method code after each chunk, and still stops with the Turkish warning above the cap. A 600,000-entry index was measured at roughly 84 MB of V8 heap in a synthetic benchmark when target labels are shared; a 23,107-method test APK scanned fully with no warning in the preview browser.
+- Target labels (`XrefLabelCache`) are computed once per target and reused, so file-controlled strings are not duplicated per reference.
+
 ## Checked and clean
 
 - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.

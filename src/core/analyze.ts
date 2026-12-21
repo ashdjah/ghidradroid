@@ -173,9 +173,10 @@ function dexSectionKind(name: string): SectionKind {
 const MAX_PROJECT_STRINGS = 400_000;
 const RAW_READ_LIMIT = 48 * 1024 * 1024;
 const MAX_WHOLE_FILE = 192 * 1024 * 1024;
-const MAX_XREF_SCAN_METHODS = 60_000;
-const MAX_XREF_ENTRIES = 150_000;
+const MAX_XREF_SCAN_METHODS = 150_000;
+const MAX_XREF_ENTRIES = 600_000;
 const XREF_CHUNK_METHODS = 1_500;
+type XrefLabelCache = Map<string, string>;
 
 function stripDir(name: string): string {
   return name.replace(/^.*[\\/]/, '');
@@ -204,14 +205,25 @@ function dexStringsLimited(dexes: DexFile[], singleDex: boolean, maxUnique: numb
   return { strings: [...map.values()], dropped };
 }
 
-function rawRefToEntry(raw: RawRef, definedMethods: Map<string, MethodInfo>): XrefEntry {
+function rawRefToEntry(raw: RawRef, definedMethods: Map<string, MethodInfo>, labels: XrefLabelCache): XrefEntry {
   let targetLabel: string;
-  if (raw.kind === 'call') targetLabel = methodLabelFromRef(raw.target);
-  else if (raw.kind === 'field') {
-    const f = parseFieldRef(raw.target);
-    targetLabel = f ? `${shortClass(f.classType)}.${f.name}` : raw.target;
-  } else if (raw.kind === 'type') targetLabel = shortClass(raw.target);
-  else targetLabel = raw.target;
+  if (raw.kind === 'string') {
+    targetLabel = raw.target;
+  } else {
+    // Many refs share a target; reuse one label string per target to keep big indexes small.
+    const cacheKey = `${raw.kind}\u0000${raw.target}`;
+    const cached = labels.get(cacheKey);
+    if (cached !== undefined) {
+      targetLabel = cached;
+    } else {
+      if (raw.kind === 'call') targetLabel = methodLabelFromRef(raw.target);
+      else if (raw.kind === 'field') {
+        const f = parseFieldRef(raw.target);
+        targetLabel = f ? `${shortClass(f.classType)}.${f.name}` : raw.target;
+      } else targetLabel = shortClass(raw.target);
+      labels.set(cacheKey, targetLabel);
+    }
+  }
   return {
     fromKey: raw.fromRef, fromLabel: raw.fromLabel, addr: raw.addr, kind: raw.kind,
     targetKey: raw.target, targetLabel,
@@ -221,8 +233,9 @@ function rawRefToEntry(raw: RawRef, definedMethods: Map<string, MethodInfo>): Xr
 
 function dexXrefEntries(dexes: DexFile[], definedMethods: Map<string, MethodInfo>): XrefEntry[] {
   const out: XrefEntry[] = [];
+  const labels: XrefLabelCache = new Map();
   for (const dex of dexes) {
-    for (const raw of scanDexRefs(dex)) out.push(rawRefToEntry(raw, definedMethods));
+    for (const raw of scanDexRefs(dex)) out.push(rawRefToEntry(raw, definedMethods, labels));
   }
   return out;
 }
@@ -369,6 +382,7 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
   const totalMethodsAll = apk.dexes.reduce((n, d) => n + d.methods.length, 0);
   const scanCapMethods = Math.min(totalMethodsAll, MAX_XREF_SCAN_METHODS);
   const xrefEntries: XrefEntry[] = [];
+  const xrefLabels: XrefLabelCache = new Map();
   let scannedMethods = 0;
   let scanLimited = false;
   const reportScan = (): void => {
@@ -383,7 +397,7 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
       if (remainingMethods <= 0 || remainingRefs <= 0) { scanLimited = true; break outer; }
       const end = Math.min(dex.methods.length, start + XREF_CHUNK_METHODS, start + remainingMethods);
       const chunk = scanDexRefs(dex, { from: start, to: end, maxRefs: remainingRefs });
-      for (const raw of chunk) xrefEntries.push(rawRefToEntry(raw, methods));
+      for (const raw of chunk) xrefEntries.push(rawRefToEntry(raw, methods, xrefLabels));
       // Release decoded instruction caches; CodeView reparses a method on demand.
       for (let mi = start; mi < end; mi++) {
         const scanned = dex.methods[mi];

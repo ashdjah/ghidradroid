@@ -174,6 +174,18 @@ function PermissionsPanel({ project }: { project: Project }) {
   );
 }
 
+/** Allows line breaks after dots so long class names wrap at package boundaries. */
+function ComponentName({ name }: { name: string }) {
+  const parts = name.split('.');
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span key={i}>{i > 0 && '.'}{part}{i < parts.length - 1 && <wbr />}</span>
+      ))}
+    </>
+  );
+}
+
 function ComponentsPanel({ project }: { project: Project }) {
   const m = project.manifest;
   if (!m) return null;
@@ -182,17 +194,23 @@ function ComponentsPanel({ project }: { project: Project }) {
       {m.components.length === 0 ? (
         <p className="muted-note">Manifestte bileşen tanımı yok.</p>
       ) : (
-        <div className="table-wrap">
-          <table className="data-table compact">
+        <div className="table-wrap comp-wrap">
+          <table className="data-table compact components-table">
+            <colgroup>
+              <col className="comp-col-kind" />
+              <col className="comp-col-name" />
+              <col className="comp-col-export" />
+              <col className="comp-col-status" />
+            </colgroup>
             <thead>
               <tr><th>Tür</th><th>Ad</th><th>Dışa açık</th><th>Durum</th></tr>
             </thead>
             <tbody>
               {m.components.slice(0, COMPONENT_LIMIT).map((c) => (
                 <tr key={`${c.kind}:${c.name}`}>
-                  <td><span className="badge badge-dim">{c.kind}</span></td>
-                  <td className="mono wrap">{c.name}</td>
-                  <td>
+                  <td className="comp-cell-kind"><span className="badge badge-dim">{c.kind}</span></td>
+                  <td className="mono wrap comp-cell-name"><ComponentName name={c.name} /></td>
+                  <td className="comp-cell-export">
                     <div className="pill-row">
                       {c.exported === true && <span className="pill pill-warn">exported</span>}
                       {c.exported === false && <span className="pill pill-dim">private</span>}
@@ -201,8 +219,10 @@ function ComponentsPanel({ project }: { project: Project }) {
                       {c.enabled === false && <span className="pill pill-bad">disabled</span>}
                     </div>
                   </td>
-                  <td className="dim small">
-                    {c.intentActions.length ? c.intentActions.map((a) => a.replace('android.intent.action.', '')).join(', ') : '—'}
+                  <td className="dim small comp-cell-status">
+                    {c.intentActions.length ? (
+                      <><span className="comp-intent-label">Niyetler </span>{c.intentActions.map((a) => a.replace('android.intent.action.', '')).join(', ')}</>
+                    ) : '—'}
                   </td>
                 </tr>
               ))}
