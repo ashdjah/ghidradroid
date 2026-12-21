@@ -180,7 +180,7 @@ function ComponentName({ name }: { name: string }) {
   return (
     <>
       {parts.map((part, i) => (
-        <span key={i}>{i > 0 && '.'}{part}{i < parts.length - 1 && <wbr />}</span>
+        <span key={i}>{part}{i < parts.length - 1 && <>{'.'}<wbr /></>}</span>
       ))}
     </>
   );
@@ -206,26 +206,29 @@ function ComponentsPanel({ project }: { project: Project }) {
               <tr><th>Tür</th><th>Ad</th><th>Dışa açık</th><th>Durum</th></tr>
             </thead>
             <tbody>
-              {m.components.slice(0, COMPONENT_LIMIT).map((c) => (
-                <tr key={`${c.kind}:${c.name}`}>
-                  <td className="comp-cell-kind"><span className="badge badge-dim">{c.kind}</span></td>
-                  <td className="mono wrap comp-cell-name"><ComponentName name={c.name} /></td>
-                  <td className="comp-cell-export">
-                    <div className="pill-row">
-                      {c.exported === true && <span className="pill pill-warn">exported</span>}
-                      {c.exported === false && <span className="pill pill-dim">private</span>}
-                      {c.exported === null && <span className="pill pill-dim">default</span>}
-                      {c.isLauncher && <span className="pill pill-accent">LAUNCHER</span>}
-                      {c.enabled === false && <span className="pill pill-bad">disabled</span>}
-                    </div>
-                  </td>
-                  <td className="dim small comp-cell-status">
-                    {c.intentActions.length ? (
-                      <><span className="comp-intent-label">Niyetler </span>{c.intentActions.map((a) => a.replace('android.intent.action.', '')).join(', ')}</>
-                    ) : '—'}
-                  </td>
-                </tr>
-              ))}
+              {m.components.slice(0, COMPONENT_LIMIT).map((c) => {
+                const intents = c.intentActions.map((a) => a.replace('android.intent.action.', '')).join(', ');
+                return (
+                  <tr key={`${c.kind}:${c.name}`}>
+                    <td className="comp-cell-kind"><span className="badge badge-dim">{c.kind}</span></td>
+                    <td className="mono wrap comp-cell-name"><ComponentName name={c.name} /></td>
+                    <td className="comp-cell-export">
+                      <div className="pill-row">
+                        {c.exported === true && <span className="pill pill-warn">exported</span>}
+                        {c.exported === false && <span className="pill pill-dim">private</span>}
+                        {c.exported === null && <span className="pill pill-dim">default</span>}
+                        {c.isLauncher && <span className="pill pill-accent">LAUNCHER</span>}
+                        {c.enabled === false && <span className="pill pill-bad">disabled</span>}
+                      </div>
+                    </td>
+                    <td className="dim small comp-cell-status" title={intents || undefined}>
+                      {intents ? (
+                        <><span className="comp-intent-label">Niyetler </span>{intents}</>
+                      ) : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

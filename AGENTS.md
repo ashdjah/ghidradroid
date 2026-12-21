@@ -8,7 +8,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
 - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
-  - Sürüm: `versionCode 7`, `versionName 0.4.1-wip` (`package.json` sürümü de `0.4.1-wip`).
+  - Sürüm: `versionCode 8`, `versionName 0.4.2-wip` (`package.json` sürümü de `0.4.2-wip`).
 - Paket adı: `com.ghidradroid.app`. Uygulama **internet izni istemez**, tamamen çevrimdışıdır.
 
 ## Klasör yapısı
@@ -20,7 +20,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - `tests/` — Vitest motor testleri. `samples-src/` — demo APK/ELF kaynakları; `samples/` üretilir (git dışı).
 - `scripts/` — örnek dosyaları çözen yardımcı script.
 - `docs/` — `VERIFICATION.md`, `ROADMAP.md`, `SECURITY_REVIEW.md`, `LICENSE_AUDIT.md`.
-- `.github/workflows/ci.yml` — `web` (test + build) ve `android` (APK + imza kontrolü) işleri.
+- `.github/workflows/ci.yml` — `web` (test + build) ve `android` (APK + imza kontrolü) işleri. `.github/workflows/release.yml` — yayınlanan `v*-wip` release'ine `GhidraDroid-debug.apk` dosyasını doğrudan ekler.
 
 ## Komutlar
 
@@ -45,7 +45,8 @@ export ANDROID_KEY_PASSWORD=...
 
 ## Yapma listesi
 
-- `MainActivity` / manifest'e `INTERNET` izni veya ağ çağrısı ekleme; dış URL'lere gezinmeye izin verme.
+- `MainActivity` / manifest'e `INTERNET` izni veya ağ çağrısı ekleme; dış URL'lere gezinmeye izin verme. Bu yüzden uygulama içi otomatik güncelleme (OTA) da eklenmez; kullanıcı yeni APK'yı release'ten indirip kurar.
+- Release'e zip veya web build asset'i ekleme. Ürün Android uygulamasıdır; release'de yalnızca doğrudan `GhidraDroid-debug.apk` olur. Web build (`dist/index.html`) geliştirme, test ve WebView paketlemesi içindir.
 - Keystore, şifre, API anahtarı vb. gizli bilgileri repoya, koda veya sohbete koyma. Sırlar GitHub Actions secrets'ta durur (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
 - `dist/`, `release/`, `node_modules/`, `android/app/src/main/assets/www/`, `samples/demo.apk`, `samples/libdemo.so` dosyalarını commit etme (hepsi `.gitignore`'da).
 - Ghidra, GPL/LGPL kodunu kopyalama. Yeni bağımlılık eklerken lisansı uyumlu olmalı ve `THIRD_PARTY_NOTICES.md` + `docs/LICENSE_AUDIT.md` güncellenmeli.
@@ -63,7 +64,7 @@ export ANDROID_KEY_PASSWORD=...
 - **Android köprüsünde `this`:** `@JavascriptInterface` metotları yalnızca köprü nesnesi üzerinden (`bridge.readChunk(...)`, `window.AndroidBridge.openFile()`) çağrılmalı. `const fn = bridge.readChunk; fn(...)` gibi kopuk çağrı WebView'da "Java bridge method can't be invoked on a non-injected object" hatası verir; v0.3.0-wip'teki cihaz hatası buydu. `tests/platform-source.test.ts` bunu korur. Native okuma senkron olduğundan `nativeSource` her parçadan sonra `setTimeout(0)` ile UI'ya nefes verir; bu bekleme kaldırılmamalı.
 - **Büyük APK / parçalı okuma:** Native köprü artık tüm dosyayı Base64 göndermez. `AndroidBridge.readChunk(offset, length)` 512 KiB'a kadar parça döndürür (`""` = EOF, `!mesaj` = hata); JS `ByteSource` 256 KiB'lık parçalarla ZIP merkezi dizinini, manifesti, `resources.arsc`'yi ve DEX'leri sırayla okur. APK projelerinde `project.bytes` boştur; Hex görünümü `project.readRange` ile sayfa yükler. Bunu geri alma.
 - **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 150.000 metot / 600.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. 22.000 metotlu APK'lar (ör. `geode-launcher-v1.9.1.apk`) tümüyle taranır; hedef etiketleri önbellekle paylaşılır (`XrefLabelCache`). Ham dosya 48 MiB önek okunur.
-- **Bileşen tablosu:** `.components-table` masaüstünde `table-layout: fixed` ve `.comp-col-*` genişlikleriyle isim sütununu korur; ≤720px'te kart düzenine geçer (isim, tür, dışa açık rozetleri, niyetler). İsimler `.` sonrasında `<wbr>` ile kırılır. Sütunları kaldırma veya isim hücresinden `wrap` sınıfını çıkarma; yoksa isimler tek karakterlik satırlara sıkışır.
+- **Bileşen tablosu:** `.components-table` masaüstünde `table-layout: fixed` kullanır; Tür 118px, Dışa açık 160px, Durum %24 sabit ve `white-space: nowrap` (Durum taşarsa `text-overflow: ellipsis`, tam liste `title` içinde). AD sütunu kalan genişliği alır. İsimler `.` sonrasında `<wbr>` ile kırılır; isim hücresinde `word-break: normal` gerekir ve `.data-table td.wrap` kuralını ezmek için seçici `.components-table td.comp-cell-name` olmalıdır. ≤720px'te kart düzenine geçer (isim, tür, dışa açık rozetleri, niyetler; Durum tam görünür). Sütun genişliklerini veya nowrap kurallarını kaldırma; yoksa isim sütunu sıkışır.
 - **Dosya seçici:** `startActivityForResult` + `filePathCallback`; `<input type="file">` callback yolu ve `AndroidBridge.openFile()` → `onFilePicked(name, size)` yolu ayrıdır. Seçilen dosya `ChunkedFileReader` tarafından kapanana kadar açık tutulur; proje kapanınca `closeFile()` çağrılır.
 
 ## Arayüz yönü
@@ -79,5 +80,5 @@ export ANDROID_KEY_PASSWORD=...
 - Değişiklikten sonra en az bir derleme/analiz çalıştır (`npx tsc --noEmit`, `npm test`, `npm run build`, `./android/build-apk.sh`). Kotlin değişikliğinde APK derlemesi şart.
 - **Yeni sürüm çıkarırken subagent kullan** (kullanıcı kuralı). Subagent'ların GitHub yazma aracı yoktur; push/release işlerini ana ajan GitHub entegrasyonu ile yapar.
 - GitHub'a yazma yalnızca GitHub entegrasyonuyla (`account: "github_shirt-geode"`, `owner: "ashdjah"`, `repo: "ghidradroid"`, `branch: "main"`) yapılır; `git push` / force-push kullanılmaz.
-- Sürüm akışı: kod + dokümanları push et → CI yeşilini bekle → `ghidradroid-debug-apk` ve `ghidradroid-web` artifact'larını indir, imza/sertifika/sha256 doğrula → `vX.Y.Z-wip` pre-release oluştur, iki zip'i ekle → `README.md`, `docs/VERIFICATION.md`, `docs/ROADMAP.md` güncelle.
+- Sürüm akışı: kod + dokümanları push et → CI yeşilini bekle → `ghidradroid-debug-apk` ve `ghidradroid-web` artifact'larını indir, imza/sertifika/sha256 doğrula → `vX.Y.Z-wip` pre-release oluştur (asset eklemeden) → `Release APK` workflow'u (`release: published`) APK'yı `GhidraDroid-debug.apk` adıyla doğrudan release'e ekler; web zip eklenmez → release asset'ini indirip doğrula → `README.md`, `docs/VERIFICATION.md`, `docs/ROADMAP.md`, `docs/SECURITY_REVIEW.md` güncelle.
 - Sürüm dokümanları: `docs/VERIFICATION.md` yalnızca gerçekten doğrulananları listeler; cihazda test edilemeyenler "Not checked yet" altında kalır.
