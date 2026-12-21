@@ -210,7 +210,8 @@ Adds an in-app update download on top of the v0.5.0-wip update notice. The APK i
 
 ### Repository
 - [x] Bump version to 0.6.0-wip, versionCode 10 (same stable update signing key)
-- [x] Publish the v0.6.0-wip pre-release ([v0.6.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.6.0-wip), release id `491914845`); `Release APK` run `50908470164` attached `GhidraDroid-debug.apk` (asset id `918081401`, SHA-256 `32026973…52a5`, GitHub asset digest `sha256:32026973…52a5`) and no other asset
+- [x] CI run `50909243650` passed (commit `d8890d9c`); APK and web artifacts verified (APK SHA-256 `32026973…52a5`, cert `dcc2a148…0a24`, versionCode 10, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build matches)
+- [x] Publish the v0.6.0-wip pre-release ([v0.6.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.6.0-wip), release id `491914845`); `Release APK` run `50908470164` attached `GhidraDroid-debug.apk` (asset id `918081401`, SHA-256 `32026973…52a5`, GitHub asset digest `sha256:32026973…52a5`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## Later
