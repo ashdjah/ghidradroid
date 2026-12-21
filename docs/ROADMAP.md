@@ -176,6 +176,24 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Publish the v0.4.2-wip pre-release ([v0.4.2-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.2-wip), release id `491730404`); `Release APK` run `50881381685` attached `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.5.0 — GitHub update notice (WIP)
+
+Supersedes the v0.4.2 decision to avoid all network use: there is still no in-app OTA updater (no download or install inside the app), but the app now checks GitHub for a newer release at start.
+
+### Android app and UI
+- [x] Launch-time update check (`src/core/update-check.ts`): one anonymous HTTPS GET to the public GitHub releases API (`releases?per_page=20`), drafts ignored, pre-releases included, newest version compared numerically (with pre-release ordering) against `__APP_VERSION__` injected from `package.json`
+- [x] Update banner "Güncelleme var: vX.Y.Z-wip" with an embedded link (`<a>`) "Güncelleme notları" that opens the release notes page in the external browser (Android: `AndroidBridge.openExternal`, allowlisted to this repository's repo and release-tag URLs; browser: new tab) and a close button; 48dp touch targets on phones
+- [x] Offline, rate-limit (403), timeout (8 s) and malformed responses stay silent; no error UI
+- [x] `INTERNET` permission added for this check only; CSP `connect-src` limited to `https://api.github.com`; WebView still blocks remote navigation; no in-app download or install (no OTA)
+- [x] Landing page, About dialog and status bar text updated; the About dialog repository link also uses `openExternal`
+- [x] Unit tests for the update check (9 files, 29 tests)
+- [x] Checked in the preview browser with a mocked newer release: banner text, link href/target/rel, new-tab popup to the release notes page, bridge call, close button, 360px/800px layout, silent offline and 403 responses
+- [ ] Verify the update notice and browser hand-off on a physical device
+
+### Repository
+- [x] Bump version to 0.5.0-wip, versionCode 9 (same stable update signing key)
+- [ ] CI run, release `v0.5.0-wip` and asset verification (filled in after publishing)
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery

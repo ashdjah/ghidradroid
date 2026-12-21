@@ -2,7 +2,7 @@
 
 Date: 2026-12-19. Scope: the web workbench (`src/`), the Android shell (`android/`), build scripts and the repository.
 
-**Verdict:** 0 critical, 0 high, 4 medium, 4 low. All fixed in code or repository setup at review time; residual risks are listed below. In v0.2.0-wip the file size cap from S4 was removed by product decision, so that residual risk is now accepted (see S4).
+**Verdict:** 0 critical, 0 high, 4 medium, 4 low. All fixed in code or repository setup at review time; residual risks are listed below. In v0.2.0-wip the file size cap from S4 was removed by product decision, so that residual risk is now accepted (see S4). v0.5.0-wip adds one anonymous network request (GitHub releases API) and the `INTERNET` permission; see the v0.5.0-wip section.
 
 | ID | Title | Severity | Confidence | Where | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -18,8 +18,8 @@ Date: 2026-12-19. Scope: the web workbench (`src/`), the Android shell (`android
 ## Attack surface and attacker models
 
 - **Entry points / trust boundaries:** user-picked files and demo samples → web app (`analyzeSource` in `src/core/analyze.ts`, no size limit since v0.2.0-wip) → parsers (`src/core/dex.ts`, `axml.ts`, `apk.ts`, `elf.ts`, `dalvik.ts`, `decompiler.ts`, `scan.ts`). On Android: system file picker → `MainActivity` → `ChunkedFileReader` → `AndroidBridge.readChunk(offset, length)` → `platform-source.ts`; legacy base64 bridge paths remain for the `<input type="file">` callback; WebView loads local assets from `WebViewAssetLoader`.
-- **Assets:** user files opened for analysis. The app has no accounts, tokens, network access or stored data.
-- **Attacker models:** malicious file opened by the user (main model); remote web content (only relevant if the WebView can be navigated away — blocked by no `INTERNET` permission and the navigation allowlist); malicious local app (can launch the exported launcher activity; no data exposure); compromised dependency or CI action.
+- **Assets:** user files opened for analysis. The app has no accounts, tokens or stored data. Since v0.5.0-wip the app makes one anonymous HTTPS request to the public GitHub releases API at start (no file contents or device identifiers).
+- **Attacker models:** malicious file opened by the user (main model); remote web content (blocked by the WebView navigation allowlist; remote pages never load inside the WebView with the bridge, and an update-check response only yields a notice linking to allowlisted GitHub release-tag pages); malicious local app (can launch the exported launcher activity; no data exposure); compromised dependency or CI action.
 
 ## Findings
 
@@ -62,11 +62,11 @@ Where: `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`, `android
 Precondition: the WebView would have to be navigated to non-local content. The app requests no `INTERNET` permission, so remote loads already fail; this is defence in depth.
 Impact without the fix: any navigated page would keep the `AndroidBridge` JavaScript interface.
 Fix: `shouldOverrideUrlLoading` only allows `https://appassets.androidplatform.net`; `domStorageEnabled` and `databaseEnabled` are off (the UI uses neither); the unused media-playback and console-logging overrides are removed; `android:usesCleartextTraffic="false"` is explicit; file and content access stay off.
-Residual risk: the JavaScript interface still exists for the local asset origin; it only opens the system picker.
+Residual risk: the JavaScript interface still exists for the local asset origin; it opens the system picker, the chunked reader and (since v0.5.0-wip) `openExternal` with a strict GitHub URL allowlist. Since v0.5.0-wip the app has the `INTERNET` permission, but remote pages still never load in the WebView.
 
 ### S6 — No Content-Security-Policy (low, confirmed)
 Where: `index.html`.
-Fix: a CSP meta tag restricts content to the app's own origin: `default-src 'none'`, scripts only from self plus inline script and `'wasm-unsafe-eval'` (Capstone WebAssembly), fonts and images from self/data, `connect-src 'self' ws: wss:` for the dev server's hot reload, no objects, frames or form targets.
+Fix: a CSP meta tag restricts content to the app's own origin: `default-src 'none'`, scripts only from self plus inline script and `'wasm-unsafe-eval'` (Capstone WebAssembly), fonts and images from self/data, `connect-src 'self' ws: wss: https://api.github.com` (from v0.5.0-wip the only remote connection target is the GitHub releases API; `ws:`/`wss:` serve the dev hot reload), no objects, frames or form targets.
 Test: checked in the browser against the dev server and the production single-file build: Capstone disassembly, fonts and the UI work. The preview proxy's injected Cloudflare script is blocked by the policy, which shows the policy is active. A CSP violation in the Android app would be recorded as an error; none expected because the app uses no third-party scripts.
 Residual risk: `'unsafe-inline'` is required for the single-file inline bundle, so CSP does not stop an injected inline script by itself. React escapes all rendered file data and the code has no HTML sinks.
 
@@ -107,12 +107,23 @@ Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `.github/workflows/release
 - New `Release APK` workflow (`.github/workflows/release.yml`): triggered only by `release: [published]` for tags that start with `v` and contain `-wip`. It has its own `contents: write` permission (the CI workflow keeps `contents: read`), checks out the release tag, uses the same pinned actions, builds the APK with the same update signing secrets, verifies the signature with `apksigner`, and uploads only `release/GhidraDroid-debug.apk` with the job token. Workflow expressions are passed through environment variables (`TAG`, `GH_REPO`) instead of being interpolated into the shell command; `pull_request` runs do not trigger this workflow and never receive the signing secrets.
 - Releases attach the raw APK only; no zip or web asset. The app still has no `INTERNET` permission and no in-app OTA updater.
 
+## v0.5.0-wip — GitHub update notice and INTERNET permission
+
+Where: `src/core/update-check.ts`, `tests/update-check.test.ts`, `src/App.tsx`, `src/ui/Landing.tsx`, `src/ui/AboutDialog.tsx`, `src/styles.css`, `index.html`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`.
+
+- New `INTERNET` permission (the only permission). One anonymous HTTPS GET per app launch to `https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20` with `Accept: application/vnd.github+json`, an 8-second abort timer and `cache: 'no-store'`. No file contents, filenames, identifiers or tokens are sent; WebView DOM storage and cookies stay off. The user's IP address is visible to GitHub, as with any network request.
+- Response handling: the body is parsed as JSON and filtered. Drafts are skipped; tags must match `v?X.Y.Z(-suffix)?`; `html_url` must start with `https://github.com/ashdjah/ghidradroid/releases/tag/` followed by a single allowed tag segment. The newest version is compared numerically against `__APP_VERSION__` (injected from `package.json` at build time); the same numbers count as newer only when the running app is a pre-release and the candidate is final. Offline, non-2xx (including the 60/hour unauthenticated rate limit), timeout, abort or bad JSON return null and show no notice. No HTML sinks: the banner renders React text and an anchor whose href comes only from the validated allowlist.
+- External browser hand-off: the banner link and the About dialog repo link call `AndroidBridge.openExternal(url)` when present; otherwise they are normal `<a target="_blank" rel="noopener noreferrer">` links. Kotlin validates the URL before `Intent.ACTION_VIEW`: scheme `https`, host `github.com`, no user-info, port, query or fragment, and path matching `^/ashdjah/ghidradroid(/releases/tag/[0-9A-Za-z][0-9A-Za-z._-]{0,79})?$`; anything else is logged and dropped. The WebView's `shouldOverrideUrlLoading` allowlist is unchanged, so remote pages never load inside the WebView and the JS bridge is never exposed to remote content. The app does not download or install anything (no OTA).
+- CSP: `connect-src` adds only `https://api.github.com`; script, style, image and font sources are unchanged. The manifest adds only `android.permission.INTERNET`; `usesCleartextTraffic="false"` stays, so the request must be HTTPS.
+- Tests: `tests/update-check.test.ts` covers version parsing/comparison, pre-release ordering, release selection (drafts, foreign URLs, invalid tags), the URL allowlist, and silent failure on 403, network errors and bad JSON.
+- Residual risk: a compromised GitHub account or API response could display a fake "update available" notice, but the link is restricted to GitHub release-tag pages of this repository and nothing is downloaded or installed in-app; the user still decides what to install. The check happens at app start only (no background polling).
+
 ## Checked and clean
 
 - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
-- No `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage` or `sessionStorage` in app code; no telemetry.
+- The only `fetch` in app code is `checkForUpdate` in `src/core/update-check.ts` (GitHub releases API); no `XMLHttpRequest`, `WebSocket`, `localStorage` or `sessionStorage`; no telemetry.
 - No secrets, tokens or signing keys in repository files (`samples-src/debug.keystore`, `local.properties`, `node_modules`, `dist`, `release` are ignored; the debug keystore is public test material and not published). The stable update signing keystore is stored only in GitHub Actions secrets, not in the repository.
-- Android manifest: no `uses-permission` entries (including no `INTERNET`), `allowBackup=false`.
+- Android manifest: only `android.permission.INTERNET` (for the update check and browser hand-off since v0.5.0-wip), `allowBackup=false`, `usesCleartextTraffic=false`.
 - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
 - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
 - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
@@ -121,6 +132,7 @@ Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `.github/workflows/release
 ## Not checked
 
 - Runtime behaviour on a real Android device or emulator: S4 and S5 are verified by compilation and code review only.
+- On-device update check: the launch-time request from the Android WebView to `api.github.com`, the `INTERNET` permission behaviour and `AndroidBridge.openExternal` opening the system browser are verified by compilation, unit tests and the preview-browser mock only; no device or emulator is available here.
 - Capstone (WebAssembly) itself; it is third-party code running in the WebView.
 - Worst-case parse time and peak memory for very large files (no size cap; no benchmark yet).
 - GitHub private vulnerability reporting settings on the repository (CI has run and passes on GitHub).
