@@ -1,586 +1,141 @@
-diff --git a/package.json b/package.json
---- a/package.json
-+++ b/package.json
-@@ -1,7 +1,7 @@
- {
-   "name": "ghidradroid",
-   "private": true,
--  "version": "0.4.2-wip",
-+  "version": "0.5.0-wip",
-   "type": "module",
-   "scripts": {
-     "samples": "node scripts/materialize-samples.mjs",
-diff --git a/vite.config.ts b/vite.config.ts
---- a/vite.config.ts
-+++ b/vite.config.ts
-@@ -40,7 +40,12 @@
-   });
- }
+diff --git a/AGENTS.md b/AGENTS.md
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,12 +8,12 @@
+ - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
+ - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
+   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
+-  - Sürüm: `versionCode 8`, `versionName 0.4.2-wip` (`package.json` sürümü de `0.4.2-wip`).
+-- Paket adı: `com.ghidradroid.app`. Uygulama **internet izni istemez**, tamamen çevrimdışıdır.
++  - Sürüm: `versionCode 9`, `versionName 0.5.0-wip` (`package.json` sürümü de `0.5.0-wip`).
++- Paket adı: `com.ghidradroid.app`. Uygulama `INTERNET` iznini yalnızca açılışta GitHub sürüm kontrolü ve release notlarını tarayıcıda açmak için kullanır; dosya analizi çevrimdışıdır.
  
-+const appVersion = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')).version as string;
-+
- export default defineConfig({
-+  define: {
-+    __APP_VERSION__: JSON.stringify(appVersion),
-+  },
-   plugins: [react(), capstoneWasmInline(), demoSamples(), viteSingleFile({ removeViteModuleLoader: true })],
-   server: { host: '0.0.0.0', port: 3000 },
-   preview: { host: '0.0.0.0', port: 3000 },
-diff --git a/index.html b/index.html
---- a/index.html
-+++ b/index.html
-@@ -7,7 +7,7 @@
-     <meta name="color-scheme" content="dark" />
-     <meta
-       http-equiv="Content-Security-Policy"
--      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'; object-src 'none'"
-+      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss: https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'"
-     />
-     <meta name="description" content="GhidraDroid — Android için çevrimdışı APK, DEX ve ELF tersine mühendislik tezgahı (WIP)." />
-     <title>GhidraDroid — Tersine Mühendislik Tezgahı (WIP)</title>
-diff --git a/src/vite-env.d.ts b/src/vite-env.d.ts
---- a/src/vite-env.d.ts
-+++ b/src/vite-env.d.ts
-@@ -1,4 +1,6 @@
- /// <reference types="vite/client" />
-+
-+declare const __APP_VERSION__: string;
+ ## Klasör yapısı
  
- declare module 'virtual:capstone-wasm' {
-   const base64: string;
-diff --git a/src/core/platform-source.ts b/src/core/platform-source.ts
---- a/src/core/platform-source.ts
-+++ b/src/core/platform-source.ts
-@@ -7,6 +7,7 @@
-   openFile?: () => void;
-   readChunk?: (offset: number, length: number) => string | null;
-   closeFile?: () => void;
-+  openExternal?: (url: string) => void;
- }
+-- `src/core/` — DEX/APK/AXML/ELF ayrıştırıcıları, Smali, pseudo-Java decompiler, Capstone sarmalayıcı. Parçalı okuma: `source.ts` (`ByteSource`, ilerleme), `zip.ts` (merkezi dizinden parçalı ZIP okuyucu), `platform-source.ts` (tarayıcı `File` dilimleri ve Android `readChunk` köprüsü). Zararlı yazılım göstergesi taraması: `scan.ts` (motor, `Project.scan`) ve `scan-rules.ts` (özgün kural tabloları).
++- `src/core/` — DEX/APK/AXML/ELF ayrıştırıcıları, Smali, pseudo-Java decompiler, Capstone sarmalayıcı. Parçalı okuma: `source.ts` (`ByteSource`, ilerleme), `zip.ts` (merkezi dizinden parçalı ZIP okuyucu), `platform-source.ts` (tarayıcı `File` dilimleri ve Android `readChunk` köprüsü). Zararlı yazılım göstergesi taraması: `scan.ts` (motor, `Project.scan`) ve `scan-rules.ts` (özgün kural tabloları). Sürüm kontrolü: `update-check.ts` (GitHub releases API, sürüm karşılaştırma, release URL doğrulaması).
+ - `src/ui/` — React arayüzü; üretim çıktısı tek dosya `dist/index.html`.
+ - `src/styles.css`, `src/styles-code.css`, `src/styles-views.css` — tema değişkenleri ve stiller.
+ - `android/` — Kotlin kabuk (`MainActivity.kt` + `ChunkedFileReader.kt`), `build-apk.sh`.
+@@ -26,7 +26,7 @@
  
- const CHUNK_BYTES = 256 * 1024;
-diff --git a/src/core/update-check.ts b/src/core/update-check.ts
-new file mode 100644
---- /dev/null
-+++ b/src/core/update-check.ts
-@@ -0,0 +1,112 @@
-+/**
-+ * Launch-time update check against the public GitHub releases API.
-+ *
-+ * The app sends one anonymous HTTPS request (no device or file data). Drafts
-+ * are ignored; pre-releases are treated like any other release. When a release
-+ * is newer than the running app, the UI offers a link to its release notes
-+ * page. The browser opens that page; the app never downloads or installs an
-+ * update itself.
-+ */
-+
-+export const RELEASES_API_URL = 'https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20';
-+export const RELEASE_PAGE_PREFIX = 'https://github.com/ashdjah/ghidradroid/releases/tag/';
-+export const UPDATE_CHECK_TIMEOUT_MS = 8000;
-+
-+export interface ReleaseVersion {
-+  major: number;
-+  minor: number;
-+  patch: number;
-+}
-+
-+export interface ParsedVersion {
-+  version: ReleaseVersion;
-+  prerelease: boolean;
-+}
-+
-+export interface UpdateInfo {
-+  /** Release tag, for example `v0.5.0-wip`. */
-+  tag: string;
-+  /** Tag without the leading `v`. */
-+  version: string;
-+  /** GitHub release notes page. */
-+  url: string;
-+  prerelease: boolean;
-+}
-+
-+/** Parses `X.Y.Z` or `X.Y.Z-suffix` with an optional leading `v`. */
-+export function parseReleaseVersion(text: string): ParsedVersion | null {
-+  const match = /^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(-[0-9A-Za-z.-]+)?$/.exec(text.trim());
-+  if (!match) return null;
-+  return {
-+    version: { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) },
-+    prerelease: match[4] !== undefined,
-+  };
-+}
-+
-+export function compareReleaseVersions(a: ReleaseVersion, b: ReleaseVersion): number {
-+  return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
-+}
-+
-+/** A release with the same numbers is newer only when the current app is a pre-release. */
-+export function isVersionNewer(candidate: ParsedVersion, current: ParsedVersion): boolean {
-+  const order = compareReleaseVersions(candidate.version, current.version);
-+  if (order !== 0) return order > 0;
-+  return current.prerelease && !candidate.prerelease;
-+}
-+
-+/** Only tag pages of this repository's releases are accepted. */
-+export function isAllowedReleaseUrl(url: string): boolean {
-+  if (!url.startsWith(RELEASE_PAGE_PREFIX)) return false;
-+  const tag = url.slice(RELEASE_PAGE_PREFIX.length);
-+  return /^[0-9A-Za-z][0-9A-Za-z._-]{0,79}$/.test(tag) && !tag.includes('..');
-+}
-+
-+/** Returns the newest release that is newer than `currentVersion`, or null. */
-+export function pickNewestRelease(payload: unknown, currentVersion: string): UpdateInfo | null {
-+  const current = parseReleaseVersion(currentVersion);
-+  if (!current || !Array.isArray(payload)) return null;
-+  let best: { info: UpdateInfo; parsed: ParsedVersion } | null = null;
-+  for (const raw of payload) {
-+    if (typeof raw !== 'object' || raw === null) continue;
-+    const release = raw as Record<string, unknown>;
-+    if (release.draft === true) continue;
-+    const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : '';
-+    const url = typeof release.html_url === 'string' ? release.html_url : '';
-+    const parsed = parseReleaseVersion(tag);
-+    if (!parsed || !isAllowedReleaseUrl(url)) continue;
-+    if (!isVersionNewer(parsed, current)) continue;
-+    if (best && !isVersionNewer(parsed, best.parsed)) continue;
-+    best = {
-+      info: {
-+        tag,
-+        version: tag.replace(/^v/, ''),
-+        url,
-+        prerelease: parsed.prerelease || release.prerelease === true,
-+      },
-+      parsed,
-+    };
-+  }
-+  return best ? best.info : null;
-+}
-+
-+/** Offline, rate-limited, aborted or malformed responses give no notice (null), not an error. */
-+export async function checkForUpdate(
-+  currentVersion: string,
-+  fetchImpl: typeof fetch = fetch,
-+  signal?: AbortSignal,
-+): Promise<UpdateInfo | null> {
-+  try {
-+    const response = await fetchImpl(RELEASES_API_URL, {
-+      method: 'GET',
-+      headers: { Accept: 'application/vnd.github+json' },
-+      cache: 'no-store',
-+      signal,
-+    });
-+    if (!response.ok) return null;
-+    const payload: unknown = await response.json();
-+    return pickNewestRelease(payload, currentVersion);
-+  } catch {
-+    // Offline, blocked, timed out or bad JSON: stay silent, show no notice.
-+    return null;
-+  }
-+}
-diff --git a/tests/update-check.test.ts b/tests/update-check.test.ts
-new file mode 100644
---- /dev/null
-+++ b/tests/update-check.test.ts
-@@ -0,0 +1,145 @@
-+import { describe, expect, it } from 'vitest';
-+import {
-+  RELEASES_API_URL,
-+  checkForUpdate,
-+  compareReleaseVersions,
-+  isAllowedReleaseUrl,
-+  isVersionNewer,
-+  parseReleaseVersion,
-+  pickNewestRelease,
-+} from '../src/core/update-check';
-+
-+function release(tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-+  return {
-+    tag_name: tag,
-+    html_url: `https://github.com/ashdjah/ghidradroid/releases/tag/${tag}`,
-+    draft: false,
-+    prerelease: tag.includes('-'),
-+    ...extra,
-+  };
-+}
-+
-+function parsed(text: string) {
-+  const value = parseReleaseVersion(text);
-+  if (!value) throw new Error(`unparseable version: ${text}`);
-+  return value;
-+}
-+
-+describe('release version parsing', () => {
-+  it('parses tags with and without the v prefix and pre-release suffix', () => {
-+    expect(parseReleaseVersion('v0.5.0-wip')).toEqual({
-+      version: { major: 0, minor: 5, patch: 0 },
-+      prerelease: true,
-+    });
-+    expect(parseReleaseVersion('1.2.3')).toEqual({
-+      version: { major: 1, minor: 2, patch: 3 },
-+      prerelease: false,
-+    });
-+    expect(parseReleaseVersion('latest')).toBeNull();
-+    expect(parseReleaseVersion('v1.2')).toBeNull();
-+    expect(parseReleaseVersion('v1.2.3.4')).toBeNull();
-+  });
-+
-+  it('compares numeric parts and treats a final release as newer than a pre-release', () => {
-+    expect(compareReleaseVersions(parsed('0.5.0').version, parsed('0.4.2').version)).toBeGreaterThan(0);
-+    expect(compareReleaseVersions(parsed('0.4.10').version, parsed('0.4.2').version)).toBeGreaterThan(0);
-+    expect(compareReleaseVersions(parsed('1.0.0').version, parsed('0.9.9').version)).toBeGreaterThan(0);
-+    expect(compareReleaseVersions(parsed('0.5.0-wip').version, parsed('0.5.0').version)).toBe(0);
-+
-+    expect(isVersionNewer(parsed('0.5.0'), parsed('0.5.0-wip'))).toBe(true);
-+    expect(isVersionNewer(parsed('0.5.0-wip'), parsed('0.5.0'))).toBe(false);
-+    expect(isVersionNewer(parsed('0.5.0-wip'), parsed('0.5.0-wip'))).toBe(false);
-+    expect(isVersionNewer(parsed('0.4.2-wip'), parsed('0.5.0-wip'))).toBe(false);
-+  });
-+});
-+
-+describe('release page URLs', () => {
-+  it('accepts only GitHub release tag pages of this repository', () => {
-+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip')).toBe(true);
-+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases')).toBe(false);
-+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/')).toBe(false);
-+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/other/releases/tag/v1.0.0')).toBe(false);
-+    expect(isAllowedReleaseUrl('https://evil.example/ashdjah/ghidradroid/releases/tag/v1.0.0')).toBe(false);
-+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/../x')).toBe(false);
-+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v1.0.0?x=1')).toBe(false);
-+    expect(isAllowedReleaseUrl('http://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip')).toBe(false);
-+  });
-+});
-+
-+describe('pickNewestRelease', () => {
-+  it('returns a newer release, including pre-releases', () => {
-+    const info = pickNewestRelease([release('v0.4.2-wip'), release('v0.5.0-wip', { prerelease: true })], '0.4.2-wip');
-+    expect(info).toEqual({
-+      tag: 'v0.5.0-wip',
-+      version: '0.5.0-wip',
-+      url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip',
-+      prerelease: true,
-+    });
-+  });
-+
-+  it('picks the highest version, not the first entry', () => {
-+    const info = pickNewestRelease([release('v0.6.0-wip'), release('v0.10.0-wip')], '0.4.2-wip');
-+    expect(info?.tag).toBe('v0.10.0-wip');
-+  });
-+
-+  it('prefers a final release over a pre-release with the same numbers', () => {
-+    const info = pickNewestRelease([release('v0.6.0-wip'), release('v0.6.0', { prerelease: false })], '0.4.2-wip');
-+    expect(info?.tag).toBe('v0.6.0');
-+    expect(info?.prerelease).toBe(false);
-+  });
-+
-+  it('returns null when the current version is up to date or newer', () => {
-+    expect(pickNewestRelease([release('v0.5.0-wip')], '0.5.0-wip')).toBeNull();
-+    expect(pickNewestRelease([release('v0.4.9-wip')], '0.5.0-wip')).toBeNull();
-+    expect(pickNewestRelease([release('v0.5.0-wip')], '0.5.0')).toBeNull();
-+    expect(pickNewestRelease([], '0.5.0-wip')).toBeNull();
-+    expect(pickNewestRelease(null, '0.5.0-wip')).toBeNull();
-+  });
-+
-+  it('ignores drafts, foreign URLs and unparseable tags', () => {
-+    const info = pickNewestRelease(
-+      [
-+        release('v9.0.0-wip', { draft: true }),
-+        release('v8.0.0-wip', { html_url: 'https://evil.example/releases/tag/v8.0.0-wip' }),
-+        release('nightly'),
-+        { tag_name: 42, html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v7.0.0-wip' },
-+        release('v7.5.0-wip', { html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/other' }),
-+        release('v7.6.0-wip', { html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v7.6.0-wip' }),
-+        null,
-+        release('v0.5.1-wip'),
-+      ],
-+      '0.4.2-wip',
-+    );
-+    expect(info?.tag).toBe('v7.6.0-wip');
-+  });
-+});
-+
-+describe('checkForUpdate', () => {
-+  it('requests the releases list and returns the newest newer release', async () => {
-+    const calls: { url: string; init?: RequestInit }[] = [];
-+    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-+      calls.push({ url: String(input), init });
-+      return new Response(JSON.stringify([release('v0.5.0-wip')]), { status: 200 });
-+    }) as typeof fetch;
-+
-+    const info = await checkForUpdate('0.4.2-wip', fakeFetch);
-+    expect(calls).toHaveLength(1);
-+    expect(calls[0].url).toBe(RELEASES_API_URL);
-+    expect(new Headers(calls[0].init?.headers).get('Accept')).toBe('application/vnd.github+json');
-+    expect(calls[0].init?.cache).toBe('no-store');
-+    expect(info?.tag).toBe('v0.5.0-wip');
-+  });
-+
-+  it('stays silent on rate limits, server errors, offline failures and bad JSON', async () => {
-+    const limited = (async () => new Response('rate limited', { status: 403 })) as typeof fetch;
-+    expect(await checkForUpdate('0.4.2-wip', limited)).toBeNull();
-+
-+    const offline = (async () => {
-+      throw new TypeError('Failed to fetch');
-+    }) as typeof fetch;
-+    expect(await checkForUpdate('0.4.2-wip', offline)).toBeNull();
-+
-+    const badJson = (async () => new Response('not json', { status: 200 })) as typeof fetch;
-+    expect(await checkForUpdate('0.4.2-wip', badJson)).toBeNull();
-+  });
-+});
-diff --git a/src/App.tsx b/src/App.tsx
---- a/src/App.tsx
-+++ b/src/App.tsx
-@@ -1,12 +1,13 @@
- import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
- import {
--  Binary, BookOpen, Code2, Cpu, FileCode, LayoutDashboard, Lock, MoreHorizontal,
-+  Binary, BookOpen, Code2, Cpu, ExternalLink, FileCode, LayoutDashboard, Lock, MoreHorizontal,
-   PanelLeft, Search, ShieldAlert, Smartphone, Type, Upload, X,
- } from 'lucide-react';
- import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
- import { analyzeSource, formatBytes, type Project } from './core/analyze';
- import { base64ToBytes } from './core/bytes';
- import { fileSource, nativeSource, type AndroidFileBridge } from './core/platform-source';
-+import { UPDATE_CHECK_TIMEOUT_MS, checkForUpdate, type UpdateInfo } from './core/update-check';
- import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
- import { BrandMark } from './ui/Brand';
- import Landing from './ui/Landing';
-@@ -56,6 +57,8 @@
-   const [stringFocus, setStringFocus] = useState<{ text: string; nonce: number } | null>(null);
-   const [searchOpen, setSearchOpen] = useState(false);
-   const [aboutOpen, setAboutOpen] = useState(false);
-+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
-+  const [updateDismissed, setUpdateDismissed] = useState(false);
-   const [sidebarOpen, setSidebarOpen] = useState(false);
-   const [menuOpen, setMenuOpen] = useState(false);
-   const [dragging, setDragging] = useState(false);
-@@ -71,6 +74,19 @@
-     const t = window.setTimeout(() => setToast(null), 3600);
-     return () => window.clearTimeout(t);
-   }, [toast]);
-+
-+  // One GitHub release check per app launch; offline or blocked network shows no notice.
-+  useEffect(() => {
-+    const controller = new AbortController();
-+    const timer = window.setTimeout(() => controller.abort(), UPDATE_CHECK_TIMEOUT_MS);
-+    void checkForUpdate(__APP_VERSION__, fetch, controller.signal).then((info) => {
-+      if (info) setUpdate(info);
-+    });
-+    return () => {
-+      window.clearTimeout(timer);
-+      controller.abort();
-+    };
-+  }, []);
+ ```bash
+ npm install
+-npm test                         # Vitest (8 dosya, 19 test)
++npm test                         # Vitest (9 dosya, 29 test)
+ npm run build                    # tsc --noEmit + tek dosya dist/index.html
+ npx tsc --noEmit --noUnusedLocals --noUnusedParameters
+ ./android/build-apk.sh           # release/GhidraDroid-debug.apk üretir
+@@ -45,7 +45,7 @@
  
-   const loadSource = useCallback(async (name: string, source: ByteSource) => {
-     setProgress({ percent: 0, label: 'Dosya hazırlanıyor…' });
-@@ -318,6 +334,38 @@
-         </div>
-       </header>
+ ## Yapma listesi
  
-+      {update && !updateDismissed && (
-+        <div className="update-banner" role="status">
-+          <span className="update-banner-text">
-+            Güncelleme var: <strong className="mono">{update.tag}</strong>
-+          </span>
-+          <a
-+            className="btn btn-primary update-banner-link"
-+            href={update.url}
-+            target="_blank"
-+            rel="noopener noreferrer"
-+            onClick={(e) => {
-+              const bridge = window.AndroidBridge;
-+              if (bridge?.openExternal) {
-+                e.preventDefault();
-+                bridge.openExternal(update.url);
-+              }
-+            }}
-+          >
-+            Güncelleme notları
-+            <ExternalLink size={14} />
-+          </a>
-+          <button
-+            type="button"
-+            className="icon-btn update-banner-close"
-+            onClick={() => setUpdateDismissed(true)}
-+            aria-label="Güncelleme bildirimini kapat"
-+          >
-+            <X size={16} />
-+          </button>
-+        </div>
-+      )}
+-- `MainActivity` / manifest'e `INTERNET` izni veya ağ çağrısı ekleme; dış URL'lere gezinmeye izin verme. Bu yüzden uygulama içi otomatik güncelleme (OTA) da eklenmez; kullanıcı yeni APK'yı release'ten indirip kurar.
++- Ağ kullanımını yalnızca açılışta GitHub release kontrolü (`https://api.github.com/repos/ashdjah/ghidradroid/releases`, tek anonim istek, dosya/cihaz verisi yok) ve release notları sayfasını tarayıcıda açmakla sınırla; `INTERNET` izni bu kontrol içindir. WebView'a dış sayfa yükleme (`shouldOverrideUrlLoading` allowlist), telemetri, reklam, dosya içeriği yükleme veya uygulama içi indirme/kurulum (OTA) ekleme. Kullanıcı yeni APK'yı release'ten kendisi indirip kurar.
+ - Release'e zip veya web build asset'i ekleme. Ürün Android uygulamasıdır; release'de yalnızca doğrudan `GhidraDroid-debug.apk` olur. Web build (`dist/index.html`) geliştirme, test ve WebView paketlemesi içindir.
+ - Keystore, şifre, API anahtarı vb. gizli bilgileri repoya, koda veya sohbete koyma. Sırlar GitHub Actions secrets'ta durur (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
+ - `dist/`, `release/`, `node_modules/`, `android/app/src/main/assets/www/`, `samples/demo.apk`, `samples/libdemo.so` dosyalarını commit etme (hepsi `.gitignore`'da).
+@@ -64,6 +64,7 @@
+ - **Android köprüsünde `this`:** `@JavascriptInterface` metotları yalnızca köprü nesnesi üzerinden (`bridge.readChunk(...)`, `window.AndroidBridge.openFile()`) çağrılmalı. `const fn = bridge.readChunk; fn(...)` gibi kopuk çağrı WebView'da "Java bridge method can't be invoked on a non-injected object" hatası verir; v0.3.0-wip'teki cihaz hatası buydu. `tests/platform-source.test.ts` bunu korur. Native okuma senkron olduğundan `nativeSource` her parçadan sonra `setTimeout(0)` ile UI'ya nefes verir; bu bekleme kaldırılmamalı.
+ - **Büyük APK / parçalı okuma:** Native köprü artık tüm dosyayı Base64 göndermez. `AndroidBridge.readChunk(offset, length)` 512 KiB'a kadar parça döndürür (`""` = EOF, `!mesaj` = hata); JS `ByteSource` 256 KiB'lık parçalarla ZIP merkezi dizinini, manifesti, `resources.arsc`'yi ve DEX'leri sırayla okur. APK projelerinde `project.bytes` boştur; Hex görünümü `project.readRange` ile sayfa yükler. Bunu geri alma.
+ - **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 150.000 metot / 600.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. 22.000 metotlu APK'lar (ör. `geode-launcher-v1.9.1.apk`) tümüyle taranır; hedef etiketleri önbellekle paylaşılır (`XrefLabelCache`). Ham dosya 48 MiB önek okunur.
++- **Güncelleme bildirimi:** Açılışta bir kez `https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20` çekilir; taslaklar yok sayılır, pre-release dahil en yüksek sürüm `__APP_VERSION__` (Vite `define`, `package.json` sürümünden) ile karşılaştırılır. Yeni sürüm varsa üstte `Güncelleme var: vX.Y.Z-wip` şeridi çıkar; bağlantı bir `<a>` etiketidir ve release notları sayfasını açar (tarayıcıda yeni sekme, Android'de `AndroidBridge.openExternal(url)`). `openExternal` yalnızca `https://github.com/ashdjah/ghidradroid` ve `/releases/tag/<etiket>` yollarına izin verir (JS: `isAllowedReleaseUrl`; Kotlin: `ALLOWED_EXTERNAL_PATH`); WebView içi gezinme allowlist'i değişmez. Çevrimdışı, 403/rate limit, 8 sn zaman aşımı veya bozuk JSON sessizce yok sayılır (hata gösterilmez). CSP `connect-src` yalnızca `api.github.com`'a açıktır (`ws:`/`wss:` geliştirme sunucusu içindir). Yeni sürümde `package.json`, `build.gradle.kts`, `AGENTS.md` sürümü ve release etiketi aynı olmalı; `INTERNET` iznini başka bir iş için kullanma.
+ - **Bileşen tablosu:** `.components-table` masaüstünde `table-layout: fixed` kullanır; Tür 118px, Dışa açık 160px, Durum %24 sabit ve `white-space: nowrap` (Durum taşarsa `text-overflow: ellipsis`, tam liste `title` içinde). AD sütunu kalan genişliği alır. İsimler `.` sonrasında `<wbr>` ile kırılır; isim hücresinde `word-break: normal` gerekir ve `.data-table td.wrap` kuralını ezmek için seçici `.components-table td.comp-cell-name` olmalıdır. ≤720px'te kart düzenine geçer (isim, tür, dışa açık rozetleri, niyetler; Durum tam görünür). Sütun genişliklerini veya nowrap kurallarını kaldırma; yoksa isim sütunu sıkışır.
+ - **Dosya seçici:** `startActivityForResult` + `filePathCallback`; `<input type="file">` callback yolu ve `AndroidBridge.openFile()` → `onFilePicked(name, size)` yolu ayrıdır. Seçilen dosya `ChunkedFileReader` tarafından kapanana kadar açık tutulur; proje kapanınca `closeFile()` çağrılır.
+ 
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -176,6 +176,24 @@
+ - [x] Publish the v0.4.2-wip pre-release ([v0.4.2-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.2-wip), release id `491730404`); `Release APK` run `50881381685` attached `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, byte-identical to the CI APK) and no other asset
+ - [ ] Install and test on a physical device
+ 
++## v0.5.0 — GitHub update notice (WIP)
 +
-       {project && (
-         <nav className="viewbar" role="tablist" aria-label="Görünümler">
-           <div className="viewbar-tabs">
-@@ -411,7 +459,9 @@
-               <span className="status-item hide-sm">{project.durationMs} ms</span>
-             </>
-           )}
--          <span className="status-item offline"><Lock size={11} /> çevrimdışı</span>
-+          <span className="status-item offline" title="Dosyalar cihazdan çıkmaz; açılışta yalnızca GitHub sürüm kontrolü yapılır.">
-+            <Lock size={11} /> dosyalar cihazda
-+          </span>
-         </span>
-       </footer>
- 
-diff --git a/src/ui/Landing.tsx b/src/ui/Landing.tsx
---- a/src/ui/Landing.tsx
-+++ b/src/ui/Landing.tsx
-@@ -89,7 +89,7 @@
-         <ul className="landing-features">
-           <li>
-             <span className="feature-icon"><WifiOff size={15} /></span>
--            <span><strong>Tamamen çevrimdışı</strong>Ağ izni yok; hiçbir şey yüklenmez.</span>
-+            <span><strong>Analiz çevrimdışı</strong>Dosyaların cihazdan çıkmaz. Uygulama açılışta yalnızca GitHub'da yeni sürüm var mı diye bakar.</span>
-           </li>
-           <li>
-             <span className="feature-icon"><ShieldCheck size={15} /></span>
-diff --git a/src/ui/AboutDialog.tsx b/src/ui/AboutDialog.tsx
---- a/src/ui/AboutDialog.tsx
-+++ b/src/ui/AboutDialog.tsx
-@@ -36,7 +36,7 @@
-             <BrandMark size={26} />
-             <div>
-               <h2 id="about-title">GhidraDroid <span className="wip-badge">WIP</span></h2>
--              <p>Bağımsız, çevrimdışı tersine mühendislik tezgahı</p>
-+              <p>Bağımsız, cihazda çalışan tersine mühendislik tezgahı</p>
-             </div>
-           </div>
-           <button type="button" className="icon-btn" onClick={onClose} aria-label="Kapat"><X size={18} /></button>
-@@ -51,8 +51,11 @@
-               olarak kullanılmıştır; proje erken aşamada (WIP) ve deneyseldir.
-             </p>
-             <p>
--              Uygulama <code>INTERNET</code> izni istemez. Açtığın dosyalar cihazdan çıkmaz.
--              Yalnızca sahibi olduğun veya inceleme iznin bulunan dosyaları analiz et.
-+              Uygulama <code>INTERNET</code> iznini yalnızca açılışta GitHub'da yeni sürüm olup
-+              olmadığını denetlemek için kullanır; istek <code>api.github.com</code> adresine gider ve
-+              dosyalarınla ilgili hiçbir veri göndermez. Güncelleme notları bağlantısı tarayıcıda
-+              açılır. Açtığın dosyalar cihazdan çıkmaz. Yalnızca sahibi olduğun veya inceleme iznin
-+              bulunan dosyaları analiz et.
-             </p>
-             <p>
-               Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya
-@@ -88,6 +91,13 @@
-             href="https://github.com/ashdjah/ghidradroid"
-             target="_blank"
-             rel="noreferrer noopener"
-+            onClick={(e) => {
-+              const bridge = window.AndroidBridge;
-+              if (bridge?.openExternal) {
-+                e.preventDefault();
-+                bridge.openExternal('https://github.com/ashdjah/ghidradroid');
-+              }
-+            }}
-           >
-             github.com/ashdjah/ghidradroid <ExternalLink size={13} />
-           </a>
-diff --git a/src/styles.css b/src/styles.css
---- a/src/styles.css
-+++ b/src/styles.css
-@@ -218,6 +218,39 @@
- 
- .search-btn kbd { margin-left: 4px; }
- 
-+.update-banner {
-+  flex: 0 0 auto;
-+  display: flex;
-+  align-items: center;
-+  gap: 10px;
-+  min-height: 48px;
-+  padding: 6px 8px 6px 14px;
-+  background: var(--accent-soft);
-+  border-bottom: 1px solid var(--accent-border);
-+  color: var(--text);
-+  font-size: 12.5px;
-+  position: relative;
-+  z-index: 29;
-+}
-+.update-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-+.update-banner-text strong { color: var(--accent-strong); font-weight: 650; }
-+.update-banner-link {
-+  flex: none;
-+  height: 36px;
-+  padding: 0 12px;
-+  color: var(--on-accent);
-+  text-decoration: none;
-+}
-+.update-banner-link:hover { color: var(--on-accent); }
-+.update-banner-close { flex: none; }
++Supersedes the v0.4.2 decision to avoid all network use: there is still no in-app OTA updater (no download or install inside the app), but the app now checks GitHub for a newer release at start.
 +
-+@media (max-width: 720px) {
-+  .update-banner { flex-wrap: wrap; gap: 6px 8px; padding: 8px 6px 8px 12px; }
-+  .update-banner-text { flex-basis: 100%; }
-+  .update-banner-link { flex: 1 1 auto; height: 48px; }
-+  .update-banner .update-banner-close { width: 48px; height: 48px; }
-+}
++### Android app and UI
++- [x] Launch-time update check (`src/core/update-check.ts`): one anonymous HTTPS GET to the public GitHub releases API (`releases?per_page=20`), drafts ignored, pre-releases included, newest version compared numerically (with pre-release ordering) against `__APP_VERSION__` injected from `package.json`
++- [x] Update banner "Güncelleme var: vX.Y.Z-wip" with an embedded link (`<a>`) "Güncelleme notları" that opens the release notes page in the external browser (Android: `AndroidBridge.openExternal`, allowlisted to this repository's repo and release-tag URLs; browser: new tab) and a close button; 48dp touch targets on phones
++- [x] Offline, rate-limit (403), timeout (8 s) and malformed responses stay silent; no error UI
++- [x] `INTERNET` permission added for this check only; CSP `connect-src` limited to `https://api.github.com`; WebView still blocks remote navigation; no in-app download or install (no OTA)
++- [x] Landing page, About dialog and status bar text updated; the About dialog repository link also uses `openExternal`
++- [x] Unit tests for the update check (9 files, 29 tests)
++- [x] Checked in the preview browser with a mocked newer release: banner text, link href/target/rel, new-tab popup to the release notes page, bridge call, close button, 360px/800px layout, silent offline and 403 responses
++- [ ] Verify the update notice and browser hand-off on a physical device
 +
- .sidebar-toggle { display: none; }
- 
- .menu-wrap { position: relative; }
-diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
---- a/android/app/build.gradle.kts
-+++ b/android/app/build.gradle.kts
-@@ -13,8 +13,8 @@
-         applicationId = "com.ghidradroid.app"
-         minSdk = 26
-         targetSdk = 35
--        versionCode = 8
--        versionName = "0.4.2-wip"
-+        versionCode = 9
-+        versionName = "0.5.0-wip"
-     }
- 
-     signingConfigs {
-diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
---- a/android/app/src/main/AndroidManifest.xml
-+++ b/android/app/src/main/AndroidManifest.xml
-@@ -1,5 +1,8 @@
- <?xml version="1.0" encoding="utf-8"?>
- <manifest xmlns:android="http://schemas.android.com/apk/res/android">
++### Repository
++- [x] Bump version to 0.5.0-wip, versionCode 9 (same stable update signing key)
++- [ ] CI run, release `v0.5.0-wip` and asset verification (filled in after publishing)
 +
-+    <!-- Used only for the launch-time GitHub release check and opening release notes in the browser. -->
-+    <uses-permission android:name="android.permission.INTERNET" />
+ ## Later
+ - Rename/comment annotations saved per file
+ - Richer decompiler structuring and type recovery
+@@ -2,7 +2,7 @@
  
-     <application
-         android:allowBackup="false"
-diff --git a/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt b/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt
---- a/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt
-+++ b/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt
-@@ -36,6 +36,7 @@
- private const val START_URL = "https://appassets.androidplatform.net/assets/www/index.html"
- private const val WEBVIEW_ATTEMPTS = 4
- private const val WEBVIEW_RETRY_DELAY_MS = 150L
-+private val ALLOWED_EXTERNAL_PATH = Regex("^/ashdjah/ghidradroid(/releases/tag/[0-9A-Za-z][0-9A-Za-z._-]{0,79})?$")
- }
- @SuppressLint("SetJavaScriptEnabled")
- override fun onCreate(savedInstanceState: Bundle?) {
-@@ -218,6 +219,28 @@
- fun closeFile() {
- fileReader.close()
- }
-+@JavascriptInterface
-+fun openExternal(url: String) {
-+if (!isAllowedExternalUrl(url)) {
-+Log.w(TAG, "Blocked external URL")
-+return
-+}
-+val uri = Uri.parse(url)
-+runOnUiThread {
-+try {
-+startActivity(Intent(Intent.ACTION_VIEW, uri))
-+} catch (e: Exception) {
-+Log.e(TAG, "Could not open the browser", e)
-+}
-+}
-+}
-+}
-+private fun isAllowedExternalUrl(url: String): Boolean {
-+val uri = Uri.parse(url)
-+if (uri.scheme != "https" || uri.host != "github.com") return false
-+if (uri.userInfo != null || uri.port != -1 || uri.query != null || uri.fragment != null) return false
-+val path = uri.path ?: return false
-+return ALLOWED_EXTERNAL_PATH.matches(path)
- }
- private fun startPicker(): Boolean {
- return try {
+ Date: 2026-12-19. Scope: the web workbench (`src/`), the Android shell (`android/`), build scripts and the repository.
+ 
+-**Verdict:** 0 critical, 0 high, 4 medium, 4 low. All fixed in code or repository setup at review time; residual risks are listed below. In v0.2.0-wip the file size cap from S4 was removed by product decision, so that residual risk is now accepted (see S4).
++**Verdict:** 0 critical, 0 high, 4 medium, 4 low. All fixed in code or repository setup at review time; residual risks are listed below. In v0.2.0-wip the file size cap from S4 was removed by product decision, so that residual risk is now accepted (see S4). v0.5.0-wip adds one anonymous network request (GitHub releases API) and the `INTERNET` permission; see the v0.5.0-wip section.
+ 
+ | ID | Title | Severity | Confidence | Where | Status |
+ | --- | --- | --- | --- | --- | --- |
+@@ -18,8 +18,8 @@
+ ## Attack surface and attacker models
+ 
+ - **Entry points / trust boundaries:** user-picked files and demo samples → web app (`analyzeSource` in `src/core/analyze.ts`, no size limit since v0.2.0-wip) → parsers (`src/core/dex.ts`, `axml.ts`, `apk.ts`, `elf.ts`, `dalvik.ts`, `decompiler.ts`, `scan.ts`). On Android: system file picker → `MainActivity` → `ChunkedFileReader` → `AndroidBridge.readChunk(offset, length)` → `platform-source.ts`; legacy base64 bridge paths remain for the `<input type="file">` callback; WebView loads local assets from `WebViewAssetLoader`.
+-- **Assets:** user files opened for analysis. The app has no accounts, tokens, network access or stored data.
+-- **Attacker models:** malicious file opened by the user (main model); remote web content (only relevant if the WebView can be navigated away — blocked by no `INTERNET` permission and the navigation allowlist); malicious local app (can launch the exported launcher activity; no data exposure); compromised dependency or CI action.
++- **Assets:** user files opened for analysis. The app has no accounts, tokens or stored data. Since v0.5.0-wip the app makes one anonymous HTTPS request to the public GitHub releases API at start (no file contents or device identifiers).
++- **Attacker models:** malicious file opened by the user (main model); remote web content (blocked by the WebView navigation allowlist; remote pages never load inside the WebView with the bridge, and an update-check response only yields a notice linking to allowlisted GitHub release-tag pages); malicious local app (can launch the exported launcher activity; no data exposure); compromised dependency or CI action.
+ 
+ ## Findings
+ 
+@@ -62,11 +62,11 @@
+ Precondition: the WebView would have to be navigated to non-local content. The app requests no `INTERNET` permission, so remote loads already fail; this is defence in depth.
+ Impact without the fix: any navigated page would keep the `AndroidBridge` JavaScript interface.
+ Fix: `shouldOverrideUrlLoading` only allows `https://appassets.androidplatform.net`; `domStorageEnabled` and `databaseEnabled` are off (the UI uses neither); the unused media-playback and console-logging overrides are removed; `android:usesCleartextTraffic="false"` is explicit; file and content access stay off.
+-Residual risk: the JavaScript interface still exists for the local asset origin; it only opens the system picker.
++Residual risk: the JavaScript interface still exists for the local asset origin; it opens the system picker, the chunked reader and (since v0.5.0-wip) `openExternal` with a strict GitHub URL allowlist. Since v0.5.0-wip the app has the `INTERNET` permission, but remote pages still never load in the WebView.
+ 
+ ### S6 — No Content-Security-Policy (low, confirmed)
+ Where: `index.html`.
+-Fix: a CSP meta tag restricts content to the app's own origin: `default-src 'none'`, scripts only from self plus inline script and `'wasm-unsafe-eval'` (Capstone WebAssembly), fonts and images from self/data, `connect-src 'self' ws: wss:` for the dev server's hot reload, no objects, frames or form targets.
++Fix: a CSP meta tag restricts content to the app's own origin: `default-src 'none'`, scripts only from self plus inline script and `'wasm-unsafe-eval'` (Capstone WebAssembly), fonts and images from self/data, `connect-src 'self' ws: wss: https://api.github.com` (from v0.5.0-wip the only remote connection target is the GitHub releases API; `ws:`/`wss:` serve the dev hot reload), no objects, frames or form targets.
+ Test: checked in the browser against the dev server and the production single-file build: Capstone disassembly, fonts and the UI work. The preview proxy's injected Cloudflare script is blocked by the policy, which shows the policy is active. A CSP violation in the Android app would be recorded as an error; none expected because the app uses no third-party scripts.
+ Residual risk: `'unsafe-inline'` is required for the single-file inline bundle, so CSP does not stop an injected inline script by itself. React escapes all rendered file data and the code has no HTML sinks.
+ 
+@@ -107,12 +107,23 @@
+ - New `Release APK` workflow (`.github/workflows/release.yml`): triggered only by `release: [published]` for tags that start with `v` and contain `-wip`. It has its own `contents: write` permission (the CI workflow keeps `contents: read`), checks out the release tag, uses the same pinned actions, builds the APK with the same update signing secrets, verifies the signature with `apksigner`, and uploads only `release/GhidraDroid-debug.apk` with the job token. Workflow expressions are passed through environment variables (`TAG`, `GH_REPO`) instead of being interpolated into the shell command; `pull_request` runs do not trigger this workflow and never receive the signing secrets.
+ - Releases attach the raw APK only; no zip or web asset. The app still has no `INTERNET` permission and no in-app OTA updater.
+ 
++## v0.5.0-wip — GitHub update notice and INTERNET permission
++
++Where: `src/core/update-check.ts`, `tests/update-check.test.ts`, `src/App.tsx`, `src/ui/Landing.tsx`, `src/ui/AboutDialog.tsx`, `src/styles.css`, `index.html`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`.
++
++- New `INTERNET` permission (the only permission). One anonymous HTTPS GET per app launch to `https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20` with `Accept: application/vnd.github+json`, an 8-second abort timer and `cache: 'no-store'`. No file contents, filenames, identifiers or tokens are sent; WebView DOM storage and cookies stay off. The user's IP address is visible to GitHub, as with any network request.
++- Response handling: the body is parsed as JSON and filtered. Drafts are skipped; tags must match `v?X.Y.Z(-suffix)?`; `html_url` must start with `https://github.com/ashdjah/ghidradroid/releases/tag/` followed by a single allowed tag segment. The newest version is compared numerically against `__APP_VERSION__` (injected from `package.json` at build time); the same numbers count as newer only when the running app is a pre-release and the candidate is final. Offline, non-2xx (including the 60/hour unauthenticated rate limit), timeout, abort or bad JSON return null and show no notice. No HTML sinks: the banner renders React text and an anchor whose href comes only from the validated allowlist.
++- External browser hand-off: the banner link and the About dialog repo link call `AndroidBridge.openExternal(url)` when present; otherwise they are normal `<a target="_blank" rel="noopener noreferrer">` links. Kotlin validates the URL before `Intent.ACTION_VIEW`: scheme `https`, host `github.com`, no user-info, port, query or fragment, and path matching `^/ashdjah/ghidradroid(/releases/tag/[0-9A-Za-z][0-9A-Za-z._-]{0,79})?$`; anything else is logged and dropped. The WebView's `shouldOverrideUrlLoading` allowlist is unchanged, so remote pages never load inside the WebView and the JS bridge is never exposed to remote content. The app does not download or install anything (no OTA).
++- CSP: `connect-src` adds only `https://api.github.com`; script, style, image and font sources are unchanged. The manifest adds only `android.permission.INTERNET`; `usesCleartextTraffic="false"` stays, so the request must be HTTPS.
++- Tests: `tests/update-check.test.ts` covers version parsing/comparison, pre-release ordering, release selection (drafts, foreign URLs, invalid tags), the URL allowlist, and silent failure on 403, network errors and bad JSON.
++- Residual risk: a compromised GitHub account or API response could display a fake "update available" notice, but the link is restricted to GitHub release-tag pages of this repository and nothing is downloaded or installed in-app; the user still decides what to install. The check happens at app start only (no background polling).
++
+ ## Checked and clean
+ 
+ - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
+-- No `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage` or `sessionStorage` in app code; no telemetry.
++- The only `fetch` in app code is `checkForUpdate` in `src/core/update-check.ts` (GitHub releases API); no `XMLHttpRequest`, `WebSocket`, `localStorage` or `sessionStorage`; no telemetry.
+ - No secrets, tokens or signing keys in repository files (`samples-src/debug.keystore`, `local.properties`, `node_modules`, `dist`, `release` are ignored; the debug keystore is public test material and not published). The stable update signing keystore is stored only in GitHub Actions secrets, not in the repository.
+-- Android manifest: no `uses-permission` entries (including no `INTERNET`), `allowBackup=false`.
++- Android manifest: only `android.permission.INTERNET` (for the update check and browser hand-off since v0.5.0-wip), `allowBackup=false`, `usesCleartextTraffic=false`.
+ - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
+ - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
+ - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
+@@ -121,6 +132,7 @@
+ ## Not checked
+ 
+ - Runtime behaviour on a real Android device or emulator: S4 and S5 are verified by compilation and code review only.
++- On-device update check: the launch-time request from the Android WebView to `api.github.com`, the `INTERNET` permission behaviour and `AndroidBridge.openExternal` opening the system browser are verified by compilation, unit tests and the preview-browser mock only; no device or emulator is available here.
+ - Capstone (WebAssembly) itself; it is third-party code running in the WebView.
+ - Worst-case parse time and peak memory for very large files (no size cap; no benchmark yet).
+ - GitHub private vulnerability reporting settings on the repository (CI has run and passes on GitHub).
