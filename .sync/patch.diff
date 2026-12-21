@@ -1,0 +1,110 @@
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index 6e72a09..5a7b437 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -6,7 +6,7 @@ GhidraDroid is in early development. Small, focused changes are welcome.
+ - Only analyse software you are allowed to analyse. Do not add demo files or test fixtures that you cannot redistribute.
+ - Do not copy code from Ghidra, GPL/LGPL projects, or any source that is not compatible with Apache-2.0. Referencing an algorithm or a file-format specification is fine.
+ - New dependencies must have a clear permissive licence (MIT, BSD, ISC, Apache-2.0, OFL). Add them to `THIRD_PARTY_NOTICES.md` and `docs/LICENSE_AUDIT.md` in the same change.
+-- Keep the Android shell free of the INTERNET permission. The app works offline.
++- Do not add network use beyond the launch-time GitHub update check and opening this repository's release notes in the browser. File analysis works offline; do not add telemetry, uploads or in-app downloads.
+ - Run `npm test` and `npm run build` before opening a pull request.
+ 
+ ## Development commands
+diff --git a/README.md b/README.md
+index a4e7f69..13e747f 100644
+--- a/README.md
++++ b/README.md
+@@ -73,6 +73,8 @@ The production web build is one self-contained `dist/index.html` (about 5.66 MB)
+ - On a device, v0.3.0-wip reached the native picker but analysis failed with `Error invoking readChunk: Java bridge method can't be invoked on a non-injected object` (raw fallback). v0.3.1-wip fixes the cause; v0.3.1-wip, v0.4.0-wip and v0.4.1-wip have not been retested on a device here.
+ - CI run `50880901810` (commit `211b8107`) passed: APK SHA-256 `83e18be4…c0a` (3,286,185 bytes), signed with the update key (cert `dcc2a148…0a24`), versionCode 8, versionName `0.4.2-wip`, no permissions, embeds web `index.html` (`f518d31a…96d6`, 5,659,389 bytes). Artifact zip digests: `ghidradroid-debug-apk.zip` `831186b6…baa4f`, `ghidradroid-web.zip` `3c168835…e30f`.
+ - Release `v0.4.2-wip` (id `491730404`) has one asset, `GhidraDroid-debug.apk` (3,286,185 bytes, SHA-256 `83e18be4…c0a`), attached by the `Release APK` workflow (run `50881381685`, success, tag commit `211b8107`). The release APK is byte-identical to the CI APK. No zip or web asset is attached.
++- CI run `50893223157` (commit `974c48e0`) passed: APK SHA-256 `bbb3a4ad…0f3e` (3,288,441 bytes), signed with the update key (cert `dcc2a148…0a24`), versionCode 9, versionName `0.5.0-wip`, only `android.permission.INTERNET`, `allowBackup=false`, `usesCleartextTraffic=false`, embeds web `index.html` (`3fce5b30…6d77`, 5,662,911 bytes). Artifact zip digests: `ghidradroid-debug-apk.zip` `951b3cc5…63a9`, `ghidradroid-web.zip` `6b5a5950…97aa`.
++- Release `v0.5.0-wip` (id `491829746`) has one asset, `GhidraDroid-debug.apk` (asset id `917796396`, 3,288,441 bytes, SHA-256 `bbb3a4ad…0f3e`), attached by the `Release APK` workflow (run `50894302119`, success, tag commit `974c48e0`). The release APK is byte-identical to the CI APK. No zip or web asset is attached.
+ - **Not device-tested**: v0.5.0-wip was not installed or run on a device or emulator here. The update notice (WebView request to `api.github.com`, `AndroidBridge.openExternal` browser hand-off), the component table/cards, the xref scan of a 22k-method APK on a phone, the scan tab, opening a 90+ MB APK through the native bridge, progress repaint, installing over v0.4.2-wip and the Samsung launch retry are built but not runtime-tested on a device. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
+ 
+ ## Security
+diff --git a/SECURITY.md b/SECURITY.md
+index 441972b..744010d 100644
+--- a/SECURITY.md
++++ b/SECURITY.md
+@@ -32,6 +32,6 @@ Out of scope:
+ 
+ ## Notes
+ 
+-- The Android app requests no Android permissions and does not declare `INTERNET`.
++- The Android app requests only the `INTERNET` permission, used for the launch-time GitHub update check (one anonymous HTTPS request to `api.github.com`; no file or device data is sent). File analysis stays on-device; there is no in-app download or install.
+ - Pre-release APKs are test-signed (stable test update key in CI secrets, or the public debug key when it is not configured). They are not production-signed and are for testing only.
+ - See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the current review, fixes and residual risks.
+diff --git a/docs/LICENSE_AUDIT.md b/docs/LICENSE_AUDIT.md
+index aabc618..3ab3da4 100644
+--- a/docs/LICENSE_AUDIT.md
++++ b/docs/LICENSE_AUDIT.md
+@@ -53,7 +53,7 @@ Obligations taken on by this project:
+ ### Not added: ClamAV / libclamav and third-party signature databases
+ 
+ - ClamAV and libclamav are licensed **GPLv2-only**. ClamAV's own documentation states that all software using libclamav must be GPL compliant; that is incompatible with this project's Apache-2.0 licence.
+-- The official ClamAV signature databases are large (`main.cvd` about 80 MB, `daily.cvd` about 20 MB) and `freshclam` needs network access to update them. GhidraDroid is offline and requests no `INTERNET` permission.
++- The official ClamAV signature databases are large (`main.cvd` about 80 MB, `daily.cvd` about 20 MB) and `freshclam` needs network access to update them. The scan feature stays offline and never downloads signatures; since v0.5.0-wip the app holds the `INTERNET` permission only for the launch-time GitHub update check (no file or device data is sent).
+ - Action taken: no ClamAV, YARA or vendor engine, rule set or signature database is bundled, linked or downloaded. The scan feature is original heuristic code (`src/core/scan.ts`, `src/core/scan-rules.ts`): risky Android permission/API identifiers (public platform names), manifest flags, ELF imports and hardening flags, URL and anti-analysis string markers (bounded), and generic obfuscation/packer hints. No third-party rule text or code was copied.
+ - The scanner is labelled in the UI as "not an antivirus"; results are indicators and can have false positives and false negatives.
+ 
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index 048ddd5..a1f8329 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -192,7 +192,9 @@ Supersedes the v0.4.2 decision to avoid all network use: there is still no in-ap
+ 
+ ### Repository
+ - [x] Bump version to 0.5.0-wip, versionCode 9 (same stable update signing key)
+-- [ ] CI run, release `v0.5.0-wip` and asset verification (filled in after publishing)
++- [x] CI run `50893223157` passed (commit `974c48e0`); APK and web artifacts verified (APK SHA-256 `bbb3a4ad…0f3e`, cert `dcc2a148…0a24`, versionCode 9, only `android.permission.INTERNET`, embedded web build matches)
++- [x] Publish the v0.5.0-wip pre-release ([v0.5.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip), release id `491829746`); `Release APK` run `50894302119` attached `GhidraDroid-debug.apk` (asset id `917796396`, SHA-256 `bbb3a4ad…0f3e`, byte-identical to the CI APK) and no other asset
++- [ ] Install and test on a physical device
+ 
+ ## Later
+ - Rename/comment annotations saved per file
+diff --git a/docs/SECURITY_REVIEW.md b/docs/SECURITY_REVIEW.md
+index e984298..286d237 100644
+--- a/docs/SECURITY_REVIEW.md
++++ b/docs/SECURITY_REVIEW.md
+@@ -59,7 +59,7 @@ Residual risk: a very large file is read fully into memory and copied several ti
+ 
+ ### S5 — WebView navigation and settings hardening (low, confirmed)
+ Where: `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`, `android/app/src/main/AndroidManifest.xml`.
+-Precondition: the WebView would have to be navigated to non-local content. The app requests no `INTERNET` permission, so remote loads already fail; this is defence in depth.
++Precondition: the WebView would have to be navigated to non-local content. At review time (v0.1.0-wip) the app requested no `INTERNET` permission, so remote loads already failed; this is defence in depth. Since v0.5.0-wip the app holds `INTERNET` for the update check only, so the navigation allowlist is what keeps remote content out of the WebView.
+ Impact without the fix: any navigated page would keep the `AndroidBridge` JavaScript interface.
+ Fix: `shouldOverrideUrlLoading` only allows `https://appassets.androidplatform.net`; `domStorageEnabled` and `databaseEnabled` are off (the UI uses neither); the unused media-playback and console-logging overrides are removed; `android:usesCleartextTraffic="false"` is explicit; file and content access stay off.
+ Residual risk: the JavaScript interface still exists for the local asset origin; it opens the system picker, the chunked reader and (since v0.5.0-wip) `openExternal` with a strict GitHub URL allowlist. Since v0.5.0-wip the app has the `INTERNET` permission, but remote pages still never load in the WebView.
+@@ -105,7 +105,7 @@ Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `.github/workflows/release
+ 
+ - UI-only table change: the status cell adds a `title` attribute built from the parsed intent action names (plain React text, no HTML), and CSS sets `white-space: nowrap` / `text-overflow: ellipsis` on non-name cells and `word-break: normal` on name cells. No new data source, dependency, network call or storage.
+ - New `Release APK` workflow (`.github/workflows/release.yml`): triggered only by `release: [published]` for tags that start with `v` and contain `-wip`. It has its own `contents: write` permission (the CI workflow keeps `contents: read`), checks out the release tag, uses the same pinned actions, builds the APK with the same update signing secrets, verifies the signature with `apksigner`, and uploads only `release/GhidraDroid-debug.apk` with the job token. Workflow expressions are passed through environment variables (`TAG`, `GH_REPO`) instead of being interpolated into the shell command; `pull_request` runs do not trigger this workflow and never receive the signing secrets.
+-- Releases attach the raw APK only; no zip or web asset. The app still has no `INTERNET` permission and no in-app OTA updater.
++- Releases attach the raw APK only; no zip or web asset. As of v0.4.2-wip the app had no `INTERNET` permission and no in-app OTA updater (v0.5.0-wip adds `INTERNET` for the launch-time update check only; still no OTA).
+ 
+ ## v0.5.0-wip — GitHub update notice and INTERNET permission
+ 
+@@ -127,7 +127,7 @@ Where: `src/core/update-check.ts`, `tests/update-check.test.ts`, `src/App.tsx`,
+ - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
+ - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
+ - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
+-- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*-wip` releases, passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`).
++- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*-wip` releases, passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`) and `v0.5.0-wip` (run `50894302119`).
+ 
+ ## Not checked
+ 
+diff --git a/docs/VERIFICATION.md b/docs/VERIFICATION.md
+index ebe82d5..74bb1bb 100644
+--- a/docs/VERIFICATION.md
++++ b/docs/VERIFICATION.md
+@@ -11,6 +11,8 @@ What has been checked for the current WIP development snapshot (v0.5.0-wip), and
+ | `npm run build` | Produces a single self-contained `dist/index.html` (5,662,911 bytes, SHA-256 `3fce5b30…6d77`) with a CSP meta tag; `__APP_VERSION__` is `0.5.0-wip` |
+ | Local APK build | Clean `./android/build-apk.sh` succeeds (3,288,441 bytes, SHA-256 `5ab747be…5b03`). The update keystore is not present in this workspace, so the local APK uses the default debug key (certificate `0c014f10…1ec6`), not the CI update key. `apksigner` v2 verification passes; `aapt2 dump permissions` lists only `android.permission.INTERNET`; package `com.ghidradroid.app`, versionCode `9`, versionName `0.5.0-wip`, targetSdk 35; embedded `assets/www/index.html` SHA-256 `3fce5b30…6d77` matches `dist/index.html` |
+ | Update notice in the preview browser | Dev server on the preview host, version `0.5.0-wip`. With a mocked releases response (draft `v9.9.9-wip`, `v0.6.0-wip`, `v0.5.0-wip`, `v0.4.2-wip`): the banner reads `Güncelleme var: v0.6.0-wip` (drafts skipped, highest version picked); the `Güncelleme notları` link is an `<a>` with `href="https://github.com/ashdjah/ghidradroid/releases/tag/v0.6.0-wip"`, `target="_blank"`, `rel="noopener noreferrer"`, and it sits directly below the top bar. At 800px the link is 157×36px and the close button 38×38px; at 360px the link is 286×48px, the close button 48×48px and there is no horizontal overflow. Clicking the link in the browser (no bridge) opened a new tab at the release-notes URL. With a fake `window.AndroidBridge.openExternal`, the click called the bridge with the release-notes URL and opened no tab. The close button removed the banner. The real `api.github.com` request returned 200 (allowed by CSP) and showed no banner because the newest published release (`v0.4.2-wip`) is older than `0.5.0-wip`. An aborted request (offline) and a 403 response both showed no banner and raised no page errors. Not exercised: real WebView request or system-browser hand-off on a device. Screenshots: `shots/v050-update-{360,800}.png` (local, gitignored) |
++| CI (v0.5.0-wip) | CI run `50893223157` (commit `974c48e0`) passed both jobs (`web`, `android`). Artifacts: `ghidradroid-web` (zip digest sha256 `6b5a5950…97aa`; `index.html` 5,662,911 bytes, SHA-256 `3fce5b30…6d77`) and `ghidradroid-debug-apk` (zip digest sha256 `951b3cc5…63a9`; APK 3,288,441 bytes, SHA-256 `bbb3a4ad…0f3e`). CI APK: v2 signature valid with the update key (cert `dcc2a148…0a24`), package `com.ghidradroid.app`, versionCode `9`, versionName `0.5.0-wip`, targetSdk 35, only permission `android.permission.INTERNET`, `allowBackup=false`, `usesCleartextTraffic=false`; embedded `assets/www/index.html` SHA-256 `3fce5b30…6d77` matches the web artifact; the bundle contains the banner texts, `connect-src 'self' ws: wss: https://api.github.com` and the release-tag URL base |
++| Release (v0.5.0-wip) | Pre-release `v0.5.0-wip` (id `491829746`, target commit `974c48e0`) has one asset, `GhidraDroid-debug.apk` (asset id `917796396`, 3,288,441 bytes, SHA-256 `bbb3a4ad…0f3e`), attached by the `Release APK` workflow (run `50894302119`, success). The downloaded asset is byte-identical to the CI APK. No zip or web asset is attached. |
+ | Earlier snapshots | v0.4.2-wip passed 19 tests in 8 files and CI run `50880901810` (commit `211b8107`); its release (id `491730404`) carried only `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, no permissions, component-table column fixes; screenshots `shots/v042-components-{360,800,1280}.png`). v0.4.1-wip passed CI run `50875551632` (commit `b53a866b`), release `491700055`; v0.4.0-wip passed CI run `50674636501`, the scan-tab preview check and release `490371190`; v0.3.x checks (Miuix theme screenshots, 42 MiB synthetic APK browser check, CSP check, native bridge regression) are recorded in the release notes and git history |
+ 
+ ## Not checked yet
