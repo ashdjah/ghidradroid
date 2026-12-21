@@ -1,0 +1,586 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "ghidradroid",
+   "private": true,
+-  "version": "0.4.2-wip",
++  "version": "0.5.0-wip",
+   "type": "module",
+   "scripts": {
+     "samples": "node scripts/materialize-samples.mjs",
+diff --git a/vite.config.ts b/vite.config.ts
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -40,7 +40,12 @@
+   });
+ }
+ 
++const appVersion = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')).version as string;
++
+ export default defineConfig({
++  define: {
++    __APP_VERSION__: JSON.stringify(appVersion),
++  },
+   plugins: [react(), capstoneWasmInline(), demoSamples(), viteSingleFile({ removeViteModuleLoader: true })],
+   server: { host: '0.0.0.0', port: 3000 },
+   preview: { host: '0.0.0.0', port: 3000 },
+diff --git a/index.html b/index.html
+--- a/index.html
++++ b/index.html
+@@ -7,7 +7,7 @@
+     <meta name="color-scheme" content="dark" />
+     <meta
+       http-equiv="Content-Security-Policy"
+-      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'; object-src 'none'"
++      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss: https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'"
+     />
+     <meta name="description" content="GhidraDroid — Android için çevrimdışı APK, DEX ve ELF tersine mühendislik tezgahı (WIP)." />
+     <title>GhidraDroid — Tersine Mühendislik Tezgahı (WIP)</title>
+diff --git a/src/vite-env.d.ts b/src/vite-env.d.ts
+--- a/src/vite-env.d.ts
++++ b/src/vite-env.d.ts
+@@ -1,4 +1,6 @@
+ /// <reference types="vite/client" />
++
++declare const __APP_VERSION__: string;
+ 
+ declare module 'virtual:capstone-wasm' {
+   const base64: string;
+diff --git a/src/core/platform-source.ts b/src/core/platform-source.ts
+--- a/src/core/platform-source.ts
++++ b/src/core/platform-source.ts
+@@ -7,6 +7,7 @@
+   openFile?: () => void;
+   readChunk?: (offset: number, length: number) => string | null;
+   closeFile?: () => void;
++  openExternal?: (url: string) => void;
+ }
+ 
+ const CHUNK_BYTES = 256 * 1024;
+diff --git a/src/core/update-check.ts b/src/core/update-check.ts
+new file mode 100644
+--- /dev/null
++++ b/src/core/update-check.ts
+@@ -0,0 +1,112 @@
++/**
++ * Launch-time update check against the public GitHub releases API.
++ *
++ * The app sends one anonymous HTTPS request (no device or file data). Drafts
++ * are ignored; pre-releases are treated like any other release. When a release
++ * is newer than the running app, the UI offers a link to its release notes
++ * page. The browser opens that page; the app never downloads or installs an
++ * update itself.
++ */
++
++export const RELEASES_API_URL = 'https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20';
++export const RELEASE_PAGE_PREFIX = 'https://github.com/ashdjah/ghidradroid/releases/tag/';
++export const UPDATE_CHECK_TIMEOUT_MS = 8000;
++
++export interface ReleaseVersion {
++  major: number;
++  minor: number;
++  patch: number;
++}
++
++export interface ParsedVersion {
++  version: ReleaseVersion;
++  prerelease: boolean;
++}
++
++export interface UpdateInfo {
++  /** Release tag, for example `v0.5.0-wip`. */
++  tag: string;
++  /** Tag without the leading `v`. */
++  version: string;
++  /** GitHub release notes page. */
++  url: string;
++  prerelease: boolean;
++}
++
++/** Parses `X.Y.Z` or `X.Y.Z-suffix` with an optional leading `v`. */
++export function parseReleaseVersion(text: string): ParsedVersion | null {
++  const match = /^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(-[0-9A-Za-z.-]+)?$/.exec(text.trim());
++  if (!match) return null;
++  return {
++    version: { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) },
++    prerelease: match[4] !== undefined,
++  };
++}
++
++export function compareReleaseVersions(a: ReleaseVersion, b: ReleaseVersion): number {
++  return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
++}
++
++/** A release with the same numbers is newer only when the current app is a pre-release. */
++export function isVersionNewer(candidate: ParsedVersion, current: ParsedVersion): boolean {
++  const order = compareReleaseVersions(candidate.version, current.version);
++  if (order !== 0) return order > 0;
++  return current.prerelease && !candidate.prerelease;
++}
++
++/** Only tag pages of this repository's releases are accepted. */
++export function isAllowedReleaseUrl(url: string): boolean {
++  if (!url.startsWith(RELEASE_PAGE_PREFIX)) return false;
++  const tag = url.slice(RELEASE_PAGE_PREFIX.length);
++  return /^[0-9A-Za-z][0-9A-Za-z._-]{0,79}$/.test(tag) && !tag.includes('..');
++}
++
++/** Returns the newest release that is newer than `currentVersion`, or null. */
++export function pickNewestRelease(payload: unknown, currentVersion: string): UpdateInfo | null {
++  const current = parseReleaseVersion(currentVersion);
++  if (!current || !Array.isArray(payload)) return null;
++  let best: { info: UpdateInfo; parsed: ParsedVersion } | null = null;
++  for (const raw of payload) {
++    if (typeof raw !== 'object' || raw === null) continue;
++    const release = raw as Record<string, unknown>;
++    if (release.draft === true) continue;
++    const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : '';
++    const url = typeof release.html_url === 'string' ? release.html_url : '';
++    const parsed = parseReleaseVersion(tag);
++    if (!parsed || !isAllowedReleaseUrl(url)) continue;
++    if (!isVersionNewer(parsed, current)) continue;
++    if (best && !isVersionNewer(parsed, best.parsed)) continue;
++    best = {
++      info: {
++        tag,
++        version: tag.replace(/^v/, ''),
++        url,
++        prerelease: parsed.prerelease || release.prerelease === true,
++      },
++      parsed,
++    };
++  }
++  return best ? best.info : null;
++}
++
++/** Offline, rate-limited, aborted or malformed responses give no notice (null), not an error. */
++export async function checkForUpdate(
++  currentVersion: string,
++  fetchImpl: typeof fetch = fetch,
++  signal?: AbortSignal,
++): Promise<UpdateInfo | null> {
++  try {
++    const response = await fetchImpl(RELEASES_API_URL, {
++      method: 'GET',
++      headers: { Accept: 'application/vnd.github+json' },
++      cache: 'no-store',
++      signal,
++    });
++    if (!response.ok) return null;
++    const payload: unknown = await response.json();
++    return pickNewestRelease(payload, currentVersion);
++  } catch {
++    // Offline, blocked, timed out or bad JSON: stay silent, show no notice.
++    return null;
++  }
++}
+diff --git a/tests/update-check.test.ts b/tests/update-check.test.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/update-check.test.ts
+@@ -0,0 +1,145 @@
++import { describe, expect, it } from 'vitest';
++import {
++  RELEASES_API_URL,
++  checkForUpdate,
++  compareReleaseVersions,
++  isAllowedReleaseUrl,
++  isVersionNewer,
++  parseReleaseVersion,
++  pickNewestRelease,
++} from '../src/core/update-check';
++
++function release(tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
++  return {
++    tag_name: tag,
++    html_url: `https://github.com/ashdjah/ghidradroid/releases/tag/${tag}`,
++    draft: false,
++    prerelease: tag.includes('-'),
++    ...extra,
++  };
++}
++
++function parsed(text: string) {
++  const value = parseReleaseVersion(text);
++  if (!value) throw new Error(`unparseable version: ${text}`);
++  return value;
++}
++
++describe('release version parsing', () => {
++  it('parses tags with and without the v prefix and pre-release suffix', () => {
++    expect(parseReleaseVersion('v0.5.0-wip')).toEqual({
++      version: { major: 0, minor: 5, patch: 0 },
++      prerelease: true,
++    });
++    expect(parseReleaseVersion('1.2.3')).toEqual({
++      version: { major: 1, minor: 2, patch: 3 },
++      prerelease: false,
++    });
++    expect(parseReleaseVersion('latest')).toBeNull();
++    expect(parseReleaseVersion('v1.2')).toBeNull();
++    expect(parseReleaseVersion('v1.2.3.4')).toBeNull();
++  });
++
++  it('compares numeric parts and treats a final release as newer than a pre-release', () => {
++    expect(compareReleaseVersions(parsed('0.5.0').version, parsed('0.4.2').version)).toBeGreaterThan(0);
++    expect(compareReleaseVersions(parsed('0.4.10').version, parsed('0.4.2').version)).toBeGreaterThan(0);
++    expect(compareReleaseVersions(parsed('1.0.0').version, parsed('0.9.9').version)).toBeGreaterThan(0);
++    expect(compareReleaseVersions(parsed('0.5.0-wip').version, parsed('0.5.0').version)).toBe(0);
++
++    expect(isVersionNewer(parsed('0.5.0'), parsed('0.5.0-wip'))).toBe(true);
++    expect(isVersionNewer(parsed('0.5.0-wip'), parsed('0.5.0'))).toBe(false);
++    expect(isVersionNewer(parsed('0.5.0-wip'), parsed('0.5.0-wip'))).toBe(false);
++    expect(isVersionNewer(parsed('0.4.2-wip'), parsed('0.5.0-wip'))).toBe(false);
++  });
++});
++
++describe('release page URLs', () => {
++  it('accepts only GitHub release tag pages of this repository', () => {
++    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip')).toBe(true);
++    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases')).toBe(false);
++    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/')).toBe(false);
++    expect(isAllowedReleaseUrl('https://github.com/ashdjah/other/releases/tag/v1.0.0')).toBe(false);
++    expect(isAllowedReleaseUrl('https://evil.example/ashdjah/ghidradroid/releases/tag/v1.0.0')).toBe(false);
++    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/../x')).toBe(false);
++    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v1.0.0?x=1')).toBe(false);
++    expect(isAllowedReleaseUrl('http://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip')).toBe(false);
++  });
++});
++
++describe('pickNewestRelease', () => {
++  it('returns a newer release, including pre-releases', () => {
++    const info = pickNewestRelease([release('v0.4.2-wip'), release('v0.5.0-wip', { prerelease: true })], '0.4.2-wip');
++    expect(info).toEqual({
++      tag: 'v0.5.0-wip',
++      version: '0.5.0-wip',
++      url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip',
++      prerelease: true,
++    });
++  });
++
++  it('picks the highest version, not the first entry', () => {
++    const info = pickNewestRelease([release('v0.6.0-wip'), release('v0.10.0-wip')], '0.4.2-wip');
++    expect(info?.tag).toBe('v0.10.0-wip');
++  });
++
++  it('prefers a final release over a pre-release with the same numbers', () => {
++    const info = pickNewestRelease([release('v0.6.0-wip'), release('v0.6.0', { prerelease: false })], '0.4.2-wip');
++    expect(info?.tag).toBe('v0.6.0');
++    expect(info?.prerelease).toBe(false);
++  });
++
++  it('returns null when the current version is up to date or newer', () => {
++    expect(pickNewestRelease([release('v0.5.0-wip')], '0.5.0-wip')).toBeNull();
++    expect(pickNewestRelease([release('v0.4.9-wip')], '0.5.0-wip')).toBeNull();
++    expect(pickNewestRelease([release('v0.5.0-wip')], '0.5.0')).toBeNull();
++    expect(pickNewestRelease([], '0.5.0-wip')).toBeNull();
++    expect(pickNewestRelease(null, '0.5.0-wip')).toBeNull();
++  });
++
++  it('ignores drafts, foreign URLs and unparseable tags', () => {
++    const info = pickNewestRelease(
++      [
++        release('v9.0.0-wip', { draft: true }),
++        release('v8.0.0-wip', { html_url: 'https://evil.example/releases/tag/v8.0.0-wip' }),
++        release('nightly'),
++        { tag_name: 42, html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v7.0.0-wip' },
++        release('v7.5.0-wip', { html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/other' }),
++        release('v7.6.0-wip', { html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v7.6.0-wip' }),
++        null,
++        release('v0.5.1-wip'),
++      ],
++      '0.4.2-wip',
++    );
++    expect(info?.tag).toBe('v7.6.0-wip');
++  });
++});
++
++describe('checkForUpdate', () => {
++  it('requests the releases list and returns the newest newer release', async () => {
++    const calls: { url: string; init?: RequestInit }[] = [];
++    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
++      calls.push({ url: String(input), init });
++      return new Response(JSON.stringify([release('v0.5.0-wip')]), { status: 200 });
++    }) as typeof fetch;
++
++    const info = await checkForUpdate('0.4.2-wip', fakeFetch);
++    expect(calls).toHaveLength(1);
++    expect(calls[0].url).toBe(RELEASES_API_URL);
++    expect(new Headers(calls[0].init?.headers).get('Accept')).toBe('application/vnd.github+json');
++    expect(calls[0].init?.cache).toBe('no-store');
++    expect(info?.tag).toBe('v0.5.0-wip');
++  });
++
++  it('stays silent on rate limits, server errors, offline failures and bad JSON', async () => {
++    const limited = (async () => new Response('rate limited', { status: 403 })) as typeof fetch;
++    expect(await checkForUpdate('0.4.2-wip', limited)).toBeNull();
++
++    const offline = (async () => {
++      throw new TypeError('Failed to fetch');
++    }) as typeof fetch;
++    expect(await checkForUpdate('0.4.2-wip', offline)).toBeNull();
++
++    const badJson = (async () => new Response('not json', { status: 200 })) as typeof fetch;
++    expect(await checkForUpdate('0.4.2-wip', badJson)).toBeNull();
++  });
++});
+diff --git a/src/App.tsx b/src/App.tsx
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,12 +1,13 @@
+ import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+ import {
+-  Binary, BookOpen, Code2, Cpu, FileCode, LayoutDashboard, Lock, MoreHorizontal,
++  Binary, BookOpen, Code2, Cpu, ExternalLink, FileCode, LayoutDashboard, Lock, MoreHorizontal,
+   PanelLeft, Search, ShieldAlert, Smartphone, Type, Upload, X,
+ } from 'lucide-react';
+ import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
+ import { analyzeSource, formatBytes, type Project } from './core/analyze';
+ import { base64ToBytes } from './core/bytes';
+ import { fileSource, nativeSource, type AndroidFileBridge } from './core/platform-source';
++import { UPDATE_CHECK_TIMEOUT_MS, checkForUpdate, type UpdateInfo } from './core/update-check';
+ import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
+ import { BrandMark } from './ui/Brand';
+ import Landing from './ui/Landing';
+@@ -56,6 +57,8 @@
+   const [stringFocus, setStringFocus] = useState<{ text: string; nonce: number } | null>(null);
+   const [searchOpen, setSearchOpen] = useState(false);
+   const [aboutOpen, setAboutOpen] = useState(false);
++  const [update, setUpdate] = useState<UpdateInfo | null>(null);
++  const [updateDismissed, setUpdateDismissed] = useState(false);
+   const [sidebarOpen, setSidebarOpen] = useState(false);
+   const [menuOpen, setMenuOpen] = useState(false);
+   const [dragging, setDragging] = useState(false);
+@@ -71,6 +74,19 @@
+     const t = window.setTimeout(() => setToast(null), 3600);
+     return () => window.clearTimeout(t);
+   }, [toast]);
++
++  // One GitHub release check per app launch; offline or blocked network shows no notice.
++  useEffect(() => {
++    const controller = new AbortController();
++    const timer = window.setTimeout(() => controller.abort(), UPDATE_CHECK_TIMEOUT_MS);
++    void checkForUpdate(__APP_VERSION__, fetch, controller.signal).then((info) => {
++      if (info) setUpdate(info);
++    });
++    return () => {
++      window.clearTimeout(timer);
++      controller.abort();
++    };
++  }, []);
+ 
+   const loadSource = useCallback(async (name: string, source: ByteSource) => {
+     setProgress({ percent: 0, label: 'Dosya hazırlanıyor…' });
+@@ -318,6 +334,38 @@
+         </div>
+       </header>
+ 
++      {update && !updateDismissed && (
++        <div className="update-banner" role="status">
++          <span className="update-banner-text">
++            Güncelleme var: <strong className="mono">{update.tag}</strong>
++          </span>
++          <a
++            className="btn btn-primary update-banner-link"
++            href={update.url}
++            target="_blank"
++            rel="noopener noreferrer"
++            onClick={(e) => {
++              const bridge = window.AndroidBridge;
++              if (bridge?.openExternal) {
++                e.preventDefault();
++                bridge.openExternal(update.url);
++              }
++            }}
++          >
++            Güncelleme notları
++            <ExternalLink size={14} />
++          </a>
++          <button
++            type="button"
++            className="icon-btn update-banner-close"
++            onClick={() => setUpdateDismissed(true)}
++            aria-label="Güncelleme bildirimini kapat"
++          >
++            <X size={16} />
++          </button>
++        </div>
++      )}
++
+       {project && (
+         <nav className="viewbar" role="tablist" aria-label="Görünümler">
+           <div className="viewbar-tabs">
+@@ -411,7 +459,9 @@
+               <span className="status-item hide-sm">{project.durationMs} ms</span>
+             </>
+           )}
+-          <span className="status-item offline"><Lock size={11} /> çevrimdışı</span>
++          <span className="status-item offline" title="Dosyalar cihazdan çıkmaz; açılışta yalnızca GitHub sürüm kontrolü yapılır.">
++            <Lock size={11} /> dosyalar cihazda
++          </span>
+         </span>
+       </footer>
+ 
+diff --git a/src/ui/Landing.tsx b/src/ui/Landing.tsx
+--- a/src/ui/Landing.tsx
++++ b/src/ui/Landing.tsx
+@@ -89,7 +89,7 @@
+         <ul className="landing-features">
+           <li>
+             <span className="feature-icon"><WifiOff size={15} /></span>
+-            <span><strong>Tamamen çevrimdışı</strong>Ağ izni yok; hiçbir şey yüklenmez.</span>
++            <span><strong>Analiz çevrimdışı</strong>Dosyaların cihazdan çıkmaz. Uygulama açılışta yalnızca GitHub'da yeni sürüm var mı diye bakar.</span>
+           </li>
+           <li>
+             <span className="feature-icon"><ShieldCheck size={15} /></span>
+diff --git a/src/ui/AboutDialog.tsx b/src/ui/AboutDialog.tsx
+--- a/src/ui/AboutDialog.tsx
++++ b/src/ui/AboutDialog.tsx
+@@ -36,7 +36,7 @@
+             <BrandMark size={26} />
+             <div>
+               <h2 id="about-title">GhidraDroid <span className="wip-badge">WIP</span></h2>
+-              <p>Bağımsız, çevrimdışı tersine mühendislik tezgahı</p>
++              <p>Bağımsız, cihazda çalışan tersine mühendislik tezgahı</p>
+             </div>
+           </div>
+           <button type="button" className="icon-btn" onClick={onClose} aria-label="Kapat"><X size={18} /></button>
+@@ -51,8 +51,11 @@
+               olarak kullanılmıştır; proje erken aşamada (WIP) ve deneyseldir.
+             </p>
+             <p>
+-              Uygulama <code>INTERNET</code> izni istemez. Açtığın dosyalar cihazdan çıkmaz.
+-              Yalnızca sahibi olduğun veya inceleme iznin bulunan dosyaları analiz et.
++              Uygulama <code>INTERNET</code> iznini yalnızca açılışta GitHub'da yeni sürüm olup
++              olmadığını denetlemek için kullanır; istek <code>api.github.com</code> adresine gider ve
++              dosyalarınla ilgili hiçbir veri göndermez. Güncelleme notları bağlantısı tarayıcıda
++              açılır. Açtığın dosyalar cihazdan çıkmaz. Yalnızca sahibi olduğun veya inceleme iznin
++              bulunan dosyaları analiz et.
+             </p>
+             <p>
+               Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya
+@@ -88,6 +91,13 @@
+             href="https://github.com/ashdjah/ghidradroid"
+             target="_blank"
+             rel="noreferrer noopener"
++            onClick={(e) => {
++              const bridge = window.AndroidBridge;
++              if (bridge?.openExternal) {
++                e.preventDefault();
++                bridge.openExternal('https://github.com/ashdjah/ghidradroid');
++              }
++            }}
+           >
+             github.com/ashdjah/ghidradroid <ExternalLink size={13} />
+           </a>
+diff --git a/src/styles.css b/src/styles.css
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -218,6 +218,39 @@
+ 
+ .search-btn kbd { margin-left: 4px; }
+ 
++.update-banner {
++  flex: 0 0 auto;
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  min-height: 48px;
++  padding: 6px 8px 6px 14px;
++  background: var(--accent-soft);
++  border-bottom: 1px solid var(--accent-border);
++  color: var(--text);
++  font-size: 12.5px;
++  position: relative;
++  z-index: 29;
++}
++.update-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
++.update-banner-text strong { color: var(--accent-strong); font-weight: 650; }
++.update-banner-link {
++  flex: none;
++  height: 36px;
++  padding: 0 12px;
++  color: var(--on-accent);
++  text-decoration: none;
++}
++.update-banner-link:hover { color: var(--on-accent); }
++.update-banner-close { flex: none; }
++
++@media (max-width: 720px) {
++  .update-banner { flex-wrap: wrap; gap: 6px 8px; padding: 8px 6px 8px 12px; }
++  .update-banner-text { flex-basis: 100%; }
++  .update-banner-link { flex: 1 1 auto; height: 48px; }
++  .update-banner .update-banner-close { width: 48px; height: 48px; }
++}
++
+ .sidebar-toggle { display: none; }
+ 
+ .menu-wrap { position: relative; }
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -13,8 +13,8 @@
+         applicationId = "com.ghidradroid.app"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 8
+-        versionName = "0.4.2-wip"
++        versionCode = 9
++        versionName = "0.5.0-wip"
+     }
+ 
+     signingConfigs {
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -1,5 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
++
++    <!-- Used only for the launch-time GitHub release check and opening release notes in the browser. -->
++    <uses-permission android:name="android.permission.INTERNET" />
+ 
+     <application
+         android:allowBackup="false"
+diff --git a/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt b/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt
+--- a/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt
++++ b/android/app/src/main/java/com/ghidradroid/app/MainActivity.kt
+@@ -36,6 +36,7 @@
+ private const val START_URL = "https://appassets.androidplatform.net/assets/www/index.html"
+ private const val WEBVIEW_ATTEMPTS = 4
+ private const val WEBVIEW_RETRY_DELAY_MS = 150L
++private val ALLOWED_EXTERNAL_PATH = Regex("^/ashdjah/ghidradroid(/releases/tag/[0-9A-Za-z][0-9A-Za-z._-]{0,79})?$")
+ }
+ @SuppressLint("SetJavaScriptEnabled")
+ override fun onCreate(savedInstanceState: Bundle?) {
+@@ -218,6 +219,28 @@
+ fun closeFile() {
+ fileReader.close()
+ }
++@JavascriptInterface
++fun openExternal(url: String) {
++if (!isAllowedExternalUrl(url)) {
++Log.w(TAG, "Blocked external URL")
++return
++}
++val uri = Uri.parse(url)
++runOnUiThread {
++try {
++startActivity(Intent(Intent.ACTION_VIEW, uri))
++} catch (e: Exception) {
++Log.e(TAG, "Could not open the browser", e)
++}
++}
++}
++}
++private fun isAllowedExternalUrl(url: String): Boolean {
++val uri = Uri.parse(url)
++if (uri.scheme != "https" || uri.host != "github.com") return false
++if (uri.userInfo != null || uri.port != -1 || uri.query != null || uri.fragment != null) return false
++val path = uri.path ?: return false
++return ALLOWED_EXTERNAL_PATH.matches(path)
+ }
+ private fun startPicker(): Boolean {
+ return try {
