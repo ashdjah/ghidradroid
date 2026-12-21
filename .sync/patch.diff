@@ -1,0 +1,321 @@
+--- a/src/ui/Overview.tsx
++++ b/src/ui/Overview.tsx
+@@ -174,6 +174,18 @@
+   );
+ }
+ 
++/** Allows line breaks after dots so long class names wrap at package boundaries. */
++function ComponentName({ name }: { name: string }) {
++  const parts = name.split('.');
++  return (
++    <>
++      {parts.map((part, i) => (
++        <span key={i}>{i > 0 && '.'}{part}{i < parts.length - 1 && <wbr />}</span>
++      ))}
++    </>
++  );
++}
++
+ function ComponentsPanel({ project }: { project: Project }) {
+   const m = project.manifest;
+   if (!m) return null;
+@@ -182,17 +194,23 @@
+       {m.components.length === 0 ? (
+         <p className="muted-note">Manifestte bileşen tanımı yok.</p>
+       ) : (
+-        <div className="table-wrap">
+-          <table className="data-table compact">
++        <div className="table-wrap comp-wrap">
++          <table className="data-table compact components-table">
++            <colgroup>
++              <col className="comp-col-kind" />
++              <col className="comp-col-name" />
++              <col className="comp-col-export" />
++              <col className="comp-col-status" />
++            </colgroup>
+             <thead>
+               <tr><th>Tür</th><th>Ad</th><th>Dışa açık</th><th>Durum</th></tr>
+             </thead>
+             <tbody>
+               {m.components.slice(0, COMPONENT_LIMIT).map((c) => (
+                 <tr key={`${c.kind}:${c.name}`}>
+-                  <td><span className="badge badge-dim">{c.kind}</span></td>
+-                  <td className="mono wrap">{c.name}</td>
+-                  <td>
++                  <td className="comp-cell-kind"><span className="badge badge-dim">{c.kind}</span></td>
++                  <td className="mono wrap comp-cell-name"><ComponentName name={c.name} /></td>
++                  <td className="comp-cell-export">
+                     <div className="pill-row">
+                       {c.exported === true && <span className="pill pill-warn">exported</span>}
+                       {c.exported === false && <span className="pill pill-dim">private</span>}
+@@ -201,8 +219,10 @@
+                       {c.enabled === false && <span className="pill pill-bad">disabled</span>}
+                     </div>
+                   </td>
+-                  <td className="dim small">
+-                    {c.intentActions.length ? c.intentActions.map((a) => a.replace('android.intent.action.', '')).join(', ') : '—'}
++                  <td className="dim small comp-cell-status">
++                    {c.intentActions.length ? (
++                      <><span className="comp-intent-label">Niyetler </span>{c.intentActions.map((a) => a.replace('android.intent.action.', '')).join(', ')}</>
++                    ) : '—'}
+                   </td>
+                 </tr>
+               ))}
+--- a/src/styles-views.css
++++ b/src/styles-views.css
+@@ -75,6 +75,13 @@
+ .data-table tr:last-child td { border-bottom: none; }
+ .data-table tbody tr:hover td { background: rgba(255, 255, 255, 0.018); }
+ .data-table td.wrap { overflow-wrap: anywhere; word-break: break-word; }
++
++.components-table { table-layout: fixed; }
++.comp-col-kind { width: 118px; }
++.comp-col-export { width: 160px; }
++.comp-col-status { width: 24%; }
++.comp-cell-name { min-width: 0; }
++.comp-intent-label { display: none; }
+ .tbl-link { padding: 0; border: none; background: none; color: var(--cyan); font-size: inherit; text-align: left; cursor: pointer; }
+ .tbl-link:hover { color: var(--accent-strong); text-decoration: underline; }
+ 
+@@ -453,4 +460,29 @@
+   .scan-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+   .scan-hero { flex-wrap: wrap; }
+   .scan-score { flex-direction: row; align-items: baseline; gap: 5px; min-width: 0; padding: 6px 10px; }
++
++  .comp-wrap { background: transparent; border: none; border-radius: 0; overflow: visible; }
++  .components-table { display: block; }
++  .components-table colgroup,
++  .components-table thead { display: none; }
++  .components-table tbody { display: flex; flex-direction: column; gap: 8px; }
++  .components-table tbody tr {
++    display: grid;
++    grid-template-columns: auto minmax(0, 1fr);
++    grid-template-areas: "kind export" "name name" "status status";
++    gap: 7px 8px;
++    align-items: center;
++    padding: 10px 12px;
++    background: var(--bg-2);
++    border: 1px solid var(--border-soft);
++    border-radius: 12px;
++  }
++  .components-table tbody td { display: block; padding: 0; border: none; }
++  .components-table tbody tr:hover td { background: transparent; }
++  .components-table .comp-cell-kind { grid-area: kind; }
++  .components-table .comp-cell-export { grid-area: export; }
++  .components-table .comp-cell-export .pill-row { justify-content: flex-end; }
++  .components-table .comp-cell-name { grid-area: name; font-size: 11.5px; line-height: 1.5; }
++  .components-table .comp-cell-status { grid-area: status; line-height: 1.5; }
++  .comp-intent-label { display: inline; color: var(--dim); }
+ }
+--- a/src/core/analyze.ts
++++ b/src/core/analyze.ts
+@@ -173,9 +173,10 @@
+ const MAX_PROJECT_STRINGS = 400_000;
+ const RAW_READ_LIMIT = 48 * 1024 * 1024;
+ const MAX_WHOLE_FILE = 192 * 1024 * 1024;
+-const MAX_XREF_SCAN_METHODS = 60_000;
+-const MAX_XREF_ENTRIES = 150_000;
++const MAX_XREF_SCAN_METHODS = 150_000;
++const MAX_XREF_ENTRIES = 600_000;
+ const XREF_CHUNK_METHODS = 1_500;
++type XrefLabelCache = Map<string, string>;
+ 
+ function stripDir(name: string): string {
+   return name.replace(/^.*[\\/]/, '');
+@@ -204,14 +205,25 @@
+   return { strings: [...map.values()], dropped };
+ }
+ 
+-function rawRefToEntry(raw: RawRef, definedMethods: Map<string, MethodInfo>): XrefEntry {
++function rawRefToEntry(raw: RawRef, definedMethods: Map<string, MethodInfo>, labels: XrefLabelCache): XrefEntry {
+   let targetLabel: string;
+-  if (raw.kind === 'call') targetLabel = methodLabelFromRef(raw.target);
+-  else if (raw.kind === 'field') {
+-    const f = parseFieldRef(raw.target);
+-    targetLabel = f ? `${shortClass(f.classType)}.${f.name}` : raw.target;
+-  } else if (raw.kind === 'type') targetLabel = shortClass(raw.target);
+-  else targetLabel = raw.target;
++  if (raw.kind === 'string') {
++    targetLabel = raw.target;
++  } else {
++    // Many refs share a target; reuse one label string per target to keep big indexes small.
++    const cacheKey = `${raw.kind}\u0000${raw.target}`;
++    const cached = labels.get(cacheKey);
++    if (cached !== undefined) {
++      targetLabel = cached;
++    } else {
++      if (raw.kind === 'call') targetLabel = methodLabelFromRef(raw.target);
++      else if (raw.kind === 'field') {
++        const f = parseFieldRef(raw.target);
++        targetLabel = f ? `${shortClass(f.classType)}.${f.name}` : raw.target;
++      } else targetLabel = shortClass(raw.target);
++      labels.set(cacheKey, targetLabel);
++    }
++  }
+   return {
+     fromKey: raw.fromRef, fromLabel: raw.fromLabel, addr: raw.addr, kind: raw.kind,
+     targetKey: raw.target, targetLabel,
+@@ -221,8 +233,9 @@
+ 
+ function dexXrefEntries(dexes: DexFile[], definedMethods: Map<string, MethodInfo>): XrefEntry[] {
+   const out: XrefEntry[] = [];
++  const labels: XrefLabelCache = new Map();
+   for (const dex of dexes) {
+-    for (const raw of scanDexRefs(dex)) out.push(rawRefToEntry(raw, definedMethods));
++    for (const raw of scanDexRefs(dex)) out.push(rawRefToEntry(raw, definedMethods, labels));
+   }
+   return out;
+ }
+@@ -369,6 +382,7 @@
+   const totalMethodsAll = apk.dexes.reduce((n, d) => n + d.methods.length, 0);
+   const scanCapMethods = Math.min(totalMethodsAll, MAX_XREF_SCAN_METHODS);
+   const xrefEntries: XrefEntry[] = [];
++  const xrefLabels: XrefLabelCache = new Map();
+   let scannedMethods = 0;
+   let scanLimited = false;
+   const reportScan = (): void => {
+@@ -383,7 +397,7 @@
+       if (remainingMethods <= 0 || remainingRefs <= 0) { scanLimited = true; break outer; }
+       const end = Math.min(dex.methods.length, start + XREF_CHUNK_METHODS, start + remainingMethods);
+       const chunk = scanDexRefs(dex, { from: start, to: end, maxRefs: remainingRefs });
+-      for (const raw of chunk) xrefEntries.push(rawRefToEntry(raw, methods));
++      for (const raw of chunk) xrefEntries.push(rawRefToEntry(raw, methods, xrefLabels));
+       // Release decoded instruction caches; CodeView reparses a method on demand.
+       for (let mi = start; mi < end; mi++) {
+         const scanned = dex.methods[mi];
+--- a/package.json
++++ b/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "ghidradroid",
+   "private": true,
+-  "version": "0.4.0-wip",
++  "version": "0.4.1-wip",
+   "type": "module",
+   "scripts": {
+     "samples": "node scripts/materialize-samples.mjs",
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -13,8 +13,8 @@
+         applicationId = "com.ghidradroid.app"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 6
+-        versionName = "0.4.0-wip"
++        versionCode = 7
++        versionName = "0.4.1-wip"
+     }
+ 
+     signingConfigs {
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,7 +8,7 @@
+ - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
+ - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
+   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
+-  - Sürüm: `versionCode 6`, `versionName 0.4.0-wip` (`package.json` sürümü de `0.4.0-wip`).
++  - Sürüm: `versionCode 7`, `versionName 0.4.1-wip` (`package.json` sürümü de `0.4.1-wip`).
+ - Paket adı: `com.ghidradroid.app`. Uygulama **internet izni istemez**, tamamen çevrimdışıdır.
+ 
+ ## Klasör yapısı
+@@ -62,7 +62,8 @@
+ - **Bildirim çubuğu/klavye:** `targetSdk 35` ile edge-to-edge zorunlu; içerik `OnApplyWindowInsetsListener` ile nav bar ve klavye için padlenir.
+ - **Android köprüsünde `this`:** `@JavascriptInterface` metotları yalnızca köprü nesnesi üzerinden (`bridge.readChunk(...)`, `window.AndroidBridge.openFile()`) çağrılmalı. `const fn = bridge.readChunk; fn(...)` gibi kopuk çağrı WebView'da "Java bridge method can't be invoked on a non-injected object" hatası verir; v0.3.0-wip'teki cihaz hatası buydu. `tests/platform-source.test.ts` bunu korur. Native okuma senkron olduğundan `nativeSource` her parçadan sonra `setTimeout(0)` ile UI'ya nefes verir; bu bekleme kaldırılmamalı.
+ - **Büyük APK / parçalı okuma:** Native köprü artık tüm dosyayı Base64 göndermez. `AndroidBridge.readChunk(offset, length)` 512 KiB'a kadar parça döndürür (`""` = EOF, `!mesaj` = hata); JS `ByteSource` 256 KiB'lık parçalarla ZIP merkezi dizinini, manifesti, `resources.arsc`'yi ve DEX'leri sırayla okur. APK projelerinde `project.bytes` boştur; Hex görünümü `project.readRange` ile sayfa yükler. Bunu geri alma.
+-- **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 60.000 metot / 150.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. Ham dosya 48 MiB önek okunur.
++- **Büyük dosya sınırları:** ZIP girişi 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, toplam DEX 192 MiB, 20.000 giriş; 400.000 benzersiz dize, xref taraması 150.000 metot / 600.000 başvuru ile sınırlanır ve aşılırsa Türkçe uyarı eklenir. 22.000 metotlu APK'lar (ör. `geode-launcher-v1.9.1.apk`) tümüyle taranır; hedef etiketleri önbellekle paylaşılır (`XrefLabelCache`). Ham dosya 48 MiB önek okunur.
++- **Bileşen tablosu:** `.components-table` masaüstünde `table-layout: fixed` ve `.comp-col-*` genişlikleriyle isim sütununu korur; ≤720px'te kart düzenine geçer (isim, tür, dışa açık rozetleri, niyetler). İsimler `.` sonrasında `<wbr>` ile kırılır. Sütunları kaldırma veya isim hücresinden `wrap` sınıfını çıkarma; yoksa isimler tek karakterlik satırlara sıkışır.
+ - **Dosya seçici:** `startActivityForResult` + `filePathCallback`; `<input type="file">` callback yolu ve `AndroidBridge.openFile()` → `onFilePicked(name, size)` yolu ayrıdır. Seçilen dosya `ChunkedFileReader` tarafından kapanana kadar açık tutulur; proje kapanınca `closeFile()` çağrılır.
+ 
+ ## Arayüz yönü
+--- a/README.md
++++ b/README.md
+@@ -27,9 +27,9 @@
+ | Workbench UI | Implemented (WIP), Miuix dark tokens, desktop and mobile layouts |
+ | Android WebView shell | Debug APK with the real UI and `ChunkedFileReader` bridge |
+ | CI (`web` + `android` jobs) | Passing on GitHub |
+-| GitHub pre-release | [v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip) — latest WIP debug snapshot (adds the heuristic malware-indicator scan; versionCode 6); older: [v0.3.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.1-wip), [v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip), [v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip), [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
++| GitHub pre-release | [v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip) — latest WIP debug snapshot (readable component table on phones, wider cross-reference limits; versionCode 7); older: [v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip), [v0.3.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.1-wip), [v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip), [v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip), [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
+ | Update signing key | Stable test key from GitHub Actions secrets; builds without it use the default debug key |
+-| Device testing | v0.3.0-wip hit the native bridge error on a device; fixed in v0.3.1-wip. v0.3.1-wip and v0.4.0-wip are not device-tested yet |
++| Device testing | v0.3.0-wip hit the native bridge error on a device; fixed in v0.3.1-wip. v0.3.1-wip, v0.4.0-wip and v0.4.1-wip are not device-tested yet |
+ | Release signing, store packaging | Not started |
+ 
+ See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/VERIFICATION.md](docs/VERIFICATION.md).
+@@ -57,7 +57,7 @@
+ 
+ The debug APK (`release/GhidraDroid-debug.apk`) is test-signed, for testing only. Pre-release APKs use a stable test update key from GitHub Actions secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). v0.2.0-wip and later share that key, so they install as updates over each other; uninstall v0.1.0-wip once (older key). This is not a production release key.
+ 
+-The shell retries WebView creation and shows a native error screen instead of crashing when WebView initialization fails (Samsung Android 16/17 WebView bug workaround). Since v0.3.0-wip the file picker sends no whole-file Base64: `ChunkedFileReader` serves chunks of at most 512 KiB through `AndroidBridge.readChunk(offset, length)` (`""` = EOF, `!message` = error) and the JS `ByteSource` reads the APK piece by piece. v0.3.1-wip fixes the device error "Java bridge method can't be invoked on a non-injected object": JS now calls `bridge.readChunk(...)` as a method on the injected object (not a detached function), yields to the UI between chunks, and has a regression test. v0.4.0-wip adds the "Tarama" tab: an original offline heuristic scanner (no ClamAV, no third-party engine or signature database, no new dependency). ClamAV/libclamav is GPLv2-only and incompatible with this project's Apache-2.0 licence; its CVD databases are also large and need network updates.
++The shell retries WebView creation and shows a native error screen instead of crashing when WebView initialization fails (Samsung Android 16/17 WebView bug workaround). Since v0.3.0-wip the file picker sends no whole-file Base64: `ChunkedFileReader` serves chunks of at most 512 KiB through `AndroidBridge.readChunk(offset, length)` (`""` = EOF, `!message` = error) and the JS `ByteSource` reads the APK piece by piece. v0.3.1-wip fixes the device error "Java bridge method can't be invoked on a non-injected object": JS now calls `bridge.readChunk(...)` as a method on the injected object (not a detached function), yields to the UI between chunks, and has a regression test. v0.4.0-wip adds the "Tarama" tab: an original offline heuristic scanner (no ClamAV, no third-party engine or signature database, no new dependency). ClamAV/libclamav is GPLv2-only and incompatible with this project's Apache-2.0 licence; its CVD databases are also large and need network updates. v0.4.1-wip fixes the component table (phones get cards instead of a squeezed name column; desktop keeps a fixed name column and wraps names after dots) and raises the cross-reference caps from 60,000 methods / 150,000 references to 150,000 methods / 600,000 references, so a 22,181-method APK scans fully; shared target labels use less memory.
+ 
+ The production web build is one self-contained `dist/index.html` (about 5.66 MB) with fonts, demo samples and Capstone WASM inlined. A strict `Content-Security-Policy` blocks third-party scripts and connections.
+ 
+@@ -71,7 +71,7 @@
+ 
+ ## Security
+ 
+-- APKs are read in chunks and lazily. Caps with Turkish warnings: ZIP entry 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 references; raw prefix 48 MiB. Very large inputs may be truncated (WIP limit).
++- APKs are read in chunks and lazily. Caps with Turkish warnings: ZIP entry 128 MiB, `resources.arsc` 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 150,000 methods / 600,000 references; raw prefix 48 MiB. Very large inputs may be truncated (WIP limit).
+ - Parsers validate table sizes and skip oversized archive entries (see `docs/SECURITY_REVIEW.md`).
+ - The heuristic scanner is bounded (200,000 strings, 8192-character URL scan, 200 unique URLs, 12 evidence rows per finding) and adds no network access or dependency; its result is an indicator list, not an antivirus verdict.
+ - The WebView only navigates inside its local asset origin; the bridge exposes the file picker and chunked read only.
+@@ -83,4 +83,4 @@
+ 
+ ## Türkçe özet
+ 
+-GhidraDroid, Android'de çevrimdışı çalışan bir tersine mühendislik atölyesidir; Ghidra projesiyle bağlantılı değildir ve Ghidra kodu içermez. v0.4.0-wip yeni **Tarama** sekmesini ekler: izinler, tehlikeli izin kombinasyonları, manifest bileşenleri, DEX API başvuruları, dizeler/URL'ler, packer ipuçları ve ELF içe aktarımları/sertleştirmesini inceleyen özgün, çevrimdışı sezgisel bir zararlı yazılım göstergesi tarayıcısı (0-100 risk puanı). ClamAV veya üçüncü taraf motor/imza veritabanı içermez: ClamAV/libclamav GPLv2-only lisanslıdır ve Apache-2.0 ile uyumsuzdur; CVD veritabanları büyüktür ve ağ güncellemesi ister. Yeni bağımlılık eklenmemiştir. Bu bir antivirüs değildir; yanlış pozitif/negatif olabilir ve arayüz bunu her zaman yazar. v0.3.1-wip'teki `AndroidBridge.readChunk` düzeltmesi ve büyük APK'ların parça parça okunması korunur; arayüz Miuix / HyperOS koyu renklerini kullanır. APK debug imzalıdır, internet izni istemez ve bu sürüm henüz cihazda denenmemiştir. Ayrıntılar: [docs/VERIFICATION.md](docs/VERIFICATION.md), [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md), [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
++GhidraDroid, Android'de çevrimdışı çalışan bir tersine mühendislik atölyesidir; Ghidra projesiyle bağlantılı değildir ve Ghidra kodu içermez. v0.4.1-wip bileşen tablosunu düzeltir (telefonda isim sütunu tek karaktere sıkışmıyor, kart düzeni kullanılıyor; masaüstünde isim sütunu korunuyor ve isimler nokta sonrasında kırılıyor) ve çapraz başvuru sınırlarını 150.000 metot / 600.000 başvuruya yükseltir; 22.181 metotlu APK tam taranır. v0.4.0-wip yeni **Tarama** sekmesini ekler: izinler, tehlikeli izin kombinasyonları, manifest bileşenleri, DEX API başvuruları, dizeler/URL'ler, packer ipuçları ve ELF içe aktarımları/sertleştirmesini inceleyen özgün, çevrimdışı sezgisel bir zararlı yazılım göstergesi tarayıcısı (0-100 risk puanı). ClamAV veya üçüncü taraf motor/imza veritabanı içermez: ClamAV/libclamav GPLv2-only lisanslıdır ve Apache-2.0 ile uyumsuzdur; CVD veritabanları büyüktür ve ağ güncellemesi ister. Yeni bağımlılık eklenmemiştir. Bu bir antivirüs değildir; yanlış pozitif/negatif olabilir ve arayüz bunu her zaman yazar. v0.3.1-wip'teki `AndroidBridge.readChunk` düzeltmesi ve büyük APK'ların parça parça okunması korunur; arayüz Miuix / HyperOS koyu renklerini kullanır. APK debug imzalıdır, internet izni istemez ve bu sürüm henüz cihazda denenmemiştir. Ayrıntılar: [docs/VERIFICATION.md](docs/VERIFICATION.md), [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md), [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -88,7 +88,7 @@
+ - [x] Streaming ZIP reader from the central directory (ZIP64, chunked reads, inflate output caps)
+ - [x] Streaming APK inspector and analyzer: lazy `AndroidManifest.xml`, `resources.arsc` and DEX reads; APK projects keep bytes empty and load Hex pages via `project.readRange`
+ - [x] Real determinate progress (throttled, monotonic 0-100, Turkish step labels)
+-- [x] Limits with Turkish warnings: ZIP entry 128 MiB, resources.arsc 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 refs; raw prefix 48 MiB
++- [x] Limits with Turkish warnings: ZIP entry 128 MiB, resources.arsc 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 refs (raised in v0.4.1-wip to 150,000 methods / 600,000 refs); raw prefix 48 MiB
+ - [x] Engine tests: streaming ZIP/APK, 64 MiB synthetic APK, chunk-bounded source, cap warnings (6 files, 13 tests)
+ 
+ ### Android app
+@@ -143,6 +143,24 @@
+ - [x] Publish the v0.4.0-wip pre-release ([v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip), release id `490371190`)
+ - [ ] Install and test the scan tab on a physical device
+ 
++## v0.4.1 — component table and xref limits (WIP)
++
++### Workbench UI
++- [x] Component table: fixed column widths on desktop (`table-layout: fixed`, 118px / 160px / 24% for kind, exported, status; name takes the rest), `<wbr>` after dots so long class names wrap at package boundaries
++- [x] Component table on phones (≤720px): stacked cards instead of a four-column table (kind badge + exported/LAUNCHER/disabled pills, full class name, intent actions with a "Niyetler" label); fixes names wrapping one or two characters per line
++- [x] Checked in the preview browser at 360px, 456px, 800px and 1280px widths with `demo.apk` and a synthetic 23,107-method APK (long component names, intent filters)
++
++### Analysis engine
++- [x] Cross-reference caps raised from 60,000 methods / 150,000 references to 150,000 methods / 600,000 references; the Turkish truncation warning only appears above the new caps
++- [x] Target labels are cached per target (`XrefLabelCache`) so large indexes do not keep duplicate label strings
++- [x] Checked with a synthetic 23,107-method / 7-component APK (3.0 MB DEX, built with javac + d8): no truncation warning, the last class `Gen419` method `m20(int)` shows its outgoing calls, field and string xrefs
++
++### Repository
++- [ ] Bump version to 0.4.1-wip, versionCode 7 (same stable update signing key)
++- [ ] CI passed; APK and web artifacts verified
++- [ ] Publish the v0.4.1-wip pre-release
++- [ ] Install and test on a physical device
++
+ ## Later
+ - Rename/comment annotations saved per file
+ - Richer decompiler structuring and type recovery
+--- a/docs/SECURITY_REVIEW.md
++++ b/docs/SECURITY_REVIEW.md
+@@ -91,6 +91,14 @@
+ - Output is a heuristic indicator list with a 0–100 risk score, not a malware verdict. The view always shows the "not an antivirus" disclaimer; reports and docs must not describe a clean result as proof of safety.
+ - Test: `tests/scan.test.ts` covers the demo APK, a synthetic malicious APK (permissions, combos, components, API refs with caller evidence, URLs, ELF indicators) and a clean input.
+ 
++## v0.4.1-wip — component table and xref limits
++
++Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `src/core/analyze.ts`.
++
++- UI-only table change: React renders component names as text with `<wbr>` elements after dots; no HTML injection, no new dependency, no new data source. The phone card layout uses the same parsed manifest values.
++- Cross-reference caps are raised from 60,000 methods / 150,000 entries to 150,000 methods / 600,000 entries. The scan stays chunked (1,500 methods per chunk with a yield to the event loop), releases decoded method code after each chunk, and still stops with the Turkish warning above the cap. A 600,000-entry index was measured at roughly 84 MB of V8 heap in a synthetic benchmark when target labels are shared; a 23,107-method test APK scanned fully with no warning in the preview browser.
++- Target labels (`XrefLabelCache`) are computed once per target and reused, so file-controlled strings are not duplicated per reference.
++
+ ## Checked and clean
+ 
+ - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
