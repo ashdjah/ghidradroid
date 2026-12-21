@@ -50,4 +50,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "${{ github.event.release.tag_name }}" release/GhidraDroid-debug.apk --clobber
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" release/GhidraDroid-debug.apk --clobber
