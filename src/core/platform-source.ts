@@ -7,6 +7,7 @@ export interface AndroidFileBridge {
   openFile?: () => void;
   readChunk?: (offset: number, length: number) => string | null;
   closeFile?: () => void;
+  openExternal?: (url: string) => void;
 }
 
 const CHUNK_BYTES = 256 * 1024;

@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+declare const __APP_VERSION__: string;
+
 declare module 'virtual:capstone-wasm' {
   const base64: string;
   export default base64;

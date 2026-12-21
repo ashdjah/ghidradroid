@@ -89,7 +89,7 @@ export default function Landing({ busy, progress, dragging, onOpenFile, onOpenDe
         <ul className="landing-features">
           <li>
             <span className="feature-icon"><WifiOff size={15} /></span>
-            <span><strong>Tamamen çevrimdışı</strong>Ağ izni yok; hiçbir şey yüklenmez.</span>
+            <span><strong>Analiz çevrimdışı</strong>Dosyaların cihazdan çıkmaz. Uygulama açılışta yalnızca GitHub'da yeni sürüm var mı diye bakar.</span>
           </li>
           <li>
             <span className="feature-icon"><ShieldCheck size={15} /></span>

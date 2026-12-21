@@ -40,7 +40,12 @@ function demoSamples(): Plugin {
   });
 }
 
+const appVersion = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')).version as string;
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   plugins: [react(), capstoneWasmInline(), demoSamples(), viteSingleFile({ removeViteModuleLoader: true })],
   server: { host: '0.0.0.0', port: 3000 },
   preview: { host: '0.0.0.0', port: 3000 },

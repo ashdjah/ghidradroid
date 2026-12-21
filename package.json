@@ -1,7 +1,7 @@
 {
   "name": "ghidradroid",
   "private": true,
-  "version": "0.4.2-wip",
+  "version": "0.5.0-wip",
   "type": "module",
   "scripts": {
     "samples": "node scripts/materialize-samples.mjs",

@@ -36,7 +36,7 @@ export default function AboutDialog({ open, onClose }: Props) {
             <BrandMark size={26} />
             <div>
               <h2 id="about-title">GhidraDroid <span className="wip-badge">WIP</span></h2>
-              <p>Bağımsız, çevrimdışı tersine mühendislik tezgahı</p>
+              <p>Bağımsız, cihazda çalışan tersine mühendislik tezgahı</p>
             </div>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Kapat"><X size={18} /></button>
@@ -51,8 +51,11 @@ export default function AboutDialog({ open, onClose }: Props) {
               olarak kullanılmıştır; proje erken aşamada (WIP) ve deneyseldir.
             </p>
             <p>
-              Uygulama <code>INTERNET</code> izni istemez. Açtığın dosyalar cihazdan çıkmaz.
-              Yalnızca sahibi olduğun veya inceleme iznin bulunan dosyaları analiz et.
+              Uygulama <code>INTERNET</code> iznini yalnızca açılışta GitHub'da yeni sürüm olup
+              olmadığını denetlemek için kullanır; istek <code>api.github.com</code> adresine gider ve
+              dosyalarınla ilgili hiçbir veri göndermez. Güncelleme notları bağlantısı tarayıcıda
+              açılır. Açtığın dosyalar cihazdan çıkmaz. Yalnızca sahibi olduğun veya inceleme iznin
+              bulunan dosyaları analiz et.
             </p>
             <p>
               Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya
@@ -88,6 +91,13 @@ export default function AboutDialog({ open, onClose }: Props) {
             href="https://github.com/ashdjah/ghidradroid"
             target="_blank"
             rel="noreferrer noopener"
+            onClick={(e) => {
+              const bridge = window.AndroidBridge;
+              if (bridge?.openExternal) {
+                e.preventDefault();
+                bridge.openExternal('https://github.com/ashdjah/ghidradroid');
+              }
+            }}
           >
             github.com/ashdjah/ghidradroid <ExternalLink size={13} />
           </a>

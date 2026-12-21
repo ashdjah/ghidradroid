@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  Binary, BookOpen, Code2, Cpu, FileCode, LayoutDashboard, Lock, MoreHorizontal,
+  Binary, BookOpen, Code2, Cpu, ExternalLink, FileCode, LayoutDashboard, Lock, MoreHorizontal,
   PanelLeft, Search, ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
 import { analyzeSource, formatBytes, type Project } from './core/analyze';
 import { base64ToBytes } from './core/bytes';
 import { fileSource, nativeSource, type AndroidFileBridge } from './core/platform-source';
+import { UPDATE_CHECK_TIMEOUT_MS, checkForUpdate, type UpdateInfo } from './core/update-check';
 import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
 import { BrandMark } from './ui/Brand';
 import Landing from './ui/Landing';
@@ -56,6 +57,8 @@ export default function App() {
   const [stringFocus, setStringFocus] = useState<{ text: string; nonce: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -71,6 +74,19 @@ export default function App() {
     const t = window.setTimeout(() => setToast(null), 3600);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  // One GitHub release check per app launch; offline or blocked network shows no notice.
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), UPDATE_CHECK_TIMEOUT_MS);
+    void checkForUpdate(__APP_VERSION__, fetch, controller.signal).then((info) => {
+      if (info) setUpdate(info);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, []);
 
   const loadSource = useCallback(async (name: string, source: ByteSource) => {
     setProgress({ percent: 0, label: 'Dosya hazırlanıyor…' });
@@ -318,6 +334,38 @@ export default function App() {
         </div>
       </header>
 
+      {update && !updateDismissed && (
+        <div className="update-banner" role="status">
+          <span className="update-banner-text">
+            Güncelleme var: <strong className="mono">{update.tag}</strong>
+          </span>
+          <a
+            className="btn btn-primary update-banner-link"
+            href={update.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              const bridge = window.AndroidBridge;
+              if (bridge?.openExternal) {
+                e.preventDefault();
+                bridge.openExternal(update.url);
+              }
+            }}
+          >
+            Güncelleme notları
+            <ExternalLink size={14} />
+          </a>
+          <button
+            type="button"
+            className="icon-btn update-banner-close"
+            onClick={() => setUpdateDismissed(true)}
+            aria-label="Güncelleme bildirimini kapat"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {project && (
         <nav className="viewbar" role="tablist" aria-label="Görünümler">
           <div className="viewbar-tabs">
@@ -411,7 +459,9 @@ export default function App() {
               <span className="status-item hide-sm">{project.durationMs} ms</span>
             </>
           )}
-          <span className="status-item offline"><Lock size={11} /> çevrimdışı</span>
+          <span className="status-item offline" title="Dosyalar cihazdan çıkmaz; açılışta yalnızca GitHub sürüm kontrolü yapılır.">
+            <Lock size={11} /> dosyalar cihazda
+          </span>
         </span>
       </footer>
 
