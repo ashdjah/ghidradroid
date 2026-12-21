@@ -35,7 +35,7 @@ diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
  ## Later
  - Rename/comment annotations saved per file
  - Richer decompiler structuring and type recovery
- diff --git a/docs/SECURITY_REVIEW.md b/docs/SECURITY_REVIEW.md
+diff --git a/docs/SECURITY_REVIEW.md b/docs/SECURITY_REVIEW.md
 --- a/docs/SECURITY_REVIEW.md
 +++ b/docs/SECURITY_REVIEW.md
 @@ -99,6 +99,14 @@

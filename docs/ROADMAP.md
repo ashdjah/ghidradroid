@@ -161,6 +161,21 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Publish the v0.4.1-wip pre-release ([v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip), release id `491700055`)
 - [ ] Install and test on a physical device
 
+## v0.4.2 — component table columns and direct APK releases (WIP)
+
+### Workbench UI
+- [x] Component table: Tür / Dışa açık / Durum columns keep fixed widths with `white-space: nowrap`; the Ad column takes the remaining width; long intent lists in Durum truncate with `text-overflow: ellipsis` and expose the full list in `title` (phone cards show the full list)
+- [x] Component names break after dots, not mid-word (`word-break: normal` on `.components-table td.comp-cell-name`, `<wbr>` after dots)
+- [x] Checked in the preview browser with the synthetic 23,107-method APK at 360px, 800px and 1280px (name column 265px / 421px; no horizontal overflow)
+
+### Repository
+- [x] `Release APK` workflow (`.github/workflows/release.yml`): on published `v*-wip` releases, builds the tag, verifies the APK signature and uploads `GhidraDroid-debug.apk` directly to the release (`contents: write`); no zip or web asset in releases. The browser build is for development, test and WebView packaging only
+- [x] Decision: no in-app OTA updater; it needs the INTERNET permission and the app stays offline; users update by installing the release APK
+- [x] Bump version to 0.4.2-wip, versionCode 8 (same stable update signing key)
+- [x] CI run `50880901810` passed (commit `211b8107`); APK and web artifacts verified (APK SHA-256 `83e18be4…c0a`, cert `dcc2a148…0a24`, versionCode 8, no permissions, embedded web build matches)
+- [x] Publish the v0.4.2-wip pre-release ([v0.4.2-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.2-wip), release id `491730404`); `Release APK` run `50881381685` attached `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, byte-identical to the CI APK) and no other asset
+- [ ] Install and test on a physical device
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery
