@@ -62,13 +62,3 @@ diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
  
  ## Not checked
  
-diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
---- a/.github/workflows/release.yml
-+++ b/.github/workflows/release.yml
-@@ -50,4 +50,5 @@
-         env:
-           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-           GH_REPO: ${{ github.repository }}
--        run: gh release upload "${{ github.event.release.tag_name }}" release/GhidraDroid-debug.apk --clobber
-+          TAG: ${{ github.event.release.tag_name }}
-+        run: gh release upload "$TAG" release/GhidraDroid-debug.apk --clobber
