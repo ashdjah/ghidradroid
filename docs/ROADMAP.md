@@ -156,9 +156,9 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Checked with a synthetic 23,107-method / 7-component APK (3.0 MB DEX, built with javac + d8): no truncation warning, the last class `Gen419` method `m20(int)` shows its outgoing calls, field and string xrefs
 
 ### Repository
-- [ ] Bump version to 0.4.1-wip, versionCode 7 (same stable update signing key)
-- [ ] CI passed; APK and web artifacts verified
-- [ ] Publish the v0.4.1-wip pre-release
+- [x] Bump version to 0.4.1-wip, versionCode 7 (same stable update signing key)
+- [x] CI run `50875551632` passed (commit `b53a866b`); APK and web artifacts verified (APK SHA-256 `e8d77146…49a2`, cert `dcc2a148…0a24`, versionCode 7, no permissions, embedded web build matches)
+- [x] Publish the v0.4.1-wip pre-release ([v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip), release id `491700055`)
 - [ ] Install and test on a physical device
 
 ## Later
