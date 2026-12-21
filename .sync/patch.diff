@@ -1,55 +1,74 @@
 diff --git a/README.md b/README.md
 --- a/README.md
 +++ b/README.md
-@@ -15,7 +15,7 @@
- - **Code views**: Smali listing, pseudo-Java decompiler (beta), CFG, and Capstone disassembly for ARM64, ARM, x86-64, x86, RISC-V and MIPS native code.
- - **Malware-indicator scan**: a "Tarama" tab scores heuristic indicators from permissions and risky permission combinations, manifest components/flags, DEX API references (with caller evidence), strings/URLs, packer hints and ELF imports/hardening. Original offline code; no ClamAV, no third-party engine or signature database, no new dependency. It is not an antivirus; false positives and negatives are possible.
- - **Miuix / HyperOS dark theme**: black background, dark grey surfaces, blue accent (`#277af7`); orange and amber accents are removed.
--- **Android app**: debug APK with a native file picker; the same UI runs in a browser.
-+- **Android app (the product)**: debug APK with a native file picker. The same UI also runs in a browser for development and preview.
- - **Offline first**: no accounts, no telemetry, no INTERNET permission.
- 
- ## Status
-@@ -27,9 +27,9 @@
- | Workbench UI | Implemented (WIP), Miuix dark tokens, desktop and mobile layouts |
- | Android WebView shell | Debug APK with the real UI and `ChunkedFileReader` bridge |
- | CI (`web` + `android` jobs) | Passing on GitHub |
--| GitHub pre-release | [v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip) — latest WIP debug snapshot (readable component table on phones, wider cross-reference limits; versionCode 7); older: [v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip), [v0.3.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.1-wip), [v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip), [v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip), [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
-+| GitHub pre-release | [v0.4.2-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.2-wip) — latest WIP debug APK, attached directly to the release as `GhidraDroid-debug.apk` (no zip; versionCode 8; column-stable component table); older: [v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip), [v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip), [v0.3.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.1-wip), [v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip), [v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip), [v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), [v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip). Test use only |
- | Update signing key | Stable test key from GitHub Actions secrets; builds without it use the default debug key |
--| Device testing | v0.3.0-wip hit the native bridge error on a device; fixed in v0.3.1-wip. v0.3.1-wip, v0.4.0-wip and v0.4.1-wip are not device-tested yet |
-+| Device testing | v0.3.0-wip hit the native bridge error on a device; fixed in v0.3.1-wip. v0.3.1-wip to v0.4.2-wip are not device-tested yet |
- | Release signing, store packaging | Not started |
- 
- See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/VERIFICATION.md](docs/VERIFICATION.md).
-@@ -57,19 +57,20 @@
- 
- The debug APK (`release/GhidraDroid-debug.apk`) is test-signed, for testing only. Pre-release APKs use a stable test update key from GitHub Actions secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). v0.2.0-wip and later share that key, so they install as updates over each other; uninstall v0.1.0-wip once (older key). This is not a production release key.
- 
--The shell retries WebView creation and shows a native error screen instead of crashing when WebView initialization fails (Samsung Android 16/17 WebView bug workaround). Since v0.3.0-wip the file picker sends no whole-file Base64: `ChunkedFileReader` serves chunks of at most 512 KiB through `AndroidBridge.readChunk(offset, length)` (`""` = EOF, `!message` = error) and the JS `ByteSource` reads the APK piece by piece. v0.3.1-wip fixes the device error "Java bridge method can't be invoked on a non-injected object": JS now calls `bridge.readChunk(...)` as a method on the injected object (not a detached function), yields to the UI between chunks, and has a regression test. v0.4.0-wip adds the "Tarama" tab: an original offline heuristic scanner (no ClamAV, no third-party engine or signature database, no new dependency). ClamAV/libclamav is GPLv2-only and incompatible with this project's Apache-2.0 licence; its CVD databases are also large and need network updates. v0.4.1-wip fixes the component table (phones get cards instead of a squeezed name column; desktop keeps a fixed name column and wraps names after dots) and raises the cross-reference caps from 60,000 methods / 150,000 references to 150,000 methods / 600,000 references, so a 22,181-method APK scans fully; shared target labels use less memory.
-+The shell retries WebView creation and shows a native error screen instead of crashing when WebView initialization fails (Samsung Android 16/17 WebView bug workaround). Since v0.3.0-wip the file picker sends no whole-file Base64: `ChunkedFileReader` serves chunks of at most 512 KiB through `AndroidBridge.readChunk(offset, length)` (`""` = EOF, `!message` = error) and the JS `ByteSource` reads the APK piece by piece. v0.3.1-wip fixes the device error "Java bridge method can't be invoked on a non-injected object": JS now calls `bridge.readChunk(...)` as a method on the injected object (not a detached function), yields to the UI between chunks, and has a regression test. v0.4.0-wip adds the "Tarama" tab: an original offline heuristic scanner (no ClamAV, no third-party engine or signature database, no new dependency). ClamAV/libclamav is GPLv2-only and incompatible with this project's Apache-2.0 licence; its CVD databases are also large and need network updates. v0.4.1-wip fixes the component table (phones get cards instead of a squeezed name column; desktop keeps a fixed name column and wraps names after dots) and raises the cross-reference caps from 60,000 methods / 150,000 references to 150,000 methods / 600,000 references, so a 22,181-method APK scans fully; shared target labels use less memory. v0.4.2-wip fixes the component table columns on desktop: Tür, Dışa açık and Durum keep fixed widths and `white-space: nowrap`, the Ad column takes the remaining width, names wrap after dots with `word-break: normal`, and long intent lists in Durum show an ellipsis with the full list in the hover title (phone cards show the full list). Releases now attach `GhidraDroid-debug.apk` directly instead of zip archives, added by the `Release APK` workflow when a `v*-wip` release is published; no web zip is attached. There is no in-app OTA updater: it would need the INTERNET permission, and the app stays offline.
- 
- The production web build is one self-contained `dist/index.html` (about 5.66 MB) with fonts, demo samples and Capstone WASM inlined. A strict `Content-Security-Policy` blocks third-party scripts and connections.
- 
- ## Verification summary
- 
- - 19 engine tests pass (8 files), including a 64 MiB synthetic APK streaming test, chunk-bounded reads, a native bridge receiver regression test and heuristic scan tests (demo APK, synthetic malicious APK with combos and caller evidence, ELF indicators, clean input).
--- Component table checked in the preview browser: phone widths (360px, 456px) show cards with single-line class names, kind badge, exported/LAUNCHER/disabled pills and "Niyetler" intent labels; 800px and 1280px show the table with a fixed name column and names wrapping after dots.
-+- Component table checked in the preview browser (v0.4.2-wip, synthetic `geode-test.apk`): at 800px the columns are Tür 118px / Ad 265px / Dışa açık 160px / Durum 171px; at 1280px 118px / 421px / 160px / 221px. Kind, exported and status cells compute `white-space: nowrap`; the name cells compute `word-break: normal` and names wrap after dots (`com.geode.launcher.` / `SettingsActivity`); long intent lists in Durum truncate with `text-overflow: ellipsis` and carry the full list in `title`; the table wrapper has no horizontal overflow (`scrollWidth` = `clientWidth`). At 360px the card layout shows the full intent list.
- - Cross-reference limits checked with a synthetic 23,107-method APK (3.0 MB DEX, 7 components, built with javac + d8): analysis finished with no truncation warning and the last class `Gen419` method `m20(int)` shows its outgoing calls, field and string xrefs. The real `geode-launcher-v1.9.1.apk` from the user report (22,181 methods) was not available here; it fits the new caps, but that exact file was not run.
- - The "Tarama" tab was checked in the preview browser at phone width with `demo.apk` in v0.4.0-wip: low risk, 3/100, 2 findings (backup, internet info), the "not an antivirus" notice, finding cards and the scope/notes panel render.
+@@ -70,7 +70,7 @@
  - On a device, v0.3.0-wip reached the native picker but analysis failed with `Error invoking readChunk: Java bridge method can't be invoked on a non-injected object` (raw fallback). v0.3.1-wip fixes the cause; v0.3.1-wip, v0.4.0-wip and v0.4.1-wip have not been retested on a device here.
--- CI run `50875551632` (commit `b53a866b`) passed: APK signed with the update key (cert `dcc2a148…0a24`), versionCode 7, versionName `0.4.1-wip`, no permissions, embeds web `index.html` (`12db6a05…ba01`). Release assets: `ghidradroid-debug-apk.zip` (SHA-256 `56528bd0…d37a`), `ghidradroid-web.zip` (SHA-256 `9cf373ff…17b2`); APK SHA-256 `e8d77146…49a2`.
--- **Not device-tested**: v0.4.1-wip was not installed or run on a device or emulator here. The component cards, the full xref scan of a 22k-method APK on a phone, the scan tab, opening a 90+ MB APK through the native bridge, progress repaint, update-over-v0.4.0-wip and the Samsung launch retry are built but not runtime-tested on a device. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
-+- CI run `50880901810` (commit `211b8107`) passed: APK SHA-256 `83e18be4…c0a` (3,286,185 bytes), signed with the update key (cert `dcc2a148…0a24`), versionCode 8, versionName `0.4.2-wip`, no permissions, embeds web `index.html` (`f518d31a…96d6`, 5,659,389 bytes). Artifact zip digests: `ghidradroid-debug-apk.zip` `831186b6…baa4f`, `ghidradroid-web.zip` `3c168835…e30f`.
-+- Release `v0.4.2-wip` (id `491730404`) has one asset, `GhidraDroid-debug.apk` (3,286,185 bytes, SHA-256 `83e18be4…c0a`), attached by the `Release APK` workflow (run `50881381685`, success, tag commit `211b8107`). The release APK is byte-identical to the CI APK. No zip or web asset is attached.
-+- **Not device-tested**: v0.4.2-wip was not installed or run on a device or emulator here. The component table/cards, the xref scan of a 22k-method APK on a phone, the scan tab, opening a 90+ MB APK through the native bridge, progress repaint, installing over v0.4.2-wip and the Samsung launch retry are built but not runtime-tested on a device. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
+ - CI run `50880901810` (commit `211b8107`) passed: APK SHA-256 `83e18be4…c0a` (3,286,185 bytes), signed with the update key (cert `dcc2a148…0a24`), versionCode 8, versionName `0.4.2-wip`, no permissions, embeds web `index.html` (`f518d31a…96d6`, 5,659,389 bytes). Artifact zip digests: `ghidradroid-debug-apk.zip` `831186b6…baa4f`, `ghidradroid-web.zip` `3c168835…e30f`.
+ - Release `v0.4.2-wip` (id `491730404`) has one asset, `GhidraDroid-debug.apk` (3,286,185 bytes, SHA-256 `83e18be4…c0a`), attached by the `Release APK` workflow (run `50881381685`, success, tag commit `211b8107`). The release APK is byte-identical to the CI APK. No zip or web asset is attached.
+-- **Not device-tested**: v0.4.2-wip was not installed or run on a device or emulator here. The component table/cards, the xref scan of a 22k-method APK on a phone, the scan tab, opening a 90+ MB APK through the native bridge, progress repaint, installing over v0.4.2-wip and the Samsung launch retry are built but not runtime-tested on a device. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
++- **Not device-tested**: v0.4.2-wip was not installed or run on a device or emulator here. The component table/cards, the xref scan of a 22k-method APK on a phone, the scan tab, opening a 90+ MB APK through the native bridge, progress repaint, installing over v0.4.1-wip and the Samsung launch retry are built but not runtime-tested on a device. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
  
  ## Security
  
-@@ -85,4 +86,4 @@
+ diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -161,6 +161,21 @@
+ - [x] Publish the v0.4.1-wip pre-release ([v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip), release id `491700055`)
+ - [ ] Install and test on a physical device
  
- ## Türkçe özet
++## v0.4.2 — component table columns and direct APK releases (WIP)
++
++### Workbench UI
++- [x] Component table: Tür / Dışa açık / Durum columns keep fixed widths with `white-space: nowrap`; the Ad column takes the remaining width; long intent lists in Durum truncate with `text-overflow: ellipsis` and expose the full list in `title` (phone cards show the full list)
++- [x] Component names break after dots, not mid-word (`word-break: normal` on `.components-table td.comp-cell-name`, `<wbr>` after dots)
++- [x] Checked in the preview browser with the synthetic 23,107-method APK at 360px, 800px and 1280px (name column 265px / 421px; no horizontal overflow)
++
++### Repository
++- [x] `Release APK` workflow (`.github/workflows/release.yml`): on published `v*-wip` releases, builds the tag, verifies the APK signature and uploads `GhidraDroid-debug.apk` directly to the release (`contents: write`); no zip or web asset in releases. The browser build is for development, test and WebView packaging only
++- [x] Decision: no in-app OTA updater; it needs the INTERNET permission and the app stays offline; users update by installing the release APK
++- [x] Bump version to 0.4.2-wip, versionCode 8 (same stable update signing key)
++- [x] CI run `50880901810` passed (commit `211b8107`); APK and web artifacts verified (APK SHA-256 `83e18be4…c0a`, cert `dcc2a148…0a24`, versionCode 8, no permissions, embedded web build matches)
++- [x] Publish the v0.4.2-wip pre-release ([v0.4.2-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.2-wip), release id `491730404`); `Release APK` run `50881381685` attached `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, byte-identical to the CI APK) and no other asset
++- [ ] Install and test on a physical device
++
+ ## Later
+ - Rename/comment annotations saved per file
+ - Richer decompiler structuring and type recovery
+ diff --git a/docs/SECURITY_REVIEW.md b/docs/SECURITY_REVIEW.md
+--- a/docs/SECURITY_REVIEW.md
++++ b/docs/SECURITY_REVIEW.md
+@@ -99,6 +99,14 @@
+ - Cross-reference caps are raised from 60,000 methods / 150,000 entries to 150,000 methods / 600,000 entries. The scan stays chunked (1,500 methods per chunk with a yield to the event loop), releases decoded method code after each chunk, and still stops with the Turkish warning above the cap. A 600,000-entry index was measured at roughly 84 MB of V8 heap in a synthetic benchmark when target labels are shared; a 23,107-method test APK scanned fully with no warning in the preview browser.
+ - Target labels (`XrefLabelCache`) are computed once per target and reused, so file-controlled strings are not duplicated per reference.
  
--GhidraDroid, Android'de çevrimdışı çalışan bir tersine mühendislik atölyesidir; Ghidra projesiyle bağlantılı değildir ve Ghidra kodu içermez. v0.4.1-wip bileşen tablosunu düzeltir (telefonda isim sütunu tek karaktere sıkışmıyor, kart düzeni kullanılıyor; masaüstünde isim sütunu korunuyor ve isimler nokta sonrasında kırılıyor) ve çapraz başvuru sınırlarını 150.000 metot / 600.000 başvuruya yükseltir; 22.181 metotlu APK tam taranır. v0.4.0-wip yeni **Tarama** sekmesini ekler: izinler, tehlikeli izin kombinasyonları, manifest bileşenleri, DEX API başvuruları, dizeler/URL'ler, packer ipuçları ve ELF içe aktarımları/sertleştirmesini inceleyen özgün, çevrimdışı sezgisel bir zararlı yazılım göstergesi tarayıcısı (0-100 risk puanı). ClamAV veya üçüncü taraf motor/imza veritabanı içermez: ClamAV/libclamav GPLv2-only lisanslıdır ve Apache-2.0 ile uyumsuzdur; CVD veritabanları büyüktür ve ağ güncellemesi ister. Yeni bağımlılık eklenmemiştir. Bu bir antivirüs değildir; yanlış pozitif/negatif olabilir ve arayüz bunu her zaman yazar. v0.3.1-wip'teki `AndroidBridge.readChunk` düzeltmesi ve büyük APK'ların parça parça okunması korunur; arayüz Miuix / HyperOS koyu renklerini kullanır. APK debug imzalıdır, internet izni istemez ve bu sürüm henüz cihazda denenmemiştir. Ayrıntılar: [docs/VERIFICATION.md](docs/VERIFICATION.md), [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md), [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
-+GhidraDroid, Android'de çevrimdışı çalışan bir tersine mühendislik atölyesidir; Ghidra projesiyle bağlantılı değildir ve Ghidra kodu içermez. v0.4.2-wip bileşen tablosunun sütunlarını düzeltir: Tür, Dışa açık ve Durum sütunları sabit genişlikte ve tek satırda kalır, Ad sütunu kalan genişliği alır; isimler nokta sonrasında kırılır, uzun niyet listeleri masaüstünde üç noktayla kısalır (tam liste ipucunda ve telefonda kartta görünür). Sürümler artık zip yerine doğrudan `GhidraDroid-debug.apk` olarak yayınlanır; web build yalnızca geliştirme, test ve WebView paketlemesi içindir. Uygulama internet izni istemediği için otomatik güncelleme (OTA) yoktur; yeni sürümü release'teki APK'yı indirip kurarak güncelleyebilirsin. v0.4.1-wip bileşen tablosunu telefonda kart düzenine geçirir ve çapraz başvuru sınırlarını 150.000 metot / 600.000 başvuruya yükseltir; 22.181 metotlu APK tam taranır. v0.4.0-wip yeni **Tarama** sekmesini ekler: izinler, tehlikeli izin kombinasyonları, manifest bileşenleri, DEX API başvuruları, dizeler/URL'ler, packer ipuçları ve ELF içe aktarımları/sertleştirmesini inceleyen özgün, çevrimdışı sezgisel bir zararlı yazılım göstergesi tarayıcısı (0-100 risk puanı). ClamAV veya üçüncü taraf motor/imza veritabanı içermez: ClamAV/libclamav GPLv2-only lisanslıdır ve Apache-2.0 ile uyumsuzdur; CVD veritabanları büyüktür ve ağ güncellemesi ister. Yeni bağımlılık eklenmemiştir. Bu bir antivirüs değildir; yanlış pozitif/negatif olabilir ve arayüz bunu her zaman yazar. v0.3.1-wip'teki `AndroidBridge.readChunk` düzeltmesi ve büyük APK'ların parça parça okunması korunur; arayüz Miuix / HyperOS koyu renklerini kullanır. APK debug imzalıdır, internet izni istemez ve bu sürüm henüz cihazda denenmemiştir. Ayrıntılar: [docs/VERIFICATION.md](docs/VERIFICATION.md), [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md), [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md).
++## v0.4.2-wip — component table columns and release APK workflow
++
++Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `.github/workflows/release.yml`.
++
++- UI-only table change: the status cell adds a `title` attribute built from the parsed intent action names (plain React text, no HTML), and CSS sets `white-space: nowrap` / `text-overflow: ellipsis` on non-name cells and `word-break: normal` on name cells. No new data source, dependency, network call or storage.
++- New `Release APK` workflow (`.github/workflows/release.yml`): triggered only by `release: [published]` for tags that start with `v` and contain `-wip`. It has its own `contents: write` permission (the CI workflow keeps `contents: read`), checks out the release tag, uses the same pinned actions, builds the APK with the same update signing secrets, verifies the signature with `apksigner`, and uploads only `release/GhidraDroid-debug.apk` with the job token. Workflow expressions are passed through environment variables (`TAG`, `GH_REPO`) instead of being interpolated into the shell command; `pull_request` runs do not trigger this workflow and never receive the signing secrets.
++- Releases attach the raw APK only; no zip or web asset. The app still has no `INTERNET` permission and no in-app OTA updater.
++
+ ## Checked and clean
+ 
+ - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
+@@ -108,7 +116,7 @@
+ - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
+ - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
+ - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
+-- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key.
++- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*-wip` releases, passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`).
+ 
+ ## Not checked
+ 
+ diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -50,4 +50,5 @@
+         env:
+           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+           GH_REPO: ${{ github.repository }}
+-        run: gh release upload "${{ github.event.release.tag_name }}" release/GhidraDroid-debug.apk --clobber
++          TAG: ${{ github.event.release.tag_name }}
++        run: gh release upload "$TAG" release/GhidraDroid-debug.apk --clobber
