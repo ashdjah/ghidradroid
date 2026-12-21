@@ -59,7 +59,7 @@ Residual risk: a very large file is read fully into memory and copied several ti
 
 ### S5 — WebView navigation and settings hardening (low, confirmed)
 Where: `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`, `android/app/src/main/AndroidManifest.xml`.
-Precondition: the WebView would have to be navigated to non-local content. The app requests no `INTERNET` permission, so remote loads already fail; this is defence in depth.
+Precondition: the WebView would have to be navigated to non-local content. At review time (v0.1.0-wip) the app requested no `INTERNET` permission, so remote loads already failed; this is defence in depth. Since v0.5.0-wip the app holds `INTERNET` for the update check only, so the navigation allowlist is what keeps remote content out of the WebView.
 Impact without the fix: any navigated page would keep the `AndroidBridge` JavaScript interface.
 Fix: `shouldOverrideUrlLoading` only allows `https://appassets.androidplatform.net`; `domStorageEnabled` and `databaseEnabled` are off (the UI uses neither); the unused media-playback and console-logging overrides are removed; `android:usesCleartextTraffic="false"` is explicit; file and content access stay off.
 Residual risk: the JavaScript interface still exists for the local asset origin; it opens the system picker, the chunked reader and (since v0.5.0-wip) `openExternal` with a strict GitHub URL allowlist. Since v0.5.0-wip the app has the `INTERNET` permission, but remote pages still never load in the WebView.
@@ -105,7 +105,7 @@ Where: `src/ui/Overview.tsx`, `src/styles-views.css`, `.github/workflows/release
 
 - UI-only table change: the status cell adds a `title` attribute built from the parsed intent action names (plain React text, no HTML), and CSS sets `white-space: nowrap` / `text-overflow: ellipsis` on non-name cells and `word-break: normal` on name cells. No new data source, dependency, network call or storage.
 - New `Release APK` workflow (`.github/workflows/release.yml`): triggered only by `release: [published]` for tags that start with `v` and contain `-wip`. It has its own `contents: write` permission (the CI workflow keeps `contents: read`), checks out the release tag, uses the same pinned actions, builds the APK with the same update signing secrets, verifies the signature with `apksigner`, and uploads only `release/GhidraDroid-debug.apk` with the job token. Workflow expressions are passed through environment variables (`TAG`, `GH_REPO`) instead of being interpolated into the shell command; `pull_request` runs do not trigger this workflow and never receive the signing secrets.
-- Releases attach the raw APK only; no zip or web asset. The app still has no `INTERNET` permission and no in-app OTA updater.
+- Releases attach the raw APK only; no zip or web asset. As of v0.4.2-wip the app had no `INTERNET` permission and no in-app OTA updater (v0.5.0-wip adds `INTERNET` for the launch-time update check only; still no OTA).
 
 ## v0.5.0-wip — GitHub update notice and INTERNET permission
 
@@ -127,7 +127,7 @@ Where: `src/core/update-check.ts`, `tests/update-check.test.ts`, `src/App.tsx`, 
 - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
 - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
 - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
-- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*-wip` releases, passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`).
+- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*-wip` releases, passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`) and `v0.5.0-wip` (run `50894302119`).
 
 ## Not checked
 

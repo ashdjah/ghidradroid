@@ -32,6 +32,6 @@ Out of scope:
 
 ## Notes
 
-- The Android app requests no Android permissions and does not declare `INTERNET`.
+- The Android app requests only the `INTERNET` permission, used for the launch-time GitHub update check (one anonymous HTTPS request to `api.github.com`; no file or device data is sent). File analysis stays on-device; there is no in-app download or install.
 - Pre-release APKs are test-signed (stable test update key in CI secrets, or the public debug key when it is not configured). They are not production-signed and are for testing only.
 - See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the current review, fixes and residual risks.

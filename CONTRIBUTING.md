@@ -6,7 +6,7 @@ GhidraDroid is in early development. Small, focused changes are welcome.
 - Only analyse software you are allowed to analyse. Do not add demo files or test fixtures that you cannot redistribute.
 - Do not copy code from Ghidra, GPL/LGPL projects, or any source that is not compatible with Apache-2.0. Referencing an algorithm or a file-format specification is fine.
 - New dependencies must have a clear permissive licence (MIT, BSD, ISC, Apache-2.0, OFL). Add them to `THIRD_PARTY_NOTICES.md` and `docs/LICENSE_AUDIT.md` in the same change.
-- Keep the Android shell free of the INTERNET permission. The app works offline.
+- Do not add network use beyond the launch-time GitHub update check and opening this repository's release notes in the browser. File analysis works offline; do not add telemetry, uploads or in-app downloads.
 - Run `npm test` and `npm run build` before opening a pull request.
 
 ## Development commands

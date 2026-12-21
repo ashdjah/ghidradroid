@@ -53,7 +53,7 @@ Obligations taken on by this project:
 ### Not added: ClamAV / libclamav and third-party signature databases
 
 - ClamAV and libclamav are licensed **GPLv2-only**. ClamAV's own documentation states that all software using libclamav must be GPL compliant; that is incompatible with this project's Apache-2.0 licence.
-- The official ClamAV signature databases are large (`main.cvd` about 80 MB, `daily.cvd` about 20 MB) and `freshclam` needs network access to update them. GhidraDroid is offline and requests no `INTERNET` permission.
+- The official ClamAV signature databases are large (`main.cvd` about 80 MB, `daily.cvd` about 20 MB) and `freshclam` needs network access to update them. The scan feature stays offline and never downloads signatures; since v0.5.0-wip the app holds the `INTERNET` permission only for the launch-time GitHub update check (no file or device data is sent).
 - Action taken: no ClamAV, YARA or vendor engine, rule set or signature database is bundled, linked or downloaded. The scan feature is original heuristic code (`src/core/scan.ts`, `src/core/scan-rules.ts`): risky Android permission/API identifiers (public platform names), manifest flags, ELF imports and hardening flags, URL and anti-analysis string markers (bounded), and generic obfuscation/packer hints. No third-party rule text or code was copied.
 - The scanner is labelled in the UI as "not an antivirus"; results are indicators and can have false positives and false negatives.
 

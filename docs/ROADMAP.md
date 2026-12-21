@@ -192,7 +192,9 @@ Supersedes the v0.4.2 decision to avoid all network use: there is still no in-ap
 
 ### Repository
 - [x] Bump version to 0.5.0-wip, versionCode 9 (same stable update signing key)
-- [ ] CI run, release `v0.5.0-wip` and asset verification (filled in after publishing)
+- [x] CI run `50893223157` passed (commit `974c48e0`); APK and web artifacts verified (APK SHA-256 `bbb3a4ad…0f3e`, cert `dcc2a148…0a24`, versionCode 9, only `android.permission.INTERNET`, embedded web build matches)
+- [x] Publish the v0.5.0-wip pre-release ([v0.5.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip), release id `491829746`); `Release APK` run `50894302119` attached `GhidraDroid-debug.apk` (asset id `917796396`, SHA-256 `bbb3a4ad…0f3e`, byte-identical to the CI APK) and no other asset
+- [ ] Install and test on a physical device
 
 ## Later
 - Rename/comment annotations saved per file
