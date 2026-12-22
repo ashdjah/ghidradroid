@@ -15,9 +15,10 @@ import {
   aesDecrypt, base64ToBytes, hexToBytes, isLikelyText, md5, pkcs7Unpad, rc4, sha1, sha256,
   shannonEntropy, textQuality, utf8Decode, utf8Encode, xorBytes,
 } from './decoder-crypto';
+import { decodeDerStructure, type DerDecoded } from './decoder-der';
 
 export type DecoderSeverity = 'high' | 'medium' | 'low' | 'info';
-export type ThreatReason = 'url' | 'command' | 'root' | 'dynamic-code' | 'sms' | 'accessibility' | 'device-id';
+export type ThreatReason = 'url' | 'command' | 'root' | 'dynamic-code' | 'sms' | 'accessibility' | 'device-id' | 'private-key';
 
 export interface Classification {
   suspicious: boolean;
@@ -135,6 +136,16 @@ const HASH_TYPES: { len: number; type: 'md5' | 'sha1' | 'sha256' | 'sha512'; alg
 function hashKind(text: string): { type: 'md5' | 'sha1' | 'sha256' | 'sha512'; algorithm: string } | null {
   if (text.length > 128 || !/^[0-9a-fA-F]+$/.test(text)) return null;
   const hit = HASH_TYPES.find((h) => h.len === text.length);
+  return hit ? { type: hit.type, algorithm: hit.algorithm } : null;
+}
+
+/** Shape match for unpadded Base64URL digests (Java Base64.URL_SAFE | NO_PADDING). */
+function base64HashKind(text: string): { type: 'md5' | 'sha1' | 'sha256' | 'sha512'; algorithm: string } | null {
+  if (text.length % 4 === 0 || !/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  const pad = (4 - (text.length % 4)) % 4;
+  const bytes = base64ToBytes(text + '='.repeat(pad), true);
+  if (!bytes) return null;
+  const hit = HASH_TYPES.find((h) => h.len === bytes.length);
   return hit ? { type: hit.type, algorithm: hit.algorithm } : null;
 }
 
@@ -304,6 +315,25 @@ function rot47(text: string): string {
 function reversed(text: string): string {
   return Array.from(text).reverse().join('');
 }
+
+/**
+ * DEX pools are full of enum names, resource keys and CamelCase symbols whose
+ * length happens to be a multiple of four. Base64-decoding them yields noise
+ * that looks like undecoded ciphertext, so skip identifier-shaped strings.
+ */
+function looksLikeIdentifier(text: string): boolean {
+  if (/^[A-Za-z]+$/.test(text)) return true;
+  // SCREAMING_SNAKE_CASE and lower_snake_case identifiers, but not mixed-case
+  // Base64URL payloads that happen to contain an underscore.
+  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(text)) return true;
+  if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(text)) return true;
+  if (/^[A-Za-z][a-z]+(?:[A-Z][a-z0-9]*)+$/.test(text)) return true;
+  // Hyphenated names such as "Microsoft-Windows-International-Core".
+  return /^[A-Z]?[a-z0-9]+(?:-[A-Z]?[a-z0-9]+)+$/.test(text);
+}
+
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
 /* ------------------------------------------------------------------ */
 /* Cipher attempts                                                     */
@@ -630,6 +660,7 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
       continue;
     }
     // Base64 / Base64URL values.
+    if (looksLikeIdentifier(text) || UUID_RE.test(text) || text.startsWith(B64_ALPHABET)) continue;
     if (len >= 8 && len <= 4096 && len % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
       const mixed = /[0-9+/=]/.test(text) || len >= 16;
       pushTextCandidate(text, 'base64', mixed ? 3 : 1);
@@ -829,6 +860,10 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
     recordDecoded(container, hit.algorithm, chain, source, hit.text, hit.key, hit.cls, method);
   };
 
+  const derClassification = (der: DerDecoded): Classification => der.suspicious
+    ? { suspicious: true, severity: der.severity, reason: 'private-key', indicators: der.indicator ? [der.indicator] : [] }
+    : { suspicious: false, severity: 'low', reason: null, indicators: [] };
+
   for (const candidate of textCandidates) {
     const text = candidate.text;
     const source = preview(text);
@@ -847,12 +882,21 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
       if (!unwrapped || !readablePlaintext(unwrapped.text)) {
         const raw = candidate.kind === 'hex' ? hexToBytes(text) : base64ToBytes(text, candidate.kind === 'base64url');
         if (raw && raw.length >= 8) {
-          const hit = tryCiphers(raw, globalKeys, raw.length % 16 === 0);
-          if (hit) {
-            handleDecodedHit(hit, 'string', source, [candidate.kind]);
+          const der = decodeDerStructure(raw);
+          if (der) {
+            addDetected(candidate.kind);
+            addDetected(der.algorithm);
+            recordDecoded(
+              'string', der.algorithm, [candidate.kind, der.algorithm], source, der.value, undefined, derClassification(der),
+            );
           } else {
-            const entropy = shannonEntropy(raw);
-            if (raw.length >= 16 && entropy >= 4.3) recordUnresolved('string', [candidate.kind], source);
+            const hit = tryCiphers(raw, globalKeys, raw.length % 16 === 0);
+            if (hit) {
+              handleDecodedHit(hit, 'string', source, [candidate.kind]);
+            } else {
+              const entropy = shannonEntropy(raw);
+              if (raw.length >= 16 && entropy >= 4.3) recordUnresolved('string', [candidate.kind], source);
+            }
           }
         }
       }
@@ -878,8 +922,18 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
       // High-entropy printable string: treat its bytes as a ciphertext.
       const bytes = utf8Encode(text);
       const hit = tryCiphers(bytes, globalKeys, bytes.length % 16 === 0);
+      const b64Hash = hit ? null : base64HashKind(text);
       if (hit) {
         handleDecodedHit(hit, 'string', source, []);
+      } else if (b64Hash) {
+        // Unpadded Base64URL digests (for example the SHA-256 of a signing
+        // certificate) are hash-shaped values, not undecodable ciphertext.
+        const lower = text.toLowerCase();
+        if (!hashSet.has(lower) && hashCandidates.length < MAX_HASH_CANDIDATES) {
+          hashSet.add(lower);
+          hashCandidates.push({ value: text, type: b64Hash.type, algorithm: b64Hash.algorithm });
+          addDetected(b64Hash.type);
+        }
       } else if (shannonEntropy(bytes) >= 4.9 && text.length >= 12 && !/[\s{}[\]"']/.test(text)) {
         recordUnresolved('string', [], source);
       }
@@ -891,6 +945,16 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
   const blobKeyCache = new Map<string, KeySet>();
   for (const blob of blobs) {
     const source = preview(`[bayt] ${BufferHex(blob.bytes.subarray(0, 32))}`);
+    const der = decodeDerStructure(blob.bytes);
+    if (der) {
+      addDetected(der.algorithm);
+      recordDecoded(
+        'bytes', der.algorithm, [der.algorithm], source, der.value, undefined, derClassification(der), blob.method,
+      );
+      progress.done++;
+      await pump();
+      continue;
+    }
     let hit: CipherHit | null = null;
     if (textQuality(blob.bytes) < 1.2) {
       const cacheKey = blob.keys.join('\u0000');

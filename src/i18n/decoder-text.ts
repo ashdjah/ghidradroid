@@ -33,6 +33,14 @@ const LABELS: Record<string, Pair> = {
   'sha512': { tr: 'SHA-512 (hash)', en: 'SHA-512 (hash)' },
   // Decoded value schemes.
   'base64': { tr: 'Base64', en: 'Base64' },
+  'rsa-public': { tr: 'RSA açık anahtarı', en: 'RSA public key' },
+  'ec-public': { tr: 'EC açık anahtarı', en: 'EC public key' },
+  'ed-public': { tr: 'Ed25519 açık anahtarı', en: 'Ed25519 public key' },
+  'public-key': { tr: 'Açık anahtar (X.509)', en: 'Public key (X.509)' },
+  'rsa-private': { tr: 'RSA özel anahtarı', en: 'RSA private key' },
+  'ec-private': { tr: 'EC özel anahtarı', en: 'EC private key' },
+  'private-key': { tr: 'Özel anahtar (PKCS#8)', en: 'Private key (PKCS#8)' },
+  'x509-cert': { tr: 'X.509 sertifikası', en: 'X.509 certificate' },
   'base64url': { tr: 'Base64URL', en: 'Base64URL' },
   'hex': { tr: 'Hex', en: 'Hex' },
   'url': { tr: 'URL kodlaması', en: 'URL encoding' },
@@ -65,6 +73,7 @@ const REASONS: Record<ThreatReason, Pair> = {
   sms: { tr: 'SMS API göstergesi', en: 'SMS API indicator' },
   accessibility: { tr: 'Erişilebilirlik API göstergesi', en: 'Accessibility API indicator' },
   'device-id': { tr: 'Cihaz kimliği API göstergesi', en: 'Device identifier API indicator' },
+  'private-key': { tr: 'Gömülü özel anahtar', en: 'Embedded private key' },
 };
 
 const NOTES: Record<string, Pair> = {

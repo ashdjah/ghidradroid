@@ -42,6 +42,10 @@ function fakeDex(overrides: Partial<DexFile> & { strings?: string[]; methods?: D
 function blobDex(plaintext: string, methodStrings: string[], xorKey: number): DexFile {
   const bytes = new Uint8Array(plaintext.length);
   for (let i = 0; i < plaintext.length; i++) bytes[i] = plaintext.charCodeAt(i) ^ xorKey;
+  return rawBlobDex(bytes, methodStrings);
+}
+
+function rawBlobDex(bytes: Uint8Array, methodStrings: string[]): DexFile {
   const size = bytes.length;
   const headerUnits = 4;
   const dataPc = 8 + headerUnits;
@@ -266,6 +270,96 @@ describe('decodeDexSecrets', () => {
     expect(item).toMatchObject({ container: 'bytes', method: 'com.test.Crypto.decrypt()', suspicious: true });
     expect(item?.chain).toEqual(['xor-single']);
     expect(report.examinedBytes).toBe(1);
+  }, 30_000);
+
+  it('decodes Base64 DER public keys, certificates and private keys; ignores identifier lookalikes', async () => {
+    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const rsaSpkiDer = rsa.publicKey.export({ type: 'spki', format: 'der' });
+    const rsaSpki = rsaSpkiDer.toString('base64');
+    const rsaPkcs1 = rsa.publicKey.export({ type: 'pkcs1', format: 'der' }).toString('base64');
+    const rsaPkcs8 = rsa.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+    const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const ecSpki = ec.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const ecPkcs8 = ec.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+    const ed = crypto.generateKeyPairSync('ed25519');
+    const edSpki = ed.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const edPkcs8 = ed.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+    // Self-signed RSA certificate: CN=GhidraTest, O=TestOrg, valid 2026-12-22..2036-12-19.
+    const certDer = Buffer.from(
+      'MIIDHTCCAgWgAwIBAgICEjQwDQYJKoZIhvcNAQELBQAwJzETMBEGA1UEAwwKR2hpZHJhVGVzdDEQMA4GA1UECgwHVGVzdE9yZzAeFw0yNjEyMjIwNzU1MzhaFw0zNjEyMTkwNzU1MzhaMCcxEzARBgNVBAMMCkdoaWRyYVRlc3QxEDAOBgNVBAoMB1Rlc3RPcmcwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC2vFLNT7o2rSxOeGAjisuXlCp5EVco9RY6E4SbhWfc02lQFRjJR5OnPI/7rY7FtAMcS+/MmxnYsot2zbVGxGtRufLY/2gRTARTAv7DPQBGnmz3DHWgH9sIKd+AMADZE8pwHl3XhzxgByfNnl5zVrxXBeDEAXy0xqwzet8RT26qGbFCu0bClBYfNblSuoyHciZWPFKmeu3zF9MKGfBYbhgrVjoh787HrP6LvNax0LSd+CFu/WLufhnWcfXUJEd0tVkqI5172gdrMbqf7SCEgPWepLuP53NbGGKODtLbC6ZPldz6rUu2ilBH0LiDKGoPKDmH0/buVmZQD4HiNFPDmx0dAgMBAAGjUzBRMB0GA1UdDgQWBBST6/pFZ3aKvrjtjG8IbG6Ry5EbtjAfBgNVHSMEGDAWgBST6/pFZ3aKvrjtjG8IbG6Ry5EbtjAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQAmXLg4V/sTk/gGp7pfVr4qtwgr1SkrbfNT4unPTVqoKW7Q9mDLpTatMiWoMwetLuy1+8f6i00f4z7nI4BYUrJ8iBC9vpxAqhTqWOAQHPUP7bp94WvrDITaLbMog60IUJYugAvCRYPIeOX74zAMrQldbgiVTKsga5Hj430wP/HFhFV/m3AiElbf7JMGKhNBZ85WyVlXoxXSO/2d5sewkj+Kz2jDZWjTAJyeIccJvYEdeACrgkxUXZB5sOtTq+UWIj9ValTeWMci+SowRn3EjOd7ouDKgGIa/ktmRIstcnog4D5CFZdeHHiM7FA/Frq9LRREzonL/bGFuh+cw2fNlaTN',
+      'base64',
+    );
+    const cert = certDer.toString('base64');
+    // SHA-256 digest of a signing certificate, Base64URL without padding.
+    const digestToken = Buffer.from(sha256(te('signing certificate'))).toString('base64url');
+    expect(digestToken).toHaveLength(43);
+    const lookalikes = [
+      'QUERY_PRODUCT_DETAILS_WITH_DEVELOPER_SPECIFIED_ACCOUNT_NOT_SUPPORTED',
+      'ShouldRetryOnExceptionPerRequestAttributeKey',
+      '0657FD6D-A4AB-43C4-84E5-0933C84B4F4F',
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',
+      'Microsoft-Windows-International-Core',
+    ];
+    const report = await decodeDexSecrets(input({
+      strings: [
+        { text: rsaSpki }, { text: rsaPkcs1 }, { text: rsaPkcs8 }, { text: ecSpki }, { text: ecPkcs8 },
+        { text: edSpki }, { text: edPkcs8 },
+        { text: cert }, { text: digestToken }, ...lookalikes.map((text) => ({ text })),
+      ],
+    }));
+
+    expect(report.unresolvedCount).toBe(0);
+    expect(report.threatCount).toBe(3);
+    expect(report.hashCount).toBe(1);
+    const items = report.items;
+    expect(items.every((i) => !lookalikes.some((t) => i.source.includes(t.slice(0, 12))))).toBe(true);
+
+    const spkiItem = items.find((i) => i.value?.includes('RSA 2048-bit public key (X.509 SPKI)'));
+    expect(spkiItem).toMatchObject({ kind: 'decoded', algorithm: 'rsa-public', suspicious: false, chain: ['base64', 'rsa-public'] });
+    expect(spkiItem?.value).toContain('e=65537');
+    expect(spkiItem?.value).toContain(`SHA-256: ${hex(sha256(new Uint8Array(rsaSpkiDer)))}`);
+    expect(items.find((i) => i.value?.includes('RSA 2048-bit public key (PKCS#1)'))).toMatchObject({ algorithm: 'rsa-public' });
+    expect(items.find((i) => i.value?.includes('EC P-256 public key (X.509 SPKI)'))).toMatchObject({ algorithm: 'ec-public', suspicious: false });
+
+    const certItem = items.find((i) => i.algorithm === 'x509-cert');
+    expect(certItem).toMatchObject({ kind: 'decoded', suspicious: false, chain: ['base64', 'x509-cert'] });
+    expect(certItem?.value).toContain('X.509 certificate');
+    expect(certItem?.value).toContain('subject: CN=GhidraTest');
+    expect(certItem?.value).toContain('issuer: CN=GhidraTest');
+    expect(certItem?.value).toContain('valid: 2026-12-22 → 2036-12-19');
+    expect(certItem?.value).toContain('RSA 2048-bit');
+
+    const rsaPrivate = items.find((i) => i.value?.includes('RSA 2048-bit private key (PKCS#8)'));
+    expect(rsaPrivate).toMatchObject({
+      kind: 'decoded', algorithm: 'rsa-private', suspicious: true, severity: 'high', reason: 'private-key',
+      chain: ['base64', 'rsa-private'],
+    });
+    expect(rsaPrivate?.indicators).toEqual(['2048-bit RSA private key']);
+    expect(items.find((i) => i.value?.includes('EC P-256 private key (PKCS#8)'))).toMatchObject({
+      algorithm: 'ec-private', suspicious: true, reason: 'private-key',
+    });
+    expect(items.find((i) => i.value?.includes('Ed25519 public key (X.509 SPKI)'))).toMatchObject({
+      algorithm: 'ed-public', suspicious: false,
+    });
+    expect(items.find((i) => i.value?.includes('Ed25519 private key (PKCS#8)'))).toMatchObject({
+      algorithm: 'private-key', suspicious: true, severity: 'high', reason: 'private-key', indicators: ['Ed25519 private key'],
+    });
+    expect(report.detected).toEqual(expect.arrayContaining([
+      'base64', 'rsa-public', 'ec-public', 'ed-public', 'x509-cert', 'rsa-private', 'ec-private', 'private-key',
+    ]));
+  }, 30_000);
+
+  it('detects a DER public key stored in a fill-array-data byte payload', async () => {
+    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const der = new Uint8Array(rsa.publicKey.export({ type: 'spki', format: 'der' }));
+    const report = await decodeDexSecrets({ dexes: [rawBlobDex(der, ['methodKey'])], strings: [{ text: 'methodKey' }] });
+    const item = report.items.find((i) => i.algorithm === 'rsa-public');
+    expect(item, JSON.stringify(report.items)).toMatchObject({
+      kind: 'decoded', container: 'bytes', method: 'com.test.Crypto.decrypt()', suspicious: false,
+    });
+    expect(item?.value).toContain('RSA 2048-bit public key (X.509 SPKI)');
+    expect(report.unresolvedCount).toBe(0);
   }, 30_000);
 
   it('reports unresolved encrypted data and hints for real APK samples without crashing', async () => {
