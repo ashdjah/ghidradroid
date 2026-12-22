@@ -1,0 +1,20 @@
+name: Apply pending sync patch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.sync/ready'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: python3 .sync/apply.py
