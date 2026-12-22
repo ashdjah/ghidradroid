@@ -69,6 +69,7 @@ def main() -> None:
     patch.write_bytes(raw)
     run("git", "apply", str(patch))
     patch.unlink()
+    run("git", "checkout", "HEAD", "--", ".github/workflows/release.yml")
     Path(".sync/apply.py").unlink()
     Path(".github/workflows/sync.yml").unlink()
     for chunk in parts.glob("*.b64"):
