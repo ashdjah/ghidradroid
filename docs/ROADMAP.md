@@ -253,6 +253,12 @@ First alpha release on top of v0.6.0-wip. Published as a full GitHub release (no
 - [x] Preview-browser check of the search palette on `demo.apk` (40 empty-query rows; `MainActivity`/`Vault` matches; no page errors)
 - [ ] Verify `CapCut-20.5.0.apk` and memory/time use on a physical device (the real file is not available in this workspace)
 
+### Repository
+- [x] Bump version to 0.7.0-alpha, versionCode 11 (same stable update signing key)
+- [x] CI run `50992635441` passed (commit `930973f2`); `ghidradroid-web` (artifact zip digest `91f208bb…7432f`, `index.html` 5,783,701 bytes, SHA-256 `d7bec9df…34186`) and `ghidradroid-debug-apk` (artifact zip digest `0636a093…1dec8`, APK 3,342,111 bytes, SHA-256 `aee0886b…1053d`, cert `dcc2a148…0a24`, versionCode 11 / `0.7.0-alpha`, embedded web build `d7bec9df…34186`) artifacts verified
+- [x] Publish the v0.7.0-alpha alpha release as a full release ([v0.7.0-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.0-alpha), release id `492369481`, `prerelease: false`, marked latest); `Release APK` run `50993235393` attached `GhidraDroid-debug.apk` (asset id `920046121`, 3,342,111 bytes, SHA-256 `aee0886b…1053d`, GitHub asset digest `sha256:aee0886b…1053d`, byte-identical to the CI APK) and no other asset
+- [ ] Install and test on a physical device
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery
