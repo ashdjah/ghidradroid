@@ -1,0 +1,34 @@
+name: Apply release notes rule
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch AGENTS.md and remove this workflow
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('AGENTS.md')
+          s = p.read_text(encoding='utf-8')
+          old = '- Sürüm dokümanları: `docs/VERIFICATION.md` yalnızca gerçekten doğrulananları listeler; cihazda test edilemeyenler "Not checked yet" altında kalır.'
+          add = '\n- Release başlığı ve notları İngilizce yazılır; notların sonunda kısa bir `## Türkçe özet` bölümü bulunur (kullanıcı kuralı; v0.7.7-alpha ve sonrası release\'ler bu biçimde).'
+          if add.strip() in s:
+              print('already applied')
+          else:
+              if old not in s:
+                  raise SystemExit('anchor not found')
+              p.write_text(s.replace(old, old + add, 1), encoding='utf-8')
+          w = Path('.github/workflows/apply-agents-rule.yml')
+          if w.exists():
+              w.unlink()
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'nothing to commit'; exit 0; fi
+          git commit -m 'Document English release notes with Turkish summary rule'
+          git push
