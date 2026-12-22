@@ -290,6 +290,8 @@ Patch alpha on top of v0.7.3-alpha. Published as a full GitHub release (not mark
 
 ### Repository
 - [x] Bump version to 0.7.4-alpha, versionCode 15 (same stable update signing key; updatable over v0.7.3-alpha)
+- [x] CI run `51063389070` passed (commit `3f2de459`); `ghidradroid-web` (artifact zip digest `052c26d8…06bb9`, `index.html` 5,804,601 bytes, SHA-256 `50893b43…1f345`) and `ghidradroid-debug-apk` (artifact zip digest `3df84299…d65fe`, APK 3,355,159 bytes, SHA-256 `2592062d…85398`, cert `dcc2a148…0a24`, versionCode 15 / `0.7.4-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `50893b43…1f345`, `mipmap-anydpi-v26` + `mipmap-anydpi-v33` icon resources present) artifacts verified
+- [x] Publish the v0.7.4-alpha release as a full release ([v0.7.4-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.4-alpha), release id `492852322`, `prerelease: false`, marked latest); `Release APK` run `51064181909` attached `GhidraDroid-debug.apk` (asset id `921666475`, 3,355,159 bytes, SHA-256 `2592062d…85398`, GitHub asset digest `sha256:2592062d…85398`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.3-alpha — Yeni logo
