@@ -24,5 +24,5 @@ if os.path.exists('.sync/ready'):
 subprocess.run(['git', 'add', '-A'], check=True)
 subprocess.run(['git', 'config', 'user.name', 'github-actions[bot]'], check=True)
 subprocess.run(['git', 'config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com'], check=True)
-subprocess.run(['git', 'commit', '-m', 'Decode DER keys and certificates; prepare v0.7.1-alpha'], check=True)
+subprocess.run(['git', 'commit', '-m', 'Apply pending sync patch'], check=True)
 subprocess.run(['git', 'push', 'origin', 'HEAD:main'], check=True)
