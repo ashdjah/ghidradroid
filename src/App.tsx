@@ -7,7 +7,7 @@ import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
 import { analyzeSource, formatBytes, type Project } from './core/analyze';
 import { base64ToBytes } from './core/bytes';
 import { fileSource, nativeSource, type AndroidFileBridge } from './core/platform-source';
-import { UPDATE_CHECK_TIMEOUT_MS, checkForUpdate, type UpdateInfo } from './core/update-check';
+import { UPDATE_CHECK_TIMEOUT_MS, checkForUpdate, checkForUpdateResult, type UpdateInfo } from './core/update-check';
 import {
   createUpdateErrorState, formatDownloadProgress, formatVerifySummary, parseInstallResult, parseUninstallResult,
   parseUpdateState, type UpdateState,
@@ -116,6 +116,7 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updateChecking, setUpdateChecking] = useState(false);
   const [otaState, setOtaState] = useState<UpdateState | null>(null);
   const [otaNote, setOtaNote] = useState<string | null>(null);
   const otaAutoInstallRef = useRef(false);
@@ -147,6 +148,31 @@ export default function App() {
       controller.abort();
     };
   }, []);
+
+  // Manual re-check from the top-right menu; reports the result in a toast.
+  const recheckUpdate = useCallback(() => {
+    if (updateChecking) return;
+    setUpdateChecking(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), UPDATE_CHECK_TIMEOUT_MS);
+    void checkForUpdateResult(__APP_VERSION__, fetch, controller.signal).then((result) => {
+      window.clearTimeout(timer);
+      setUpdateChecking(false);
+      setMenuOpen(false);
+      if (!result.ok) {
+        setToast({ msg: t('app.update.checkFailed'), kind: 'err' });
+      } else if (result.info) {
+        setUpdate(result.info);
+        setUpdateDismissed(false);
+        setOtaState(null);
+        setOtaNote(null);
+        otaAutoInstallRef.current = false;
+        setToast({ msg: t('app.update.checkFound', { tag: result.info.tag }), kind: 'ok' });
+      } else {
+        setToast({ msg: t('app.update.upToDate', { version: __APP_VERSION__ }), kind: 'ok' });
+      }
+    });
+  }, [updateChecking, t]);
 
   const launchUpdateInstaller = useCallback(() => {
     const result = parseInstallResult(window.AndroidBridge?.installUpdate?.());
@@ -534,6 +560,10 @@ export default function App() {
                     <Cpu size={15} /> {t('app.menu.demoElf')}
                   </button>
                   <div className="menu-sep" />
+                  <button type="button" className="menu-item" role="menuitem" onClick={recheckUpdate} disabled={updateChecking}>
+                    <RefreshCw size={15} className={updateChecking ? 'spin' : undefined} />
+                    {updateChecking ? t('app.menu.checkingUpdate') : t('app.menu.checkUpdate')}
+                  </button>
                   <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
                     <BookOpen size={15} /> {t('app.menu.about')}
                   </button>

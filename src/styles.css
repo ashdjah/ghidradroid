@@ -293,6 +293,8 @@ kbd {
 .menu-item svg { color: var(--muted); flex: none; }
 .menu-item:hover { background: var(--hover); color: var(--text); }
 .menu-item:hover svg { color: var(--accent); }
+.menu-item:disabled { opacity: 0.65; cursor: default; }
+.menu-item:disabled:hover { background: none; color: var(--text-2); }
 .menu-item.danger:hover { color: var(--red); }
 .menu-item.danger:hover svg { color: var(--red); }
 .menu-sep { height: 1px; background: var(--border-soft); margin: 4px 2px; }
@@ -733,3 +735,7 @@ button.tree-row:hover { background: var(--hover); color: var(--text); }
 .stat-label { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
 .stat-value { font-size: 17px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
 .stat-hint { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 720px) {
+  .menu-item { min-height: 48px; }
+}

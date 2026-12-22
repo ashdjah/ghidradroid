@@ -3,6 +3,7 @@ import {
   MAX_UPDATE_APK_BYTES,
   RELEASES_API_URL,
   checkForUpdate,
+  checkForUpdateResult,
   compareReleaseVersions,
   isAllowedDownloadUrl,
   isAllowedReleaseUrl,
@@ -219,5 +220,32 @@ describe('checkForUpdate', () => {
 
     const badJson = (async () => new Response('not json', { status: 200 })) as typeof fetch;
     expect(await checkForUpdate('0.4.2-wip', badJson)).toBeNull();
+  });
+});
+
+describe('checkForUpdateResult', () => {
+  it('reports a successful check with no newer release', async () => {
+    const fakeFetch = (async () => new Response(JSON.stringify([release('v0.4.2-wip')]), { status: 200 })) as typeof fetch;
+    expect(await checkForUpdateResult('0.4.2-wip', fakeFetch)).toEqual({ ok: true, info: null });
+  });
+
+  it('reports a successful check with the newer release', async () => {
+    const fakeFetch = (async () => new Response(JSON.stringify([release('v0.5.0-wip')]), { status: 200 })) as typeof fetch;
+    const result = await checkForUpdateResult('0.4.2-wip', fakeFetch);
+    expect(result.ok).toBe(true);
+    expect(result.info?.tag).toBe('v0.5.0-wip');
+  });
+
+  it('reports a failed check on rate limits, offline failures and bad JSON', async () => {
+    const limited = (async () => new Response('rate limited', { status: 403 })) as typeof fetch;
+    expect(await checkForUpdateResult('0.4.2-wip', limited)).toEqual({ ok: false, info: null });
+
+    const offline = (async () => {
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    expect(await checkForUpdateResult('0.4.2-wip', offline)).toEqual({ ok: false, info: null });
+
+    const badJson = (async () => new Response('not json', { status: 200 })) as typeof fetch;
+    expect(await checkForUpdateResult('0.4.2-wip', badJson)).toEqual({ ok: false, info: null });
   });
 });

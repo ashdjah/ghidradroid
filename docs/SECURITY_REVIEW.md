@@ -152,6 +152,15 @@ Where: `src/core/decoder-der.ts`, `src/core/decoder.ts`, `src/i18n/decoder-text.
 - Candidate filters reduce false positives: identifier-like strings (fully alphabetic, SCREAMING_SNAKE, lower_snake, CamelCase, hyphenated names), UUIDs and Base64 alphabet tables are excluded from Base64 candidates; unpadded Base64URL 16/20/32/64-byte tokens are classified as hash-shaped (the scanner still shows MD5/SHA-1/SHA-256 detections where applicable).
 - Residual risk: the DER reader is heuristic recognition, not a full X.509 validator (no certificate chain or signature verification, no name constraints); OIDs outside the supported set are shown generically or skipped, and unusual encodings (multi-byte tags, BER indefinite length, encrypted PKCS#8 with a non-empty algorithm) are not decoded. Counting unpadded Base64URL 32-byte tokens as hash-shaped can hide an unencoded 32-byte random blob from the undecoded list; padded or non-32-byte blob candidates still surface as unresolved. The underlying heuristic limits (25 unresolved records, 120 recorded items) are unchanged.
 
+## v0.7.6-alpha — Güncellemeyi elle denetle (manual update re-check)
+
+Where: `src/core/update-check.ts`, `src/App.tsx`, `src/i18n/messages/app.ts`, `src/styles.css`, `tests/update-check.test.ts`.
+
+- The top-right `…` menu gets a `Check for updates` / `Güncellemeyi denetle` item that repeats the existing release check on demand: one anonymous HTTPS GET to the same `https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20` endpoint, same headers, same 8 s timeout, same `connect-src https://api.github.com` CSP. No new network destination, permission or dependency.
+- The response is parsed by the same `pickNewestRelease` and URL allowlists as the launch check. The item only changes UI state: a newer release re-opens the update banner (the user still has to tap `Download and update`; nothing is downloaded or installed automatically) and shows a toast; no newer release or a failed request shows a plain-text toast.
+- The launch check keeps its silent failure behaviour; the manual check reports a failure only because the user asked for it. Toast and banner text are React-rendered plain text; the release tag comes from the parsed release list.
+- Residual risk: none new. The user can trigger the anonymous GitHub API request more often; GitHub rate limits still apply and excess requests simply fail with the network-error toast.
+
 ## v0.7.5-alpha — Kaldır ve kur (uninstall and install)
 
 Where: `android/app/src/main/java/com/ghidradroid/app/UpdateManager.kt`, `MainActivity.kt`, `src/core/update-ota.ts`, `src/core/platform-source.ts`, `src/App.tsx`, `src/ui/AboutDialog.tsx`, `src/i18n/messages/{app,strings}.ts`, `src/styles.css`, `src/styles-code.css`.

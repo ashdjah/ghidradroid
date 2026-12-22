@@ -139,12 +139,19 @@ export function pickNewestRelease(payload: unknown, currentVersion: string): Upd
   return best ? best.info : null;
 }
 
-/** Offline, rate-limited, aborted or malformed responses give no notice (null), not an error. */
-export async function checkForUpdate(
+export interface UpdateCheckResult {
+  /** False when the request failed (offline, rate limit, timeout, bad JSON). */
+  ok: boolean;
+  /** Newer release, or null when the app is current or the check failed. */
+  info: UpdateInfo | null;
+}
+
+/** Like `checkForUpdate`, but tells a failed request apart from "no newer release". */
+export async function checkForUpdateResult(
   currentVersion: string,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
-): Promise<UpdateInfo | null> {
+): Promise<UpdateCheckResult> {
   try {
     const response = await fetchImpl(RELEASES_API_URL, {
       method: 'GET',
@@ -152,11 +159,20 @@ export async function checkForUpdate(
       cache: 'no-store',
       signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) return { ok: false, info: null };
     const payload: unknown = await response.json();
-    return pickNewestRelease(payload, currentVersion);
+    return { ok: true, info: pickNewestRelease(payload, currentVersion) };
   } catch {
-    // Offline, blocked, timed out or bad JSON: stay silent, show no notice.
-    return null;
+    // Offline, blocked, timed out or bad JSON.
+    return { ok: false, info: null };
   }
+}
+
+/** Offline, rate-limited, aborted or malformed responses give no notice (null), not an error. */
+export async function checkForUpdate(
+  currentVersion: string,
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<UpdateInfo | null> {
+  return (await checkForUpdateResult(currentVersion, fetchImpl, signal)).info;
 }

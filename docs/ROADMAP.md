@@ -278,6 +278,24 @@ Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not mark
 - [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.7.6-alpha — Güncellemeyi elle denetle
+
+Patch alpha on top of v0.7.5-alpha. Adds a `Güncellemeyi denetle` / `Check for updates` item to the top-right `…` menu that repeats the update check on demand and reports the result. No new permission, dependency or network destination.
+
+### Top-right menu: check for updates
+- [x] `src/core/update-check.ts`: `UpdateCheckResult` and `checkForUpdateResult` tell a failed request apart from "no newer release"; `checkForUpdate` delegates to it and keeps the silent launch behaviour
+- [x] `src/App.tsx`: `recheckUpdate` runs one request with the existing 8 s timeout, closes the menu and shows a toast (`app.update.checkFound`, `app.update.upToDate`, `app.update.checkFailed`); a found release re-opens the update banner and resets stale OTA state; the menu item is disabled with `app.menu.checkingUpdate` while the check runs; TR/EN strings `app.menu.checkUpdate`, `app.menu.checkingUpdate`, `app.update.*`
+- [x] `src/styles.css`: disabled menu-item style; menu items are 48 px high at ≤720 px
+- [x] `tests/update-check.test.ts`: `checkForUpdateResult` tests (ok with no newer release, ok with a newer release, failed check on 403/offline/bad JSON); 13 files, 73 tests
+- [x] Preview browser check (preview host, version `0.7.6-alpha`, mocked releases API): launch check returned `[]` with no banner; menu showed `Check for updates`; newer release → toast `Update found: v0.7.7-alpha` and banner `Update available: v0.7.7-alpha`; up to date → toast `You are on the latest version: 0.7.6-alpha`; HTTP 500 → error toast `Could not check for updates: network error`; at 390 px menu items 204×48 px, no overflow; screenshot `shots/v076-menu-390.png`
+- [ ] Verify the menu item on a physical device
+
+### Repository
+- [x] Bump version to 0.7.6-alpha, versionCode 17 (same stable update signing key; updatable over v0.7.5-alpha)
+- [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (13 files, 73 tests), `npm run build` (`dist/index.html` 5,808,562 bytes, SHA-256 `298d410d…16a2d`), `./android/build-apk.sh` (3,359,571 bytes, SHA-256 `392c68ea…eb5da`, default debug key, versionCode 17 / `0.7.6-alpha`, dex methods present, embedded web matches)
+- [ ] CI run, artifact verification, release publication and `Release APK` asset (added after publication)
+- [ ] Install and test on a physical device
+
 ## v0.7.5-alpha — Kaldır ve kur düğmesi
 
 Patch alpha on top of v0.7.4-alpha. Adds a third update-banner button that saves the verified APK to Downloads and opens the system uninstall screen, plus the running app version in the About dialog. No new permission, dependency or network use.
