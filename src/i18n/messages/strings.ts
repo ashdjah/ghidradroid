@@ -47,6 +47,7 @@ export const tr = {
   'search.resultCount': '{count} sonuç',
 
   'about.subtitle': 'Bağımsız, cihazda çalışan tersine mühendislik tezgahı',
+  'about.version': 'Sürüm {version}',
   'about.closeAria': 'Kapat',
   'about.noticeTitle': 'Bağımsız proje bildirimi',
   'about.noticePara1':
@@ -124,6 +125,7 @@ export const en: { [K in keyof typeof tr]: string } = {
   'search.resultCount': '{count} results',
 
   'about.subtitle': 'Independent, on-device reverse engineering workbench',
+  'about.version': 'Version {version}',
   'about.closeAria': 'Close',
   'about.noticeTitle': 'Independent project notice',
   'about.noticePara1':

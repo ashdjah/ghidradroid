@@ -2,14 +2,18 @@ package com.ghidradroid.app
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -139,6 +143,153 @@ internal class UpdateManager(private val activity: Activity) {
             JSONObject().put("status", "error").put("error", error).toString()
         } else {
             JSONObject().put("status", "started").toString()
+        }
+    }
+
+    /**
+     * Saves the downloaded, verified APK to public Downloads and opens the system
+     * uninstall screen. After the user confirms, the app is removed; the saved APK
+     * can then be installed from Downloads. On Android 8–9 the system save dialog
+     * picks the location first (no storage permission is requested).
+     */
+    fun uninstallAndInstall(): String {
+        val target = synchronized(lock) {
+            if (state.status != "done") {
+                return JSONObject().put("status", "error").put("error", "İndirilmiş APK yok").toString()
+            }
+            val file = File(updatesDir(), APK_NAME)
+            if (!file.isFile) {
+                return JSONObject().put("status", "error").put("error", "APK bulunamadı").toString()
+            }
+            file
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val savedName = saveToDownloads(target)
+                ?: return JSONObject().put("status", "error").put("error", "APK İndirilenler'e kaydedilemedi").toString()
+            return openUninstallScreen(savedName)
+        }
+        return launchSaveDialog()
+    }
+
+    /** Result of the system save dialog (Android 8–9): copy the APK, then open the uninstall screen. */
+    fun onSaveApkResult(saved: Boolean, uri: Uri?) {
+        if (!saved || uri == null) return
+        Thread({
+            val target = File(updatesDir(), APK_NAME)
+            val savedName = try {
+                if (!target.isFile) {
+                    null
+                } else {
+                    val out = activity.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Çıktı akışı açılamadı")
+                    out.use { output -> target.inputStream().use { input -> input.copyTo(output) } }
+                    queryDisplayName(uri) ?: APK_NAME
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Could not save the update APK", t)
+                null
+            }
+            if (savedName != null) {
+                openUninstallScreen(savedName)
+            } else {
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "APK kaydedilemedi", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "ghidradroid-save-apk").start()
+    }
+
+    private fun launchSaveDialog(): String {
+        val launchError = AtomicReference<String?>(null)
+        val done = CountDownLatch(1)
+        activity.runOnUiThread {
+            try {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = APK_MIME
+                    putExtra(Intent.EXTRA_TITLE, APK_NAME)
+                }
+                activity.startActivityForResult(intent, REQ_SAVE_APK)
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not open the save dialog", e)
+                launchError.set(e.message ?: "Kaydetme ekranı açılamadı")
+            } finally {
+                done.countDown()
+            }
+        }
+        done.await(2, TimeUnit.SECONDS)
+        val error = launchError.get()
+        return if (error != null) {
+            JSONObject().put("status", "error").put("error", error).toString()
+        } else {
+            JSONObject().put("status", "saving").toString()
+        }
+    }
+
+    /** Copies the verified APK into public Downloads (Android 10+); returns the saved display name. */
+    private fun saveToDownloads(source: File): String? {
+        val resolver = activity.contentResolver
+        var uri: Uri? = null
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, APK_NAME)
+                put(MediaStore.MediaColumns.MIME_TYPE, APK_MIME)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("İndirilenler klasörü açılamadı")
+            val out = resolver.openOutputStream(uri) ?: throw IllegalStateException("Çıktı akışı açılamadı")
+            out.use { output -> source.inputStream().use { input -> input.copyTo(output) } }
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+            queryDisplayName(uri) ?: APK_NAME
+        } catch (t: Throwable) {
+            Log.e(TAG, "Could not save the update APK to Downloads", t)
+            if (uri != null) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not remove the partial download entry", e)
+                }
+            }
+            null
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        try {
+            activity.contentResolver.query(
+                uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null
+            )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun openUninstallScreen(savedName: String): String {
+        val launchError = AtomicReference<String?>(null)
+        val done = CountDownLatch(1)
+        activity.runOnUiThread {
+            try {
+                Toast.makeText(
+                    activity,
+                    "APK İndirilenler'e kaydedildi: $savedName",
+                    Toast.LENGTH_LONG
+                ).show()
+                activity.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${activity.packageName}")))
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not open the uninstall screen", e)
+                launchError.set(e.message ?: "Kaldırma ekranı açılamadı")
+            } finally {
+                done.countDown()
+            }
+        }
+        done.await(2, TimeUnit.SECONDS)
+        val error = launchError.get()
+        return if (error != null) {
+            JSONObject().put("status", "error").put("error", error).toString()
+        } else {
+            JSONObject().put("status", "started").put("savedName", savedName).toString()
         }
     }
 
@@ -320,8 +471,10 @@ internal class UpdateManager(private val activity: Activity) {
     }
 
     companion object {
+        const val REQ_SAVE_APK = 1002
         private const val TAG = "GhidraDroid"
         private const val APK_NAME = "GhidraDroid-debug.apk"
+        private const val APK_MIME = "application/vnd.android.package-archive"
         private const val MAX_APK_BYTES = 64L * 1024 * 1024
         private const val MAX_REDIRECTS = 5
         private const val PINNED_CERT_SHA256 =

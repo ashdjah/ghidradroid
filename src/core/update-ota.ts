@@ -31,8 +31,15 @@ export interface InstallResult {
   error: string | null;
 }
 
+export interface UninstallResult {
+  status: 'started' | 'saving' | 'error';
+  savedName: string | null;
+  error: string | null;
+}
+
 const PHASES: readonly string[] = ['idle', 'downloading', 'verifying', 'done', 'error'];
 const INSTALL_STATUSES: readonly string[] = ['started', 'permission', 'error'];
+const UNINSTALL_STATUSES: readonly string[] = ['started', 'saving', 'error'];
 
 function boolOrNull(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
@@ -88,6 +95,25 @@ export function parseInstallResult(raw: string | null | undefined): InstallResul
     };
   } catch {
     // Not JSON: treat as missing result.
+    return null;
+  }
+}
+
+/** Parses the JSON returned by AndroidBridge.uninstallAndInstall(); bad input gives null. */
+export function parseUninstallResult(raw: string | null | undefined): UninstallResult | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.status !== 'string' || !UNINSTALL_STATUSES.includes(obj.status)) return null;
+    return {
+      status: obj.status as UninstallResult['status'],
+      savedName: stringOrNull(obj.savedName),
+      error: stringOrNull(obj.error),
+    };
+  } catch {
+    // Not JSON: treat as missing state.
     return null;
   }
 }

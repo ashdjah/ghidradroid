@@ -278,6 +278,25 @@ Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not mark
 - [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.7.5-alpha — Kaldır ve kur düğmesi
+
+Patch alpha on top of v0.7.4-alpha. Adds a third update-banner button that saves the verified APK to Downloads and opens the system uninstall screen, plus the running app version in the About dialog. No new permission, dependency or network use.
+
+### Update banner: Kaldır ve kur
+- [x] `UpdateManager.kt`: `uninstallAndInstall()` requires the verified download (`done`), copies the cached APK to public Downloads via `MediaStore.Downloads` on Android 10+ (display name `GhidraDroid-debug.apk`, `IS_PENDING`, actual saved name read back) and uses `ACTION_CREATE_DOCUMENT` (SAF) on Android 8–9; then opens `Intent.ACTION_DELETE` (`package:com.ghidradroid.app`) with a Toast; Android kills the app on uninstall, so the reinstall is a manual tap in Downloads (no background helper, no silent self-uninstall)
+- [x] `MainActivity.kt`: bridge `uninstallAndInstall()` and `onActivityResult` routing for the save-dialog request code; no new permission (`INTERNET` + `REQUEST_INSTALL_PACKAGES` unchanged)
+- [x] `src/core/update-ota.ts`: `UninstallResult` / `parseUninstallResult`; `platform-source.ts` bridge type; `App.tsx`: third banner button `Kaldır ve kur` / `Uninstall and install` (only after `done`) with saved/pick/error notes; TR/EN `app.ota.*` strings
+- [x] `AboutDialog.tsx`: running app version (`about.version`, `__APP_VERSION__`) so the installed version can be told apart from the banner's update version
+- [x] Styles: `.update-banner-uninstall`; mobile actions wrap and the three buttons are 48 px high
+- [x] Preview browser check (preview host, version `0.7.5-alpha`, mocked newer release and mocked `AndroidBridge`): third button appears after the mocked download completes, calls `uninstallAndInstall` once, and the status line shows the saved-APK instruction; at 390 px buttons 88/150/118×48 px and at 360 px 78/140/108×48 px, no overflow; About shows `Version 0.7.5-alpha`; no page errors
+- [ ] Verify `Kaldır ve kur` on a physical device (MediaStore save, Android 8–9 save dialog, uninstall screen, reinstall from Downloads)
+
+### Repository
+- [x] Bump version to 0.7.5-alpha, versionCode 16 (same stable update signing key; updatable over v0.7.4-alpha)
+- [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (13 files, 70 tests), `npm run build` (`dist/index.html` 5,807,069 bytes, SHA-256 `b25abf92…247b1`), `./android/build-apk.sh` (3,359,151 bytes, SHA-256 `4d111e2d…5c7d7`, default debug key, versionCode 16 / `0.7.5-alpha`, dex methods present, embedded web matches)
+- [ ] CI run, artifact verification, release publication and `Release APK` asset (added after publication)
+- [ ] Install and test on a physical device
+
 ## v0.7.4-alpha — Launcher icon latest fix
 
 Patch alpha on top of v0.7.3-alpha. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Splits the adaptive launcher icon into the standard API layout and bumps the version so launchers refresh the icon. No functional, permission or dependency changes.

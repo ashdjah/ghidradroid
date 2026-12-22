@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, KeyRound, LayoutDashboard, Lock, MoreHorizontal,
-  PanelLeft, Search, ShieldAlert, Smartphone, Type, Upload, X,
+  PanelLeft, RefreshCw, Search, ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
 import { analyzeSource, formatBytes, type Project } from './core/analyze';
@@ -9,8 +9,8 @@ import { base64ToBytes } from './core/bytes';
 import { fileSource, nativeSource, type AndroidFileBridge } from './core/platform-source';
 import { UPDATE_CHECK_TIMEOUT_MS, checkForUpdate, type UpdateInfo } from './core/update-check';
 import {
-  createUpdateErrorState, formatDownloadProgress, formatVerifySummary, parseInstallResult, parseUpdateState,
-  type UpdateState,
+  createUpdateErrorState, formatDownloadProgress, formatVerifySummary, parseInstallResult, parseUninstallResult,
+  parseUpdateState, type UpdateState,
 } from './core/update-ota';
 import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
 import { sha256SourceHex, virustotalFileUrl } from './core/virustotal';
@@ -158,6 +158,19 @@ export default function App() {
       setOtaNote(t('app.ota.notePermission'));
     } else {
       setOtaNote(result.error ? t('app.ota.noteOpenFailedWith', { error: result.error }) : t('app.ota.noteOpenFailed'));
+    }
+  }, [t]);
+
+  const launchUninstallAndInstall = useCallback(() => {
+    const result = parseUninstallResult(window.AndroidBridge?.uninstallAndInstall?.());
+    if (!result) {
+      setOtaNote(t('app.ota.noteUninstallFailed'));
+    } else if (result.status === 'error') {
+      setOtaNote(result.error ? t('app.ota.noteUninstallFailedWith', { error: result.error }) : t('app.ota.noteUninstallFailed'));
+    } else if (result.status === 'saving') {
+      setOtaNote(t('app.ota.noteUninstallSaving'));
+    } else {
+      setOtaNote(t('app.ota.noteUninstallStarted', { name: result.savedName ?? 'GhidraDroid-debug.apk' }));
     }
   }, [t]);
 
@@ -555,6 +568,16 @@ export default function App() {
                 >
                   <Download size={14} />
                   {otaButtonLabel}
+                </button>
+              )}
+              {canOta && otaState?.status === 'done' && bridge?.uninstallAndInstall && (
+                <button
+                  type="button"
+                  className="btn update-banner-uninstall"
+                  onClick={launchUninstallAndInstall}
+                >
+                  <RefreshCw size={14} />
+                  {t('app.ota.uninstallAndInstall')}
                 </button>
               )}
               <a

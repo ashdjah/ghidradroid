@@ -4,6 +4,7 @@ import {
   formatDownloadProgress,
   formatVerifySummary,
   parseInstallResult,
+  parseUninstallResult,
   parseUpdateState,
   type UpdateState,
 } from '../src/core/update-ota';
@@ -82,6 +83,23 @@ describe('native update state parsing', () => {
     expect(parseInstallResult('{"status":"weird"}')).toBeNull();
     expect(parseInstallResult('not json')).toBeNull();
     expect(parseInstallResult(null)).toBeNull();
+  });
+
+  it('parses uninstall-and-install results and rejects bad input', () => {
+    expect(parseUninstallResult('{"status":"started","savedName":"GhidraDroid-debug.apk"}')).toEqual({
+      status: 'started',
+      savedName: 'GhidraDroid-debug.apk',
+      error: null,
+    });
+    expect(parseUninstallResult('{"status":"saving"}')).toEqual({ status: 'saving', savedName: null, error: null });
+    expect(parseUninstallResult('{"status":"error","error":"boom"}')).toEqual({
+      status: 'error',
+      savedName: null,
+      error: 'boom',
+    });
+    expect(parseUninstallResult('{"status":"weird"}')).toBeNull();
+    expect(parseUninstallResult('not json')).toBeNull();
+    expect(parseUninstallResult(null)).toBeNull();
   });
 });
 

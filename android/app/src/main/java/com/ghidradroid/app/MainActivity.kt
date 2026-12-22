@@ -243,6 +243,8 @@ updateManager.start(url, sha256, size)
 fun getUpdateState(): String = updateManager.stateJson()
 @JavascriptInterface
 fun installUpdate(): String = updateManager.install()
+@JavascriptInterface
+fun uninstallAndInstall(): String = updateManager.uninstallAndInstall()
 }
 private fun isAllowedExternalUrl(url: String): Boolean {
 val uri = Uri.parse(url)
@@ -273,6 +275,10 @@ false
 @Deprecated("Deprecated in Java")
 override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
 super.onActivityResult(requestCode, resultCode, data)
+if (requestCode == UpdateManager.REQ_SAVE_APK) {
+updateManager.onSaveApkResult(resultCode == RESULT_OK, data?.data)
+return
+}
 if (requestCode != REQ_PICK_FILE) return
 val uri = if (resultCode == RESULT_OK) data?.data else null
 val callback = filePathCallback

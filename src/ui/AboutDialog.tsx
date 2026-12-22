@@ -39,6 +39,7 @@ export default function AboutDialog({ open, onClose }: Props) {
             <div>
               <h2 id="about-title">GhidraDroid <span className="wip-badge">ALPHA</span></h2>
               <p>{t('about.subtitle')}</p>
+              <p className="about-version">{t('about.version', { version: __APP_VERSION__ })}</p>
             </div>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t('about.closeAria')}><X size={18} /></button>

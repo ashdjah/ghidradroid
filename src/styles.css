@@ -236,7 +236,7 @@ kbd {
 .update-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .update-banner-text strong { color: var(--accent-strong); font-weight: 650; }
 .update-banner-actions { flex: none; display: flex; align-items: center; gap: 8px; }
-.update-banner-ota, .update-banner-link {
+.update-banner-ota, .update-banner-link, .update-banner-uninstall {
   height: 36px;
   padding: 0 12px;
   text-decoration: none;
@@ -253,9 +253,9 @@ kbd {
   .update-banner-main { flex-wrap: wrap; gap: 6px 8px; }
   .update-banner-text { order: 1; flex: 1 1 auto; }
   .update-banner .update-banner-close { order: 2; width: 48px; height: 48px; }
-  .update-banner-actions { order: 3; flex: 1 1 100%; }
-  .update-banner-ota, .update-banner-link { flex: 1 1 0; min-width: 0; height: 48px; padding: 0 8px; gap: 4px; }
-  .update-banner-link svg { display: none; }
+  .update-banner-actions { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
+  .update-banner-ota, .update-banner-link, .update-banner-uninstall { flex: 1 1 auto; min-width: 0; height: 48px; padding: 0 8px; gap: 4px; }
+  .update-banner-link svg, .update-banner-uninstall svg { display: none; }
 }
 
 .sidebar-toggle { display: none; }

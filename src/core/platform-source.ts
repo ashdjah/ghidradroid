@@ -12,6 +12,7 @@ export interface AndroidFileBridge {
   startUpdateDownload?: (url: string, sha256: string, size: number) => string | null;
   getUpdateState?: () => string | null;
   installUpdate?: () => string | null;
+  uninstallAndInstall?: () => string | null;
 }
 
 const CHUNK_BYTES = 256 * 1024;
