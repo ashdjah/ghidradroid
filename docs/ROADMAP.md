@@ -278,6 +278,26 @@ Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not mark
 - [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.7.7-alpha — Simge seçici (Yeni hex / Klasik)
+
+Patch alpha on top of v0.7.6-alpha. Adds an in-app launcher icon chooser: the default is the glossy blue hex; the old blue-chevron/white-slash icon is an opt-in `Classic` option. No new permission, dependency or network use.
+
+### Launcher icon chooser
+- [x] `AndroidManifest.xml`: `MainActivity` no longer carries the MAIN/LAUNCHER filter; two exported `<activity-alias>` entries target it: `.MainActivityDefault` (enabled, `@mipmap/ic_launcher`) and `.MainActivityClassic` (disabled, `@mipmap/ic_launcher_classic`)
+- [x] Classic icon resources restored from the v0.7.2-alpha artwork as opt-in files: `res/drawable/ic_launcher_classic_{foreground,monochrome}.xml`, `res/mipmap-anydpi-v26/ic_launcher_classic.xml`, `res/mipmap-anydpi-v33/ic_launcher_classic.xml`, `@color/icon_classic_bg` (`#000000`); default glossy hex resources unchanged
+- [x] `IconSwitcher.kt`: `current()` reads the classic alias state; `apply(style)` accepts only `default`/`classic`, enables the wanted alias before disabling the other with `DONT_KILL_APP`, logs and returns `false` on failure; bridge methods `getIconStyle` / `setIconStyle` in `MainActivity.kt`
+- [x] `src/core/icon-style.ts` (`normalizeIconStyle`), `AndroidFileBridge` types, `src/ui/Brand.tsx` (`BrandClassicMark` preview), `src/ui/IconDialog.tsx` (radiogroup dialog, previews, check marks, Escape/backdrop close), `src/App.tsx` (`…` menu `Simgeyi değiştir` item only when the bridge has both methods; toast + state), `src/i18n/messages/app.ts` (TR/EN `app.menu.icon`, `app.icon.*`), `src/styles-code.css` (icon options, 48 px close button on phones)
+- [x] `tests/icon-style.test.ts`: accepts only `default`/`classic`; rejects missing, empty, case-mismatched, padded and boolean bridge values (14 files, 75 tests)
+- [x] Preview browser check (preview host, version `0.7.7-alpha`, mocked `AndroidBridge` and releases API): EN and TR menu and dialog, `New hex` default, switching to `Classic` and back calls the bridge and updates the check mark and toast, a failed switch shows the error toast and keeps the selection, Escape closes, the item is hidden without the bridge, no overflow at 390/360 px (close button 48×48 px); screenshots `shots/v077-icon-{390,360}.png`
+- [ ] Verify the alias switch on a device or emulator (switch to Classic and back, app stays alive, one launcher entry, upgrade from v0.7.6-alpha, home-screen shortcut, HyperOS cache behaviour)
+
+### Repository
+- [x] Bump version to 0.7.7-alpha, versionCode 18 (same stable update signing key; updatable over v0.7.6-alpha)
+- [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (14 files, 75 tests), `npm run build` (`dist/index.html` 5,814,363 bytes, SHA-256 `15de99cb…4f1ad`), clean `./android/build-apk.sh` (3,365,699 bytes, SHA-256 `f27734ce…74d22`, default debug key, versionCode 18 / `0.7.7-alpha`, manifest aliases/icons and dex methods present, embedded web matches)
+- [x] CI run `51133968815` passed (commit `b694c809`); `ghidradroid-web` (artifact zip digest `12028b3a…3b8a6`, `index.html` 5,814,401 bytes, SHA-256 `b5e51fa8…30406`) and `ghidradroid-debug-apk` (artifact zip digest `30c47c88…703a`, APK 3,365,711 bytes, SHA-256 `b769c988…8d3e`, cert `dcc2a148…0a24`, versionCode 18 / `0.7.7-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, alias entries and classic icon resources present, dex methods present, embedded web build `b5e51fa8…30406`) artifacts verified
+- [x] Publish the v0.7.7-alpha alpha release as a full release ([v0.7.7-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.7-alpha), release id `493319811`, `prerelease: false`, marked latest); `Release APK` run `51134610083` attached `GhidraDroid-debug.apk` (asset id `923206417`, 3,365,711 bytes, SHA-256 `b769c988…8d3e`, GitHub asset digest `sha256:b769c988…8d3e`, byte-identical to the CI APK) and no other asset
+- [ ] Install and test on a physical device
+
 ## v0.7.6-alpha — Güncellemeyi elle denetle
 
 Patch alpha on top of v0.7.5-alpha. Adds a `Güncellemeyi denetle` / `Check for updates` item to the top-right `…` menu that repeats the update check on demand and reports the result. No new permission, dependency or network destination.
