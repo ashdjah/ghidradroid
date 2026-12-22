@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, KeyRound, LayoutDashboard, Lock, MoreHorizontal,
-  PanelLeft, RefreshCw, Search, ShieldAlert, Smartphone, Type, Upload, X,
+  PanelLeft, Palette, RefreshCw, Search, ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
 import { analyzeSource, formatBytes, type Project } from './core/analyze';
@@ -12,6 +12,7 @@ import {
   createUpdateErrorState, formatDownloadProgress, formatVerifySummary, parseInstallResult, parseUninstallResult,
   parseUpdateState, type UpdateState,
 } from './core/update-ota';
+import { normalizeIconStyle, type IconStyle } from './core/icon-style';
 import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
 import { sha256SourceHex, virustotalFileUrl } from './core/virustotal';
 import type { DecodeProgress } from './core/decoder';
@@ -29,6 +30,7 @@ import DecoderView from './ui/DecoderView';
 import type { VirusTotalLinkState } from './ui/VirusTotalLinks';
 import SearchOverlay from './ui/SearchOverlay';
 import AboutDialog from './ui/AboutDialog';
+import IconDialog from './ui/IconDialog';
 
 type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex';
 
@@ -114,6 +116,8 @@ export default function App() {
   const [vtError, setVtError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [iconOpen, setIconOpen] = useState(false);
+  const [iconStyle, setIconStyle] = useState<IconStyle>('default');
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -173,6 +177,32 @@ export default function App() {
       }
     });
   }, [updateChecking, t]);
+
+  // Launcher icon chooser (Android only): reads the current activity-alias and switches it through the bridge.
+  const openIconDialog = useCallback(() => {
+    setMenuOpen(false);
+    const b = window.AndroidBridge;
+    setIconStyle(normalizeIconStyle(b?.getIconStyle?.()) ?? 'default');
+    setIconOpen(true);
+  }, []);
+
+  const chooseIcon = useCallback((style: IconStyle) => {
+    const b = window.AndroidBridge;
+    let ok = false;
+    try {
+      ok = b?.setIconStyle?.(style) === true;
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      setToast({ msg: t('app.icon.failed'), kind: 'err' });
+      return;
+    }
+    const applied = normalizeIconStyle(b?.getIconStyle?.()) ?? style;
+    setIconStyle(applied);
+    const name = applied === 'classic' ? t('app.icon.classicName') : t('app.icon.defaultName');
+    setToast({ msg: t('app.icon.changed', { name }), kind: 'ok' });
+  }, [t]);
 
   const launchUpdateInstaller = useCallback(() => {
     const result = parseInstallResult(window.AndroidBridge?.installUpdate?.());
@@ -456,6 +486,7 @@ export default function App() {
   const canOta = Boolean(
     update?.download && bridge?.startUpdateDownload && bridge.getUpdateState && bridge.installUpdate,
   );
+  const canChangeIcon = Boolean(bridge?.getIconStyle && bridge?.setIconStyle);
   let otaButtonLabel = t('app.ota.download');
   let otaStatusText: string | null = null;
   if (otaState) {
@@ -564,6 +595,11 @@ export default function App() {
                     <RefreshCw size={15} className={updateChecking ? 'spin' : undefined} />
                     {updateChecking ? t('app.menu.checkingUpdate') : t('app.menu.checkUpdate')}
                   </button>
+                  {canChangeIcon && (
+                    <button type="button" className="menu-item" role="menuitem" onClick={openIconDialog}>
+                      <Palette size={15} /> {t('app.menu.icon')}
+                    </button>
+                  )}
                   <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
                     <BookOpen size={15} /> {t('app.menu.about')}
                   </button>
@@ -811,6 +847,7 @@ export default function App() {
         onOpenString={handleOpenString}
       />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <IconDialog open={iconOpen} onClose={() => setIconOpen(false)} current={iconStyle} onSelect={chooseIcon} />
     </div>
   );
 }

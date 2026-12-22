@@ -29,6 +29,7 @@ private var webView: WebView? = null
 private var filePathCallback: ValueCallback<Array<Uri>>? = null
 private val fileReader by lazy { ChunkedFileReader(contentResolver) }
 private val updateManager by lazy { UpdateManager(this) }
+private val iconSwitcher by lazy { IconSwitcher(this) }
 companion object {
 private const val TAG = "GhidraDroid"
 private const val REQ_PICK_FILE = 1001
@@ -245,6 +246,10 @@ fun getUpdateState(): String = updateManager.stateJson()
 fun installUpdate(): String = updateManager.install()
 @JavascriptInterface
 fun uninstallAndInstall(): String = updateManager.uninstallAndInstall()
+@JavascriptInterface
+fun getIconStyle(): String = iconSwitcher.current()
+@JavascriptInterface
+fun setIconStyle(style: String): Boolean = iconSwitcher.apply(style)
 }
 private fun isAllowedExternalUrl(url: String): Boolean {
 val uri = Uri.parse(url)

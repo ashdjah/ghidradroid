@@ -6,6 +6,23 @@ export const BRAND_HEX_PATH =
 export const BRAND_CHEVRON_PATH = 'M 208 184 L 288 256 L 208 328';
 
 /**
+ * Classic mark (v0.7.2-alpha and earlier), offered as an opt-in launcher icon:
+ * blue chevrons and a white slash on black. Same geometry as the classic Android icon.
+ */
+export function BrandClassicMark({ size = 26 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="brand-mark">
+      <rect width="32" height="32" rx="7.5" fill="#000000" />
+      <g transform="scale(0.296296)" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M45 37 L30 54 L45 71" stroke="#277af7" strokeWidth="6.5" />
+        <path d="M63 37 L78 54 L63 71" stroke="#277af7" strokeWidth="6.5" />
+        <path d="M58.5 31 L49.5 77" stroke="#ffffff" strokeWidth="5.5" />
+      </g>
+    </svg>
+  );
+}
+
+/**
  * Glossy hex mark: the same artwork as the Android adaptive icon and the favicon.
  * Gradient ids are per-instance so the mark can appear more than once on a page.
  */

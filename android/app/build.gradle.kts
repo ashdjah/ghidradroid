@@ -13,8 +13,8 @@ android {
         applicationId = "com.ghidradroid.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.7.6-alpha"
+        versionCode = 18
+        versionName = "0.7.7-alpha"
     }
 
     signingConfigs {

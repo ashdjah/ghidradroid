@@ -13,6 +13,8 @@ export interface AndroidFileBridge {
   getUpdateState?: () => string | null;
   installUpdate?: () => string | null;
   uninstallAndInstall?: () => string | null;
+  getIconStyle?: () => string | null;
+  setIconStyle?: (style: string) => boolean | null;
 }
 
 const CHUNK_BYTES = 256 * 1024;
