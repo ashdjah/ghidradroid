@@ -26,3 +26,4 @@ subprocess.run(['git', 'config', 'user.name', 'github-actions[bot]'], check=True
 subprocess.run(['git', 'config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com'], check=True)
 subprocess.run(['git', 'commit', '-m', 'Apply pending sync patch'], check=True)
 subprocess.run(['git', 'push', 'origin', 'HEAD:main'], check=True)
+# Temporary sync helper; CI trigger only.
