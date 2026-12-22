@@ -259,6 +259,25 @@ First alpha release on top of v0.6.0-wip. Published as a full GitHub release (no
 - [x] Publish the v0.7.0-alpha alpha release as a full release ([v0.7.0-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.0-alpha), release id `492369481`, `prerelease: false`, marked latest); `Release APK` run `50993235393` attached `GhidraDroid-debug.apk` (asset id `920046121`, 3,342,111 bytes, SHA-256 `aee0886b…1053d`, GitHub asset digest `sha256:aee0886b…1053d`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.7.1-alpha — decoder DER key/certificate decoding fix
+
+Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Fixes the "Çözülemeyen şifreli veri" false positives from real APK scans; tested offline with unit tests and one real APK, not on a device.
+
+### Decoder
+- [x] New `src/core/decoder-der.ts`: minimal ASN.1/DER reader (bounded, single-byte tags, up to 3 length bytes, no recursion; whole-buffer parse) for X.509 SPKI public keys (RSA, EC, Ed25519/Ed448, DSA), PKCS#1 RSA public/private keys, PKCS#8 RSA/EC/Ed25519/Ed448 private keys (version 0/1, RFC 8410 OCTET STRING) and X.509 certificates (subject/issuer CN/O/OU, validity, key summary, SHA-256 fingerprint)
+- [x] `src/core/decoder.ts`: Base64/hex text candidates and `fill-array-data` blobs are checked for DER before cipher/hash classification; private keys get `suspicious: true`, reason `private-key`, severity high; new `private-key` threat reason
+- [x] False-positive filters: fully alphabetic strings, SCREAMING_SNAKE and lower_snake identifiers, CamelCase names, hyphenated names, UUIDs and Base64 alphabet tables are not Base64 candidates; unpadded Base64URL 16/20/32/64-byte tokens (e.g. a signing-certificate SHA-256 digest) are counted as hash-shaped, not unresolved ciphertext
+- [x] `src/i18n/decoder-text.ts`: TR/EN labels `rsa-public`, `ec-public`, `ed-public`, `public-key`, `rsa-private`, `ec-private`, `private-key`, `x509-cert` and the `private-key` reason
+- [x] Tests (12 files, 62 tests): RSA SPKI/PKCS#1/PKCS#8, EC P-256 SPKI/PKCS#8, Ed25519 SPKI/PKCS#8, fixed self-signed X.509 certificate fixture (CN=GhidraTest, validity 2026-12-22 to 2036-12-19), DER key in a `fill-array-data` DEX blob, unpadded Base64URL digest token, identifier/UUID/alphabet/hyphen lookalikes
+- [x] Real APK check (BootForge 1.1.4, `com.bytehavenstudios.bootforge`, versionCode 53, offline in Node): 25 undecoded candidates and one medium `decoder-unresolved` finding before; 4 decoded public keys (1 RSA 2048-bit, 3 EC P-256), 0 unresolved, 8 hash-shaped values, no `keys-missing` note and only the low `decoder-decoded` finding after
+- [ ] Verify the Decoder tab and the DER results on a real device
+
+### Repository
+- [x] Bump version to 0.7.1-alpha, versionCode 12 (same stable update signing key; updatable over v0.7.0-alpha)
+- [x] CI run `51008361914` passed (commit `fdf7a382`); `ghidradroid-web` (artifact zip digest `1391831c…3f04`, `index.html` 5,792,792 bytes, SHA-256 `adce3154…910b`) and `ghidradroid-debug-apk` (artifact zip digest `6bc1dce8…62dc`, APK 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, cert `dcc2a148…0a24`, versionCode 12 / `0.7.1-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `adce3154…910b`) artifacts verified
+- [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
+- [ ] Install and test on a physical device
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery

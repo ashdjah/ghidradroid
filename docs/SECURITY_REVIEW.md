@@ -141,6 +141,17 @@ Where: `src/core/decoder-crypto.ts`, `src/core/decoder.ts`, `src/core/decoder-sc
 - The `Release APK` workflow condition was widened from `v*-wip` tags to any `v*` release tag so alpha releases get the APK attached. It still runs only on `release: published`, builds the tagged commit, verifies the update-key signature and uploads only `GhidraDroid-debug.apk`; creating releases and tags requires write access to the repository.
 - Residual risk: none new beyond the heuristic nature of the decoder and scanner (decoded items can be false positives or incomplete) and the existing test update signing key; the alpha is still test-signed and not for production use.
 
+## v0.7.1-alpha — ASN.1/DER key and certificate decoding
+
+Where: `src/core/decoder-der.ts`, `src/core/decoder.ts`, `src/i18n/decoder-text.ts`, `tests/decoder.test.ts`.
+
+- No new dependency, permission or network access: `decoder-der.ts` is a small pure-TypeScript ASN.1/DER reader over candidates that are already in memory (DEX strings capped at 4096 characters and `fill-array-data` byte payloads capped at 4096 bytes by the candidate limits).
+- The reader is bounded: single-byte tags only, definite lengths of at most 3 bytes, length checks against the buffer before every slice, fixed child counts per structure (no recursion over attacker-chosen depth), and a whole-buffer parse that rejects trailing bytes. Malformed, truncated or oversized structures are rejected silently and fall through to the existing decoder paths; no allocation is driven by an unchecked length.
+- Decoding never treats file content as code or HTML; parsed fields (key size, OIDs mapped to fixed labels, certificate subject/issuer strings, validity dates, SHA-256 fingerprints) are rendered as React text like other decoder values.
+- Public keys and certificates are informational; private keys (PKCS#1, PKCS#8, EC, Ed25519/Ed448) are marked `suspicious: true` with threat reason `private-key` at high severity (`Gömülü özel anahtar` / `Embedded private key`).
+- Candidate filters reduce false positives: identifier-like strings (fully alphabetic, SCREAMING_SNAKE, lower_snake, CamelCase, hyphenated names), UUIDs and Base64 alphabet tables are excluded from Base64 candidates; unpadded Base64URL 16/20/32/64-byte tokens are classified as hash-shaped (the scanner still shows MD5/SHA-1/SHA-256 detections where applicable).
+- Residual risk: the DER reader is heuristic recognition, not a full X.509 validator (no certificate chain or signature verification, no name constraints); OIDs outside the supported set are shown generically or skipped, and unusual encodings (multi-byte tags, BER indefinite length, encrypted PKCS#8 with a non-empty algorithm) are not decoded. Counting unpadded Base64URL 32-byte tokens as hash-shaped can hide an unencoded 32-byte random blob from the undecoded list; padded or non-32-byte blob candidates still surface as unresolved. The underlying heuristic limits (25 unresolved records, 120 recorded items) are unchanged.
+
 ## Checked and clean
 
 - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
@@ -150,7 +161,7 @@ Where: `src/core/decoder-crypto.ts`, `src/core/decoder.ts`, `src/core/decoder-sc
 - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
 - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
 - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
-- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*` releases (v0.7.0-alpha onward; previously `v*-wip`), passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`), `v0.5.0-wip` (run `50894302119`), `v0.6.0-wip` (run `50908470164`) and `v0.7.0-alpha` (run `50993235393`).
+- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*` releases (v0.7.0-alpha onward; previously `v*-wip`), passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`), `v0.5.0-wip` (run `50894302119`), `v0.6.0-wip` (run `50908470164`), `v0.7.0-alpha` (run `50993235393`) and `v0.7.1-alpha` (run `51008944533`).
 
 ## Not checked
 
