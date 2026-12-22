@@ -3,9 +3,11 @@ import { ChevronDown, ChevronRight, Info, ShieldAlert, ShieldCheck, ShieldQuesti
 import type { Project } from '../core/analyze';
 import { scanDisclaimer, type ScanFinding, type ScanSeverity } from '../core/scan';
 import { useI18n, type MessageKey } from '../i18n';
+import VirusTotalLinks, { type VirusTotalLinkState } from './VirusTotalLinks';
 
 interface Props {
   project: Project;
+  vt: VirusTotalLinkState;
 }
 
 const SEV_ORDER: ScanSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
@@ -45,7 +47,7 @@ function FindingCard({ finding }: { finding: ScanFinding }) {
   );
 }
 
-export default function ScanView({ project }: Props) {
+export default function ScanView({ project, vt }: Props) {
   const { t, n, locale } = useI18n();
   const report = project.scan;
   const [filter, setFilter] = useState<ScanSeverity | 'all'>('all');
@@ -101,6 +103,8 @@ export default function ScanView({ project }: Props) {
             <p>{scanDisclaimer(locale)}</p>
           </div>
         </div>
+
+        <VirusTotalLinks vt={vt} />
 
         {report.findings.length === 0 ? (
           <div className="scan-empty">

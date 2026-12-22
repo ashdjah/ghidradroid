@@ -5,10 +5,12 @@ import {
 } from 'lucide-react';
 import { formatBytes, type Project, type SectionItem, type SectionKind } from '../core/analyze';
 import { useI18n, type MessageKey } from '../i18n';
+import VirusTotalLinks, { type VirusTotalLinkState } from './VirusTotalLinks';
 
 interface Props {
   project: Project;
   onSelectKey: (key: string) => void;
+  vt: VirusTotalLinkState;
 }
 
 const SEC_COLORS: Record<SectionKind, string> = {
@@ -352,7 +354,7 @@ function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (k
   );
 }
 
-export default function Overview({ project, onSelectKey }: Props) {
+export default function Overview({ project, onSelectKey, vt }: Props) {
   const { t, n } = useI18n();
   const m = project.manifest;
   const apkEntries = project.apk?.entries ?? [];
@@ -390,6 +392,8 @@ export default function Overview({ project, onSelectKey }: Props) {
             </div>
           </div>
         )}
+
+        <VirusTotalLinks vt={vt} />
 
         <div className="overview-grid">
           {project.format === 'apk' && (

@@ -37,7 +37,8 @@ private const val FG = "#f2f2f2"
 private const val START_URL = "https://appassets.androidplatform.net/assets/www/index.html"
 private const val WEBVIEW_ATTEMPTS = 4
 private const val WEBVIEW_RETRY_DELAY_MS = 150L
-private val ALLOWED_EXTERNAL_PATH = Regex("^/ashdjah/ghidradroid(/releases/tag/[0-9A-Za-z][0-9A-Za-z._-]{0,79})?$")
+private val ALLOWED_GITHUB_PATH = Regex("^/ashdjah/ghidradroid(/releases/tag/[0-9A-Za-z][0-9A-Za-z._-]{0,79})?$")
+private val ALLOWED_VIRUSTOTAL_PATH = Regex("^/gui/(home/upload|file/[0-9a-f]{64})$")
 }
 @SuppressLint("SetJavaScriptEnabled")
 override fun onCreate(savedInstanceState: Bundle?) {
@@ -245,10 +246,14 @@ fun installUpdate(): String = updateManager.install()
 }
 private fun isAllowedExternalUrl(url: String): Boolean {
 val uri = Uri.parse(url)
-if (uri.scheme != "https" || uri.host != "github.com") return false
+if (uri.scheme != "https") return false
 if (uri.userInfo != null || uri.port != -1 || uri.query != null || uri.fragment != null) return false
 val path = uri.path ?: return false
-return ALLOWED_EXTERNAL_PATH.matches(path)
+return when (uri.host) {
+"github.com" -> ALLOWED_GITHUB_PATH.matches(path)
+"www.virustotal.com" -> ALLOWED_VIRUSTOTAL_PATH.matches(path)
+else -> false
+}
 }
 private fun startPicker(): Boolean {
 return try {

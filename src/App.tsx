@@ -13,6 +13,7 @@ import {
   type UpdateState,
 } from './core/update-ota';
 import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
+import { sha256SourceHex, virustotalFileUrl } from './core/virustotal';
 import type { DecodeProgress } from './core/decoder';
 import { useI18n } from './i18n';
 import { decoderLabel } from './i18n/decoder-text';
@@ -25,6 +26,7 @@ import StringsView from './ui/StringsView';
 import HexView from './ui/HexView';
 import ScanView from './ui/ScanView';
 import DecoderView from './ui/DecoderView';
+import type { VirusTotalLinkState } from './ui/VirusTotalLinks';
 import SearchOverlay from './ui/SearchOverlay';
 import AboutDialog from './ui/AboutDialog';
 
@@ -104,6 +106,12 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hexTarget, setHexTarget] = useState<{ offset: number; len?: number; nonce: number } | null>(null);
   const [stringFocus, setStringFocus] = useState<{ text: string; nonce: number } | null>(null);
+  const sourceRef = useRef<ByteSource | null>(null);
+  const vtTokenRef = useRef(0);
+  const [vtHash, setVtHash] = useState<{ projectId: string; sha256: string } | null>(null);
+  const [vtHashing, setVtHashing] = useState(false);
+  const [vtProgress, setVtProgress] = useState(0);
+  const [vtError, setVtError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -187,7 +195,17 @@ export default function App() {
     launchUpdateInstaller();
   }, [otaState?.status, updateDismissed, launchUpdateInstaller]);
 
+  const resetVirusTotal = useCallback(() => {
+    vtTokenRef.current += 1;
+    setVtHash(null);
+    setVtHashing(false);
+    setVtProgress(0);
+    setVtError(null);
+  }, []);
+
   const loadSource = useCallback(async (name: string, source: ByteSource) => {
+    resetVirusTotal();
+    sourceRef.current = null;
     setProgress({ percent: 0, label: t('app.preparing') });
     await new Promise((r) => window.setTimeout(r, 30));
     try {
@@ -204,6 +222,7 @@ export default function App() {
           };
         });
       });
+      sourceRef.current = source;
       setProject(p);
       setSelectedKey(null);
       setHexTarget(null);
@@ -223,7 +242,7 @@ export default function App() {
     } finally {
       setProgress(null);
     }
-  }, [t, n]);
+  }, [t, n, resetVirusTotal]);
 
   // Native Android bridge (SAF picker) → onFilePicked(name, size) / onError(message).
   // Native keeps the picked file open and serves ranges through AndroidBridge.readChunk.
@@ -266,6 +285,8 @@ export default function App() {
 
   const closeProject = useCallback(() => {
     window.AndroidBridge?.closeFile?.();
+    resetVirusTotal();
+    sourceRef.current = null;
     setProject(null);
     setSelectedKey(null);
     setHexTarget(null);
@@ -273,7 +294,7 @@ export default function App() {
     setView('overview');
     setSidebarOpen(false);
     setMenuOpen(false);
-  }, []);
+  }, [resetVirusTotal]);
 
   const handleSelectKey = useCallback((key: string) => {
     if (!project) return;
@@ -295,6 +316,54 @@ export default function App() {
     setHexTarget({ offset, len, nonce: Date.now() });
     setView('hex');
   }, []);
+
+  const beginVirusTotalHash = useCallback(() => {
+    if (!project || vtHashing) return;
+    const source = sourceRef.current;
+    if (!source) {
+      setVtError(t('app.vt.hashFailed'));
+      return;
+    }
+    const projectId = project.id;
+    const token = ++vtTokenRef.current;
+    setVtError(null);
+    setVtHashing(true);
+    setVtProgress(0);
+    // Open the tab during the click on the web build so popup blockers allow it.
+    const pending = window.AndroidBridge?.openExternal ? null : window.open('about:blank', '_blank');
+    void (async () => {
+      try {
+        const sha256 = await sha256SourceHex(source, (done, total) => {
+          if (vtTokenRef.current !== token) return;
+          setVtProgress(total > 0 ? Math.min(99, Math.floor((done * 100) / total)) : 0);
+        });
+        if (vtTokenRef.current !== token) {
+          pending?.close();
+          return;
+        }
+        const url = virustotalFileUrl(sha256);
+        if (!url) throw new Error('Invalid SHA-256 digest');
+        setVtHash({ projectId, sha256 });
+        setVtHashing(false);
+        setVtProgress(100);
+        const bridge = window.AndroidBridge;
+        if (bridge?.openExternal) {
+          bridge.openExternal(url);
+        } else if (pending) {
+          pending.opener = null;
+          pending.location.href = url;
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      } catch {
+        pending?.close();
+        if (vtTokenRef.current !== token) return;
+        setVtHashing(false);
+        setVtProgress(0);
+        setVtError(t('app.vt.hashFailed'));
+      }
+    })();
+  }, [project, vtHashing, t]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -369,6 +438,14 @@ export default function App() {
   const onOtaClick = () => {
     if (otaState && otaState.status === 'done') launchUpdateInstaller();
     else startUpdateDownload();
+  };
+
+  const vt: VirusTotalLinkState = {
+    sha256: vtHash && project && vtHash.projectId === project.id ? vtHash.sha256 : null,
+    hashing: vtHashing,
+    progress: vtProgress,
+    error: vtError,
+    onHashSearch: beginVirusTotalHash,
   };
 
   return (
@@ -561,8 +638,8 @@ export default function App() {
           </aside>
           {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
           <main className="main">
-            {view === 'overview' && <Overview project={project} onSelectKey={handleSelectKey} />}
-            {view === 'scan' && <ScanView project={project} />}
+            {view === 'overview' && <Overview project={project} onSelectKey={handleSelectKey} vt={vt} />}
+            {view === 'scan' && <ScanView project={project} vt={vt} />}
             {view === 'decoder' && <DecoderView project={project} />}
             {view === 'code' && (
               <CodeView
