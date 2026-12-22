@@ -1,27 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- left chevron -->
-    <path
-        android:pathData="M45,37 L30,54 L45,71"
-        android:strokeColor="#FF277AF7"
-        android:strokeWidth="6.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- right chevron -->
-    <path
-        android:pathData="M63,37 L78,54 L63,71"
-        android:strokeColor="#FF277AF7"
-        android:strokeWidth="6.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- scanner slash -->
-    <path
-        android:pathData="M58.5,31 L49.5,77"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5.5"
-        android:strokeLineCap="round" />
+    <!-- Glossy blue hex with a white chevron; artwork is authored on a 512 grid and scaled into the 66dp safe zone. -->
+    <group
+        android:scaleX="0.15"
+        android:scaleY="0.15"
+        android:translateX="15.6"
+        android:translateY="15.6">
+        <group android:translateY="14">
+            <path
+                android:pathData="M 217.9 114 Q 256 92 294.1 114 L 359.9 152 Q 398 174 398 218 L 398 294 Q 398 338 359.9 360 L 294.1 398 Q 256 420 217.9 398 L 152.1 360 Q 114 338 114 294 L 114 218 Q 114 174 152.1 152 Z"
+                android:fillColor="#000000"
+                android:fillAlpha="0.5" />
+        </group>
+        <path
+            android:pathData="M 217.9 114 Q 256 92 294.1 114 L 359.9 152 Q 398 174 398 218 L 398 294 Q 398 338 359.9 360 L 294.1 398 Q 256 420 217.9 398 L 152.1 360 Q 114 338 114 294 L 114 218 Q 114 174 152.1 152 Z"
+            android:strokeColor="#FF082A6C"
+            android:strokeWidth="7">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="256"
+                    android:startY="92"
+                    android:endX="256"
+                    android:endY="420">
+                    <item android:offset="0" android:color="#FF74B4FF" />
+                    <item android:offset="0.46" android:color="#FF2F86FF" />
+                    <item android:offset="0.52" android:color="#FF1F6EE8" />
+                    <item android:offset="1" android:color="#FF0E44AC" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <group>
+            <clip-path
+                android:pathData="M 217.9 114 Q 256 92 294.1 114 L 359.9 152 Q 398 174 398 218 L 398 294 Q 398 338 359.9 360 L 294.1 398 Q 256 420 217.9 398 L 152.1 360 Q 114 338 114 294 L 114 218 Q 114 174 152.1 152 Z" />
+            <path
+                android:pathData="M 130,176 a 126,52 0 1,0 252,0 a 126,52 0 1,0 -252,0 Z"
+                android:fillColor="#57FFFFFF" />
+            <path
+                android:pathData="M 144,150 a 54,18 0 1,0 108,0 a 54,18 0 1,0 -108,0 Z"
+                android:fillColor="#8CFFFFFF" />
+            <path
+                android:pathData="M 300,96 C 210,104 126,168 104,268 C 142,214 206,168 300,152 Z"
+                android:fillColor="#80FFFFFF" />
+            <path
+                android:pathData="M 100,330 C 160,400 300,420 420,330"
+                android:fillColor="#00000000"
+                android:strokeColor="#666FB2FF"
+                android:strokeWidth="16"
+                android:strokeLineCap="round" />
+        </group>
+        <group android:translateY="7">
+            <path
+                android:pathData="M 208,184 L 288,256 L 208,328"
+                android:fillColor="#00000000"
+                android:strokeColor="#A6072A6E"
+                android:strokeWidth="52"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+        <path
+            android:pathData="M 208,184 L 288,256 L 208,328"
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="50"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
 </vector>

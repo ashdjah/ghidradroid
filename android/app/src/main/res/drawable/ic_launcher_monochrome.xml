@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Single-colour silhouette for themed icons: hex outline plus chevron. -->
+    <group
+        android:scaleX="0.15"
+        android:scaleY="0.15"
+        android:translateX="15.6"
+        android:translateY="15.6">
+        <path
+            android:pathData="M 217.9 114 Q 256 92 294.1 114 L 359.9 152 Q 398 174 398 218 L 398 294 Q 398 338 359.9 360 L 294.1 398 Q 256 420 217.9 398 L 152.1 360 Q 114 338 114 294 L 114 218 Q 114 174 152.1 152 Z"
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="24"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M 208,184 L 288,256 L 208,328"
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="48"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
