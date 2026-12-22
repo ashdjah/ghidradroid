@@ -8,7 +8,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - Analiz motoru: saf TypeScript (`src/core/`), native disassembly için `@alexaltea/capstone-js` 5 (Capstone 5.0.9, WASM).
 - Android kabuğu: native Kotlin, tek `Activity` + `WebView` (androidx.webkit `WebViewAssetLoader` 1.12.1).
   - `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, JDK 17, Gradle 8.11.1, build-tools 35.0.0.
-  - Sürüm: `versionCode 14`, `versionName 0.7.3-alpha` (`package.json` sürümü de `0.7.3-alpha`).
+  - Sürüm: `versionCode 15`, `versionName 0.7.4-alpha` (`package.json` sürümü de `0.7.4-alpha`).
 - Paket adı: `com.ghidradroid.app`. Uygulama `INTERNET` iznini açılışta GitHub sürüm kontrolü, release notlarını tarayıcıda açma ve yeni sürüm APK'sını indirme için; `REQUEST_INSTALL_PACKAGES` iznini indirilen APK'yı sistem kurulum ekranına vermek için kullanır; dosya analizi çevrimdışıdır.
 
 ## Klasör yapısı
@@ -17,7 +17,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 - `src/i18n/` — cihaz dili algılama ve TR/EN sözlükler: `locale.ts` (`detectLocale`, `translate`, `formatNumber`), `index.tsx` (`I18nProvider`, `useI18n`), `messages/*.ts` (alan alan `tr` + `en`), `decoder-text.ts` (çözücü etiketleri). Varsayılan aktif dil sağlayıcı çalışana kadar `tr`; `navigator.languages` içinde ilk desteklenen dil `tr*` → Türkçe, `en*` → İngilizce, diğerleri İngilizceye düşer.
 - `src/ui/` — React arayüzü; üretim çıktısı tek dosya `dist/index.html`.
 - `src/styles.css`, `src/styles-code.css`, `src/styles-views.css` — tema değişkenleri ve stiller.
-- `android/` — Kotlin kabuk (`MainActivity.kt` + `ChunkedFileReader.kt` + `UpdateManager.kt`: güncelleme APK indirme, SHA-256 ve imza doğrulama, `FileProvider` ile sistem kurulum ekranı), `res/xml/update_paths.xml`, `build-apk.sh`. Uygulama simgesi: `res/drawable/ic_launcher_{background,foreground,monochrome}.xml` + `res/mipmap-anydpi-v26/ic_launcher.xml` (koyu parlak zemin üzerinde mavi parlak hex ve beyaz `>`); aynı çizim `src/ui/Brand.tsx` ve `index.html` favicon'unda kullanılır.
+- `android/` — Kotlin kabuk (`MainActivity.kt` + `ChunkedFileReader.kt` + `UpdateManager.kt`: güncelleme APK indirme, SHA-256 ve imza doğrulama, `FileProvider` ile sistem kurulum ekranı), `res/xml/update_paths.xml`, `build-apk.sh`. Uygulama simgesi: `res/drawable/ic_launcher_{background,foreground,monochrome}.xml` + `res/mipmap-anydpi-v26/ic_launcher.xml` (background + foreground; Android 8–12) ve `res/mipmap-anydpi-v33/ic_launcher.xml` (background + foreground + monochrome; Android 13+ temalı simgeler); koyu parlak zemin üzerinde mavi parlak hex ve beyaz `>`; aynı çizim `src/ui/Brand.tsx` ve `index.html` favicon'unda kullanılır.
 - `tests/` — Vitest motor testleri. `samples-src/` — demo APK/ELF kaynakları; `samples/` üretilir (git dışı).
 - `scripts/` — örnek dosyaları çözen yardımcı script.
 - `docs/` — `VERIFICATION.md`, `ROADMAP.md`, `SECURITY_REVIEW.md`, `LICENSE_AUDIT.md`.
@@ -58,6 +58,7 @@ export ANDROID_KEY_PASSWORD=...
 
 ## Bilinen tuzaklar
 
+- **Launcher ikonu önbelleği:** Simge değiştikten sonra bazı launcher'lar (ör. MIUI/HyperOS) eski ikonu önbellekte tutar; telefonda eski ikon görünürse telefonu yeniden başlat veya launcher uygulamasının önbelleğini temizle. Adaptive icon kaynakları: `res/mipmap-anydpi-v26/ic_launcher.xml` (background + foreground) ve `res/mipmap-anydpi-v33/ic_launcher.xml` (monochrome ekler); `<monochrome>` yalnız v33 dosyasında kalmalı.
 - **Samsung + Android 16/17 WebView çökmesi:** İlk `WebView(this)` oluşturması `Resources$NotFoundException: failed to redirect ResourcesImpl` fırlatabilir. `MainActivity` bunu yakalayıp 4 kez 150 ms arayla dener; olmazsa native "Yeniden dene / Retry" ekranı gösterir. Bu davranışı kaldırma.
 - **İmza / güncelleme:** v0.1.0-wip eski geçici anahtarla imzalandı; üstüne güncelleme kurulamaz (bir kez kaldırılmalı). v0.2.0-wip ve sonrası aynı güncelleme anahtarını kullanır (sertifika SHA-256 `dcc2a148ce69faec15dd5b44b2e6ece54d77b56b251884bb903d9dad9fc10a24`). Yeni sürümde `versionCode` artırılmalı.
 - **Durum çubuğu:** `window.insetsController` `setContentView` öncesinde `null` döner; gizleme `setContentView` sonrasında çağrılır ve `try/catch` ile korunur.

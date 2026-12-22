@@ -278,6 +278,20 @@ Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not mark
 - [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.7.4-alpha — Launcher icon latest fix
+
+Patch alpha on top of v0.7.3-alpha. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Splits the adaptive launcher icon into the standard API layout and bumps the version so launchers refresh the icon. No functional, permission or dependency changes.
+
+### Launcher icon
+- [x] Split the adaptive icon: `res/mipmap-anydpi-v26/ic_launcher.xml` keeps background + foreground (Android 8–12); new `res/mipmap-anydpi-v33/ic_launcher.xml` adds the monochrome layer (Android 13+ themed icons); manifest stays `@mipmap/ic_launcher` / `roundIcon`
+- [x] Emulator check (Android 15, API 35, google_apis x86_64, Pixel Launcher): v0.7.2-alpha release APK showed the old blue chevrons + white slash icon; installing the v0.7.3-alpha release APK over it changed the launcher icon to the glossy blue hex and white chevron without a reboot (versionCode 14). An old icon after an update is a launcher cache effect; restart the phone or clear the launcher cache
+- [x] Local build check of the v0.7.4-alpha APK (3,355,139 bytes, SHA-256 `65f2c289…28f5f`, default debug key): resource table has `mipmap-anydpi-v26/ic_launcher.xml` (background + foreground) and `mipmap-anydpi-v33/ic_launcher.xml` (background + foreground + monochrome); embedded web `index.html` SHA-256 `319e1bcb…86b44`
+- [ ] Verify the launcher icon masks and themed monochrome icon on a physical device
+
+### Repository
+- [x] Bump version to 0.7.4-alpha, versionCode 15 (same stable update signing key; updatable over v0.7.3-alpha)
+- [ ] Install and test on a physical device
+
 ## v0.7.3-alpha — Yeni logo
 
 Patch alpha on top of v0.7.2-alpha. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Replaces the app artwork with a glossy blue hex and white chevron; checked in the preview browser and with mask previews of the same geometry, not on a device. No functional, permission or dependency changes.

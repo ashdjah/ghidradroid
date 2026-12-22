@@ -152,6 +152,12 @@ Where: `src/core/decoder-der.ts`, `src/core/decoder.ts`, `src/i18n/decoder-text.
 - Candidate filters reduce false positives: identifier-like strings (fully alphabetic, SCREAMING_SNAKE, lower_snake, CamelCase, hyphenated names), UUIDs and Base64 alphabet tables are excluded from Base64 candidates; unpadded Base64URL 16/20/32/64-byte tokens are classified as hash-shaped (the scanner still shows MD5/SHA-1/SHA-256 detections where applicable).
 - Residual risk: the DER reader is heuristic recognition, not a full X.509 validator (no certificate chain or signature verification, no name constraints); OIDs outside the supported set are shown generically or skipped, and unusual encodings (multi-byte tags, BER indefinite length, encrypted PKCS#8 with a non-empty algorithm) are not decoded. Counting unpadded Base64URL 32-byte tokens as hash-shaped can hide an unencoded 32-byte random blob from the undecoded list; padded or non-32-byte blob candidates still surface as unresolved. The underlying heuristic limits (25 unresolved records, 120 recorded items) are unchanged.
 
+## v0.7.4-alpha — Launcher icon latest fix
+
+- Icon resource split only: `res/mipmap-anydpi-v26/ic_launcher.xml` (background + foreground, Android 8–12) and `res/mipmap-anydpi-v33/ic_launcher.xml` (adds monochrome for Android 13+ themed icons) point to the same static VectorDrawable XML (`res/drawable/ic_launcher_{background,foreground,monochrome}.xml`); manifest icon references, permissions (`INTERNET`, `REQUEST_INSTALL_PACKAGES`) and network use are unchanged.
+- The launcher icon was checked on an Android 15 emulator (Pixel Launcher): installing the v0.7.3-alpha release APK over v0.7.2-alpha changed the icon from the old blue chevrons and white slash to the glossy hex without a reboot. A phone that shows the old icon after an update has a cached launcher icon (restart the phone or clear the launcher cache); this is a launcher behaviour, not an app permission or security issue.
+- Residual risk: none new; the v0.7.4-alpha APK with the split resources was not viewed on a physical device or emulator (resource table check only).
+
 ## v0.7.3-alpha — Yeni logo
 
 - Artwork only: `src/ui/Brand.tsx` draws the glossy hex mark as inline SVG with React elements; no `innerHTML`, no new network request, no new permission or dependency.
