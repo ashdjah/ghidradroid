@@ -278,6 +278,23 @@ Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not mark
 - [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.7.3-alpha — Yeni logo
+
+Patch alpha on top of v0.7.2-alpha. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Replaces the app artwork with a glossy blue hex and white chevron; checked in the preview browser and with mask previews of the same geometry, not on a device. No functional, permission or dependency changes.
+
+### Logo and icon
+- [x] New `src/ui/Brand.tsx`: glossy hex mark (blue gradient hex, white chevron, gloss highlights, drop shadow) with per-instance gradient ids via `useId`, used in the top bar, landing page and About dialog
+- [x] New SVG favicon in `index.html` and Android adaptive icon resources: `res/drawable/ic_launcher_background.xml` (dark gloss tile), `ic_launcher_foreground.xml` (512-grid hex scaled into the 66 dp safe zone), `ic_launcher_monochrome.xml` (hex outline + chevron for themed icons), `res/mipmap-anydpi-v26/ic_launcher.xml` wiring background/foreground/monochrome
+- [x] Removed the unused `icon_bg` color; no new permissions, dependencies or network use
+- [x] Preview browser check: landing (44 px), top bar (26 px) and About dialog (26 px) marks render the new logo; two marks open at once use distinct gradient ids (`gdr0-*`, `gdr2-*`); favicon link is the new SVG data URI; circle and rounded-square mask previews of the adaptive artwork and 26/44 px brand strips rendered from the same geometry (local PNGs, gitignored)
+- [ ] Verify the launcher icon masks and themed monochrome icon on a real device
+
+### Repository
+- [x] Bump version to 0.7.3-alpha, versionCode 14 (same stable update signing key; updatable over v0.7.2-alpha)
+- [x] CI run `51047396151` passed (commit `e0d6a4b5`); `ghidradroid-web` (artifact zip digest `21b1647e…a1b`, `index.html` 5,804,601 bytes, SHA-256 `f95ebfa4…5ef6`) and `ghidradroid-debug-apk` (artifact zip digest `107139be…6257`, APK 3,354,640 bytes, SHA-256 `4c4b10e6…ae678`, cert `dcc2a148…0a24`, versionCode 14 / `0.7.3-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `f95ebfa4…5ef6`, icon resources present) artifacts verified
+- [x] Publish the v0.7.3-alpha alpha release as a full release ([v0.7.3-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.3-alpha), release id `492724718`, `prerelease: false`, marked latest); `Release APK` run `51047993954` attached `GhidraDroid-debug.apk` (asset id `921292988`, 3,354,640 bytes, SHA-256 `4c4b10e6…ae678`, GitHub asset digest `sha256:4c4b10e6…ae678`, byte-identical to the CI APK) and no other asset
+- [ ] Install and test on a physical device
+
 ## v0.7.2-alpha — VirusTotal shortcuts
 
 Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Adds two plain VirusTotal shortcut links to the Overview and Scan tabs; checked with unit tests and in the preview browser, not on a device. No VirusTotal logo, API key, API call, automatic request or file upload is added.

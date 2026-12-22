@@ -152,6 +152,13 @@ Where: `src/core/decoder-der.ts`, `src/core/decoder.ts`, `src/i18n/decoder-text.
 - Candidate filters reduce false positives: identifier-like strings (fully alphabetic, SCREAMING_SNAKE, lower_snake, CamelCase, hyphenated names), UUIDs and Base64 alphabet tables are excluded from Base64 candidates; unpadded Base64URL 16/20/32/64-byte tokens are classified as hash-shaped (the scanner still shows MD5/SHA-1/SHA-256 detections where applicable).
 - Residual risk: the DER reader is heuristic recognition, not a full X.509 validator (no certificate chain or signature verification, no name constraints); OIDs outside the supported set are shown generically or skipped, and unusual encodings (multi-byte tags, BER indefinite length, encrypted PKCS#8 with a non-empty algorithm) are not decoded. Counting unpadded Base64URL 32-byte tokens as hash-shaped can hide an unencoded 32-byte random blob from the undecoded list; padded or non-32-byte blob candidates still surface as unresolved. The underlying heuristic limits (25 unresolved records, 120 recorded items) are unchanged.
 
+## v0.7.3-alpha — Yeni logo
+
+- Artwork only: `src/ui/Brand.tsx` draws the glossy hex mark as inline SVG with React elements; no `innerHTML`, no new network request, no new permission or dependency.
+- The favicon in `index.html` is an inline `data:image/svg+xml` URL, allowed by the existing `img-src 'self' data:` CSP. It contains no script and no external reference.
+- The Android launcher icon is static VectorDrawable XML (`res/drawable/ic_launcher_{background,foreground,monochrome}.xml`, wired by `res/mipmap-anydpi-v26/ic_launcher.xml`); the unused `icon_bg` color was removed. Manifest permissions are unchanged (`INTERNET`, `REQUEST_INSTALL_PACKAGES`).
+- Residual risk: none new; the launcher icon and themed monochrome layer were not viewed on a device (mask previews only).
+
 ## v0.7.2-alpha — VirusTotal shortcuts
 
 Where: `src/core/virustotal.ts`, `src/ui/VirusTotalLinks.tsx`, `src/App.tsx`, `src/ui/Overview.tsx`, `src/ui/ScanView.tsx`, `src/i18n/messages/app.ts`, `src/i18n/messages/strings.ts`, `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt`, `tests/virustotal.test.ts`.
@@ -172,7 +179,7 @@ Where: `src/core/virustotal.ts`, `src/ui/VirusTotalLinks.tsx`, `src/App.tsx`, `s
 - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
 - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
 - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
-- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*` releases (v0.7.0-alpha onward; previously `v*-wip`), passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`), `v0.5.0-wip` (run `50894302119`), `v0.6.0-wip` (run `50908470164`), `v0.7.0-alpha` (run `50993235393`), `v0.7.1-alpha` (run `51008944533`) and `v0.7.2-alpha` (run `51026703819`).
+- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*` releases (v0.7.0-alpha onward; previously `v*-wip`), passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`), `v0.5.0-wip` (run `50894302119`), `v0.6.0-wip` (run `50908470164`), `v0.7.0-alpha` (run `50993235393`), `v0.7.1-alpha` (run `51008944533`), `v0.7.2-alpha` (run `51026703819`) and `v0.7.3-alpha` (run `51047993954`).
 
 ## Not checked
 
