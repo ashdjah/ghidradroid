@@ -15,6 +15,10 @@ import {
 } from './source';
 import type { ManifestInfo } from './axml';
 import { scanFile, type ScanReport } from './scan';
+import { decodeDexSecrets, type DecodeProgress, type DecoderReport } from './decoder';
+import { mergeDecoderFindings } from './decoder-scan';
+import { decoderDetectedList } from '../i18n/decoder-text';
+import { formatNumber, getLocale, translate, type Locale } from '../i18n/locale';
 import { disasm } from './capstone';
 import {
   elfFunctionCode, elfOffsetToVaddr, elfSectionForVaddr, elfVaddrToOffset, parseElf, readAsciiAtOffset,
@@ -115,6 +119,8 @@ export interface Project {
   xrefs: XrefIndex;
   /** Original heuristic malware-indicator scan (not an antivirus engine). */
   scan: ScanReport;
+  /** Hidden-value decoder results for APK and DEX files. */
+  decode?: DecoderReport;
   warnings: string[];
   analyzedAt: number;
   durationMs: number;
@@ -170,11 +176,11 @@ function dexSectionKind(name: string): SectionKind {
   return 'other';
 }
 
-const MAX_PROJECT_STRINGS = 400_000;
+const MAX_PROJECT_STRINGS = 1_000_000;
 const RAW_READ_LIMIT = 48 * 1024 * 1024;
 const MAX_WHOLE_FILE = 192 * 1024 * 1024;
-const MAX_XREF_SCAN_METHODS = 150_000;
-const MAX_XREF_ENTRIES = 600_000;
+const MAX_XREF_SCAN_METHODS = 1_000_000;
+const MAX_XREF_ENTRIES = 5_000_000;
 const XREF_CHUNK_METHODS = 1_500;
 type XrefLabelCache = Map<string, string>;
 
@@ -265,7 +271,40 @@ function printableRatio(bytes: Uint8Array, sample = 4096): number {
   return ok / n;
 }
 
-function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project {
+function decoderProgressText(locale: Locale, p: DecodeProgress, base: number, span: number): { percent: number; label: string; detail: string } {
+  if (p.phase === 'detect') {
+    return {
+      percent: base,
+      label: translate(locale, 'analyze.decodeTitle'),
+      detail: translate(locale, 'analyze.decodeDetectDetail'),
+    };
+  }
+  if (p.phase === 'done') {
+    return {
+      percent: base + span,
+      label: translate(locale, 'analyze.decodeDone'),
+      detail: translate(locale, 'analyze.decodeDoneDetail', {
+        decoded: formatNumber(p.decoded, locale),
+        threats: formatNumber(p.threats, locale),
+        unresolved: formatNumber(p.unresolved, locale),
+      }),
+    };
+  }
+  const fraction = p.total > 0 ? Math.min(1, p.done / p.total) : 0;
+  const list = p.detected.length > 0
+    ? decoderDetectedList(locale, p.detected.slice(0, 6))
+    : translate(locale, 'analyze.decodeNoCipher');
+  return {
+    percent: base + span * fraction,
+    label: translate(locale, 'analyze.decodeRun'),
+    detail: translate(locale, 'analyze.decodeDetail', {
+      list, done: formatNumber(p.done, locale), total: formatNumber(p.total, locale),
+    }),
+  };
+}
+
+function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile, decode?: DecoderReport): Project {
+  const locale = getLocale();
   const classes: ClassGroup[] = [];
   const methods = new Map<string, MethodInfo>();
   for (const cls of dex.classes) {
@@ -280,14 +319,20 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project
   const xrefs = makeXrefIndex(dexXrefEntries([dex], methods));
   const { strings, dropped } = dexStringsLimited([dex], true, MAX_PROJECT_STRINGS);
   const warnings: string[] = [];
-  if (dropped > 0) warnings.push(`Dize havuzu sınırı: ${dropped.toLocaleString('en-US')} benzersiz dize atlandı`);
+  if (dropped > 0) {
+    warnings.push(translate(locale, 'analyze.warnStringLimit', { dropped: formatNumber(dropped, locale) }));
+  }
   for (const s of strings) s.xrefs = xrefs.stringUses.get(s.text)?.length ?? 0;
   const sections: SectionItem[] = dex.sections.map((s) => ({
     name: s.name, offset: s.offset, size: s.size, kind: dexSectionKind(s.name),
   }));
   const fieldCount = dex.classes.reduce((n, c) => n + c.staticFields.length + c.instanceFields.length, 0);
   const h = dex.header;
-  const scan = scanFile({ format: 'dex', size: bytes.length, dexes: [dex], strings, xrefs });
+  const scan = mergeDecoderFindings(
+    scanFile({ format: 'dex', size: bytes.length, dexes: [dex], strings, xrefs }, locale),
+    decode,
+    locale,
+  );
   const project: Project = {
     id: `dex-${Date.now()}`,
     name,
@@ -297,14 +342,14 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project
     bytes,
     arch: 'Dalvik bytecode',
     cards: [
-      { label: 'Format', value: `DEX ${h.version}`, hint: `header ${h.headerSize} B` },
-      { label: 'Size', value: formatBytes(bytes.length), hint: `${bytes.length.toLocaleString('en-US')} bytes` },
-      { label: 'Classes', value: String(dex.classes.length), hint: `${dex.types.length} types` },
-      { label: 'Methods', value: String(dex.methods.length), hint: `${dex.methodRefs.length} method refs` },
-      { label: 'Fields', value: String(fieldCount), hint: `${dex.fieldRefs.length} field refs` },
-      { label: 'Strings', value: String(dex.strings.length), hint: 'string_ids' },
-      { label: 'Protos', value: String(dex.protos.length), hint: 'proto_ids' },
-      { label: 'Checksum', value: `0x${(h.checksum >>> 0).toString(16).padStart(8, '0')}`, hint: 'Adler-32' },
+      { label: translate(locale, 'analyze.card.format'), value: `DEX ${h.version}`, hint: translate(locale, 'analyze.hint.header', { size: `${h.headerSize} B` }) },
+      { label: translate(locale, 'analyze.card.size'), value: formatBytes(bytes.length), hint: translate(locale, 'analyze.bytesCount', { count: formatNumber(bytes.length, locale) }) },
+      { label: translate(locale, 'analyze.card.classes'), value: String(dex.classes.length), hint: translate(locale, 'analyze.hint.types', { count: formatNumber(dex.types.length, locale) }) },
+      { label: translate(locale, 'analyze.card.methods'), value: String(dex.methods.length), hint: translate(locale, 'analyze.hint.methodRefs', { count: formatNumber(dex.methodRefs.length, locale) }) },
+      { label: translate(locale, 'analyze.card.fields'), value: String(fieldCount), hint: translate(locale, 'analyze.hint.fieldRefs', { count: formatNumber(dex.fieldRefs.length, locale) }) },
+      { label: translate(locale, 'analyze.card.strings'), value: String(dex.strings.length), hint: 'string_ids' },
+      { label: translate(locale, 'analyze.card.protos'), value: String(dex.protos.length), hint: 'proto_ids' },
+      { label: translate(locale, 'analyze.card.checksum'), value: `0x${(h.checksum >>> 0).toString(16).padStart(8, '0')}`, hint: 'Adler-32' },
     ],
     dexes: [dex],
     methods,
@@ -313,6 +358,7 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile): Project
     sections,
     xrefs,
     scan,
+    decode,
     warnings,
     analyzedAt: Date.now(),
     durationMs: 0,
@@ -329,9 +375,11 @@ interface BuildApkOptions {
   readRange: (offset: number, length: number) => Promise<Uint8Array>;
   report: (percent: number, label: string, detail?: string) => void;
   forceReport: (percent: number, label: string, detail?: string) => void;
+  forceDecode: (percent: number, label: string, detail: string | undefined, decode: DecodeProgress) => void;
 }
 
 async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildApkOptions): Promise<Project> {
+  const locale = getLocale();
   const classes: ClassGroup[] = [];
   const methods = new Map<string, MethodInfo>();
   const seenClasses = new Set<string>();
@@ -339,7 +387,7 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
   const totalClasses = apk.dexes.reduce((n, d) => n + d.classes.length, 0);
   let processedClasses = 0;
   let lastYield = Date.now();
-  opts.report(81, 'Sınıflar ve metinler dizinleniyor', `${totalClasses.toLocaleString('en-US')} sınıf`);
+  opts.report(81, translate(locale, 'analyze.classesIndex'), translate(locale, 'analyze.classesIndexTotal', { total: formatNumber(totalClasses, locale) }));
 
   for (let di = 0; di < apk.dexes.length; di++) {
     const dex = apk.dexes[di];
@@ -360,8 +408,10 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
       }
       if (processedClasses % 400 === 0 || processedClasses === totalClasses) {
         const fraction = totalClasses > 0 ? processedClasses / totalClasses : 1;
-        opts.report(81 + 7 * fraction, 'Sınıflar ve metinler dizinleniyor',
-          `${processedClasses.toLocaleString('en-US')} / ${totalClasses.toLocaleString('en-US')} sınıf`);
+        opts.report(81 + 7 * fraction, translate(locale, 'analyze.classesIndex'),
+          translate(locale, 'analyze.classesIndexDetail', {
+            done: formatNumber(processedClasses, locale), total: formatNumber(totalClasses, locale),
+          }));
         if (Date.now() - lastYield > 40) {
           await yieldToEventLoop();
           lastYield = Date.now();
@@ -370,12 +420,14 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
     }
   }
 
-  opts.report(88, 'Metinler dizinleniyor', `${apk.dexes.length} DEX`);
+  opts.report(88, translate(locale, 'analyze.stringsIndex'), translate(locale, 'analyze.stringsIndexDetail', { count: formatNumber(apk.dexes.length, locale) }));
   await yieldToEventLoop();
   const { strings, dropped } = dexStringsLimited(apk.dexes, false, MAX_PROJECT_STRINGS);
   const warnings = [...apk.warnings, ...(apk.manifest?.warnings ?? [])];
   if (dropped > 0) {
-    warnings.push(`Dize havuzu sınırı: ${dropped.toLocaleString('en-US')} benzersiz dize atlandı (ilk ${MAX_PROJECT_STRINGS.toLocaleString('en-US')} tutuldu)`);
+    warnings.push(translate(locale, 'analyze.warnStringLimitKept', {
+      dropped: formatNumber(dropped, locale), kept: formatNumber(MAX_PROJECT_STRINGS, locale),
+    }));
   }
 
   // Xref scan is chunked so the progress bar paints and the WebView stays responsive.
@@ -386,8 +438,10 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
   let scannedMethods = 0;
   let scanLimited = false;
   const reportScan = (): void => {
-    opts.report(90 + 9 * Math.min(1, scannedMethods / Math.max(1, scanCapMethods)), 'Çapraz başvurular taranıyor',
-      `${xrefEntries.length.toLocaleString('tr-TR')} başvuru · ${scannedMethods.toLocaleString('tr-TR')} metot`);
+    opts.report(90 + 4 * Math.min(1, scannedMethods / Math.max(1, scanCapMethods)), translate(locale, 'analyze.xrefs'),
+      translate(locale, 'analyze.xrefDetail', {
+        refs: formatNumber(xrefEntries.length, locale), methods: formatNumber(scannedMethods, locale),
+      }));
   };
   reportScan();
   outer: for (const dex of apk.dexes) {
@@ -415,16 +469,33 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
     }
   }
   if (scanLimited || (scannedMethods < totalMethodsAll && scanCapMethods < totalMethodsAll)) {
-    warnings.push(`Çapraz başvuru taraması büyük dosya için sınırlandı (${xrefEntries.length.toLocaleString('tr-TR')} başvuru, ${scannedMethods.toLocaleString('tr-TR')}/${totalMethodsAll.toLocaleString('tr-TR')} metot)`);
+    warnings.push(translate(locale, 'analyze.warnXrefLimited', {
+      refs: formatNumber(xrefEntries.length, locale), done: formatNumber(scannedMethods, locale),
+      total: formatNumber(totalMethodsAll, locale),
+    }));
   }
   const xrefs = makeXrefIndex(xrefEntries);
-  opts.report(99, 'Dizin hazırlanıyor');
+  opts.report(94, translate(locale, 'analyze.indexReady'));
   await yieldToEventLoop();
   for (const s of strings) s.xrefs = xrefs.stringUses.get(s.text)?.length ?? 0;
 
-  opts.forceReport(99, 'Güvenlik taraması', 'Sezgisel göstergeler denetleniyor');
+  opts.forceReport(94, translate(locale, 'analyze.decodeTitle'), translate(locale, 'analyze.decodeDetect'));
   await yieldToEventLoop();
-  const scan = scanFile({
+  const m = apk.manifest;
+  const decode = await decodeDexSecrets({
+    dexes: apk.dexes,
+    strings,
+    ...(m?.packageName ? { packageName: m.packageName } : {}),
+    ...(m?.appLabel ? { appLabel: m.appLabel } : {}),
+    fileName: name,
+  }, (p) => {
+    const view = decoderProgressText(locale, p, 94, 5);
+    opts.forceDecode(Math.min(99, view.percent), view.label, view.detail, p);
+  });
+
+  opts.forceReport(99, translate(locale, 'analyze.securityScan'), translate(locale, 'analyze.securityScanDetail'));
+  await yieldToEventLoop();
+  const scan = mergeDecoderFindings(scanFile({
     format: 'apk',
     size: opts.size,
     ...(apk.manifest ? { manifest: apk.manifest } : {}),
@@ -432,7 +503,7 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
     dexes: apk.dexes,
     strings,
     xrefs,
-  });
+  }, locale), decode, locale);
 
   const multiDex = apk.dexes.length > 1;
   const sections: SectionItem[] = [];
@@ -443,18 +514,17 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
       });
     }
   }
-  const m = apk.manifest;
   const methodCount = methods.size;
   const abis = [...new Set(apk.nativeLibs.map((l) => l.abi))];
   const cards: OverviewCard[] = [
-    { label: 'Application', value: m?.appLabel || m?.packageName || name, hint: m?.packageName },
-    { label: 'Version', value: m?.versionName ? `${m.versionName}${m.versionCode !== undefined ? ` (${m.versionCode})` : ''}` : '—', hint: 'versionName (versionCode)' },
-    { label: 'Size', value: formatBytes(opts.size), hint: `${apk.entries.length} ZIP entries` },
-    { label: 'SDK', value: m ? `${m.minSdk ?? '?'} → ${m.targetSdk ?? '?'}` : '—', hint: 'minSdk → targetSdk' },
-    { label: 'DEX files', value: String(apk.dexes.length), hint: apk.dexNames.join(', ') || 'none' },
-    { label: 'Classes', value: String(classes.length), hint: `${methodCount} methods` },
-    { label: 'Strings', value: String(strings.length), hint: 'DEX string pool' },
-    { label: 'Native libs', value: String(apk.nativeLibs.length), hint: abis.length ? abis.join(', ') : 'none' },
+    { label: translate(locale, 'analyze.card.application'), value: m?.appLabel || m?.packageName || name, hint: m?.packageName },
+    { label: translate(locale, 'analyze.card.version'), value: m?.versionName ? `${m.versionName}${m.versionCode !== undefined ? ` (${m.versionCode})` : ''}` : '—', hint: 'versionName (versionCode)' },
+    { label: translate(locale, 'analyze.card.size'), value: formatBytes(opts.size), hint: translate(locale, 'analyze.hint.zipEntries', { count: formatNumber(apk.entries.length, locale) }) },
+    { label: translate(locale, 'analyze.card.sdk'), value: m ? `${m.minSdk ?? '?'} → ${m.targetSdk ?? '?'}` : '—', hint: 'minSdk → targetSdk' },
+    { label: translate(locale, 'analyze.card.dexFiles'), value: String(apk.dexes.length), hint: apk.dexNames.join(', ') || translate(locale, 'analyze.hint.none') },
+    { label: translate(locale, 'analyze.card.classes'), value: String(classes.length), hint: translate(locale, 'analyze.hint.methods', { count: formatNumber(methodCount, locale) }) },
+    { label: translate(locale, 'analyze.card.strings'), value: String(strings.length), hint: translate(locale, 'analyze.hint.dexStringPool') },
+    { label: translate(locale, 'analyze.card.nativeLibs'), value: String(apk.nativeLibs.length), hint: abis.length ? abis.join(', ') : translate(locale, 'analyze.hint.none') },
   ];
   return {
     id: `apk-${Date.now()}`,
@@ -475,6 +545,7 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
     sections,
     xrefs,
     scan,
+    decode,
     warnings,
     analyzedAt: Date.now(),
     durationMs: 0,
@@ -573,6 +644,7 @@ async function collectElfXrefs(elf: ElfInfo, bytes: Uint8Array): Promise<XrefEnt
 }
 
 async function buildElfProject(name: string, bytes: Uint8Array): Promise<Project> {
+  const locale = getLocale();
   const elf = parseElf(bytes);
   const xrefs = makeXrefIndex(await collectElfXrefs(elf, bytes));
   const strings = elfStrings(bytes, elf);
@@ -584,18 +656,23 @@ async function buildElfProject(name: string, bytes: Uint8Array): Promise<Project
     });
   const exported = elf.functions.filter((f) => f.exported).length;
   const sec = elf.security;
-  const hardening = [sec.nx === false ? 'no NX' : 'NX', sec.canary ? 'Canary' : 'no Canary', sec.relro === 'none' ? 'no RELRO' : `${sec.relro} RELRO`, sec.pie === true ? 'PIE' : sec.pie === false ? 'no PIE' : 'DSO'].join(' · ');
+  const hardening = [
+    sec.nx === false ? translate(locale, 'analyze.hardening.noNx') : 'NX',
+    sec.canary ? translate(locale, 'analyze.hardening.canary') : translate(locale, 'analyze.hardening.noCanary'),
+    sec.relro === 'none' ? translate(locale, 'analyze.hardening.relroNone') : `${sec.relro} RELRO`,
+    sec.pie === true ? 'PIE' : sec.pie === false ? translate(locale, 'analyze.hardening.noPie') : translate(locale, 'analyze.hardening.dso'),
+  ].join(' · ');
   const cards: OverviewCard[] = [
-    { label: 'Format', value: elf.typeLabel, hint: `${elf.endian}-endian ELF${elf.bits}` },
-    { label: 'Architecture', value: `${elf.machineLabel} · ${elf.bits}-bit`, hint: `e_machine ${elf.machine}` },
-    { label: 'Entry point', value: `0x${elf.entry.toString(16)}`, hint: elf.entry ? 'e_entry' : 'none (shared object)' },
-    { label: 'Size', value: formatBytes(bytes.length), hint: `${elf.sections.length} sections · ${elf.segments.length} segments` },
-    { label: 'Functions', value: String(elf.functions.length), hint: `${exported} exported` },
-    { label: 'Imports', value: String(elf.imports.length), hint: elf.needed.length ? elf.needed.join(', ') : 'undefined symbols' },
-    { label: 'Strings', value: String(strings.length), hint: 'allocated sections' },
-    { label: 'Hardening', value: hardening, hint: elf.hasSymtab ? 'not stripped' : 'stripped' },
+    { label: translate(locale, 'analyze.card.format'), value: elf.typeLabel, hint: `${elf.endian}-endian ELF${elf.bits}` },
+    { label: translate(locale, 'analyze.card.architecture'), value: `${elf.machineLabel} · ${elf.bits}-bit`, hint: `e_machine ${elf.machine}` },
+    { label: translate(locale, 'analyze.card.entryPoint'), value: `0x${elf.entry.toString(16)}`, hint: elf.entry ? 'e_entry' : translate(locale, 'analyze.hint.sharedObjectNone') },
+    { label: translate(locale, 'analyze.card.size'), value: formatBytes(bytes.length), hint: translate(locale, 'analyze.hint.sectionsSegments', { sections: formatNumber(elf.sections.length, locale), segments: formatNumber(elf.segments.length, locale) }) },
+    { label: translate(locale, 'analyze.card.functions'), value: String(elf.functions.length), hint: translate(locale, 'analyze.hint.exportedCount', { count: formatNumber(exported, locale) }) },
+    { label: translate(locale, 'analyze.card.imports'), value: String(elf.imports.length), hint: elf.needed.length ? elf.needed.join(', ') : translate(locale, 'analyze.hint.undefinedSymbols') },
+    { label: translate(locale, 'analyze.card.strings'), value: String(strings.length), hint: translate(locale, 'analyze.hint.allocatedSections') },
+    { label: translate(locale, 'analyze.card.hardening'), value: hardening, hint: elf.hasSymtab ? translate(locale, 'analyze.hint.notStripped') : translate(locale, 'analyze.hint.stripped') },
   ];
-  const scan = scanFile({ format: 'elf', size: bytes.length, elf, dexes: [], strings });
+  const scan = scanFile({ format: 'elf', size: bytes.length, elf, dexes: [], strings }, locale);
   return {
     id: `elf-${Date.now()}`,
     name,
@@ -620,22 +697,25 @@ async function buildElfProject(name: string, bytes: Uint8Array): Promise<Project
 }
 
 function buildRawProject(name: string, bytes: Uint8Array): Project {
+  const locale = getLocale();
   const strings = rawStrings(bytes);
   const entropy = shannonEntropy(bytes);
   const ratio = printableRatio(bytes);
-  const guess = bytes.length === 0 ? 'empty' : ratio > 0.9 ? 'text' : bytes.every((b) => b === 0) ? 'zero-filled' : 'binary';
+  const guessKey = bytes.length === 0 ? 'analyze.raw.guess.empty' : ratio > 0.9 ? 'analyze.raw.guess.text' : bytes.every((b) => b === 0) ? 'analyze.raw.guess.zero' : 'analyze.raw.guess.binary';
+  const guess = translate(locale, guessKey);
+  const entropyText = entropy.toFixed(2).replace('.', locale === 'tr' ? ',' : '.');
   const cards: OverviewCard[] = [
-    { label: 'Format', value: 'Raw data', hint: `looks like ${guess}` },
-    { label: 'Size', value: formatBytes(bytes.length), hint: `${bytes.length.toLocaleString('en-US')} bytes` },
-    { label: 'Entropy', value: `${entropy.toFixed(2)} bits/byte`, hint: entropy > 7.2 ? 'packed or encrypted?' : entropy > 5 ? 'mixed / code' : 'low (text or sparse)' },
-    { label: 'Strings', value: String(strings.length), hint: 'ASCII, length ≥ 4' },
+    { label: translate(locale, 'analyze.card.format'), value: translate(locale, 'analyze.raw.value'), hint: translate(locale, 'analyze.hint.looksLike', { guess }) },
+    { label: translate(locale, 'analyze.card.size'), value: formatBytes(bytes.length), hint: translate(locale, 'analyze.bytesCount', { count: formatNumber(bytes.length, locale) }) },
+    { label: translate(locale, 'analyze.card.entropy'), value: `${entropyText} ${translate(locale, 'analyze.entropyUnit')}`, hint: entropy > 7.2 ? translate(locale, 'analyze.hint.entropyPacked') : entropy > 5 ? translate(locale, 'analyze.hint.entropyMixed') : translate(locale, 'analyze.hint.entropyLow') },
+    { label: translate(locale, 'analyze.card.strings'), value: String(strings.length), hint: translate(locale, 'analyze.hint.ascii') },
   ];
-  const scan = scanFile({ format: 'raw', size: bytes.length, dexes: [], strings, entropy });
+  const scan = scanFile({ format: 'raw', size: bytes.length, dexes: [], strings, entropy }, locale);
   return {
     id: `raw-${Date.now()}`,
     name,
     format: 'raw',
-    formatLabel: 'Raw data',
+    formatLabel: translate(locale, 'analyze.raw.value'),
     size: bytes.length,
     bytes,
     arch: guess,
@@ -670,6 +750,7 @@ async function readSourceBytes(
 }
 
 async function fallbackRaw(name: string, source: ByteSource, message: string, reporter: ProgressReporter): Promise<Project> {
+  const locale = getLocale();
   let prefix: Uint8Array = new Uint8Array(0);
   let note = message;
   try {
@@ -677,17 +758,19 @@ async function fallbackRaw(name: string, source: ByteSource, message: string, re
     if (len > 0) prefix = await readExactAt(source, 0, len);
   } catch (readErr) {
     prefix = new Uint8Array(0);
-    note = `${message}; raw read failed: ${(readErr as Error).message}`;
+    note = translate(locale, 'analyze.warnRawReadFailed', { message, error: (readErr as Error).message });
   }
-  reporter.report(96, 'Ham veri olarak gösteriliyor', note);
+  reporter.report(96, translate(locale, 'analyze.fallbackRaw'), note);
   const raw = buildRawProject(name, prefix);
   raw.size = source.size;
   const sizeCard = raw.cards.find((c) => c.label === 'Size');
   if (sizeCard) {
     sizeCard.value = formatBytes(source.size);
-    sizeCard.hint = `${source.size.toLocaleString('en-US')} bytes · önizleme ${formatBytes(prefix.length)}`;
+    sizeCard.hint = translate(locale, 'analyze.rawPreviewHint', {
+      bytes: formatNumber(source.size, locale), preview: formatBytes(prefix.length),
+    });
   }
-  raw.warnings.push(`Analysis failed (${message}); showing raw data`);
+  raw.warnings.push(translate(locale, 'analyze.warnAnalysisFailed', { message }));
   return raw;
 }
 
@@ -697,8 +780,9 @@ async function fallbackRaw(name: string, source: ByteSource, message: string, re
  */
 export async function analyzeSource(name: string, source: ByteSource, onProgress?: ProgressFn): Promise<Project> {
   const started = Date.now();
+  const locale = getLocale();
   const reporter = createProgress(onProgress);
-  reporter.force(0, 'Dosya okunuyor', `${formatBytes(source.size)} · ${source.name}`);
+  reporter.force(0, translate(locale, 'analyze.readingFile'), `${formatBytes(source.size)} · ${source.name}`);
   let project: Project | null = null;
   try {
     const headLen = Math.min(112, Math.max(0, source.size));
@@ -709,41 +793,62 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
       && (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07);
 
     if (isDex) {
-      if (source.size > MAX_WHOLE_FILE) throw new Error(`DEX dosyası çok büyük (${formatBytes(source.size)})`);
-      reporter.report(2, 'DEX okunuyor', formatBytes(source.size));
-      const { bytes } = await readSourceBytes(source, reporter, 2, 70, 'DEX okunuyor');
-      reporter.force(76, 'DEX çözümleniyor', stripDir(name));
+      if (source.size > MAX_WHOLE_FILE) {
+        throw new Error(translate(locale, 'analyze.warnDexTooBig', { size: formatBytes(source.size) }));
+      }
+      const reading = translate(locale, 'analyze.dexReading');
+      reporter.report(2, reading, formatBytes(source.size));
+      const { bytes } = await readSourceBytes(source, reporter, 2, 70, reading);
+      reporter.force(74, translate(locale, 'analyze.dexParsing'), stripDir(name));
       await yieldToEventLoop();
-      project = buildDexProject(name, bytes, parseDex(bytes, stripDir(name), 0));
+      const dex = parseDex(bytes, stripDir(name), 0);
+      reporter.force(76, translate(locale, 'analyze.decodeTitle'), translate(locale, 'analyze.decodeDetect'));
+      await yieldToEventLoop();
+      const decode = await decodeDexSecrets({
+        dexes: [dex],
+        strings: dex.strings.map((text) => ({ text })),
+        fileName: name,
+      }, (p) => {
+        const view = decoderProgressText(locale, p, 76, 21);
+        reporter.forceDecode(Math.min(98, view.percent), view.label, view.detail, p);
+      });
+      reporter.force(98, translate(locale, 'analyze.securityScan'), translate(locale, 'analyze.securityScanDetail'));
+      await yieldToEventLoop();
+      project = buildDexProject(name, bytes, dex, decode);
     } else if (isElf) {
-      if (source.size > MAX_WHOLE_FILE) throw new Error(`ELF dosyası çok büyük (${formatBytes(source.size)})`);
-      reporter.report(2, 'ELF okunuyor', formatBytes(source.size));
-      const { bytes } = await readSourceBytes(source, reporter, 2, 70, 'ELF okunuyor');
-      reporter.force(76, 'ELF çözümleniyor', stripDir(name));
+      if (source.size > MAX_WHOLE_FILE) {
+        throw new Error(translate(locale, 'analyze.warnElfTooBig', { size: formatBytes(source.size) }));
+      }
+      const reading = translate(locale, 'analyze.elfReading');
+      reporter.report(2, reading, formatBytes(source.size));
+      const { bytes } = await readSourceBytes(source, reporter, 2, 70, reading);
+      reporter.force(76, translate(locale, 'analyze.elfParsing'), stripDir(name));
       await yieldToEventLoop();
       project = await buildElfProject(name, bytes);
     } else if (isZipMagic) {
       // Open the ZIP directory once; if it is not an APK, fall through to raw.
-      reporter.report(2, 'ZIP dizini okunuyor');
+      const zipReading = translate(locale, 'analyze.zipReading');
+      reporter.report(2, zipReading);
       let archive: ZipArchive | null = null;
       try {
         archive = await openZip(source, {
-          maxEntries: 20000,
           onDirectoryProgress: (done, total) => reporter.report(
             2 + 8 * (total > 0 ? done / total : 1),
-            'ZIP dizini okunuyor',
+            zipReading,
             `${formatBytes(done)} / ${formatBytes(total)}`,
           ),
         });
       } catch (zipErr) {
         // A corrupt or unreadable ZIP is handled as raw data below.
         archive = null;
-        reporter.report(8, 'ZIP dizini okunamadı', (zipErr as Error).message);
+        reporter.report(8, translate(locale, 'analyze.zipFailed'), (zipErr as Error).message);
       }
       const isApk = archive !== null
         && archive.entries.some((e) => e.name === 'AndroidManifest.xml' || /^classes\d*\.dex$/.test(e.name));
       if (isApk && archive) {
-        reporter.force(12, 'ZIP dizini hazır', `${archive.entries.length} giriş · ${formatBytes(source.size)}`);
+        reporter.force(12, translate(locale, 'analyze.zipReady'), translate(locale, 'analyze.zipReadyDetail', {
+          count: formatNumber(archive.entries.length, locale), size: formatBytes(source.size),
+        }));
         await yieldToEventLoop();
         const readRange = (offset: number, length: number): Promise<Uint8Array> => source.read(offset, length);
         const apk = await inspectApkStreaming(source, name, {
@@ -752,32 +857,36 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
           endPercent: 80,
           onProgress: (percent, label, detail) => reporter.report(percent, label, detail),
         });
-        reporter.force(81, 'Sınıflar ve metinler dizinleniyor');
+        reporter.force(81, translate(locale, 'analyze.classesIndex'));
         await yieldToEventLoop();
         project = await buildApkProjectStreaming(name, apk, {
           size: source.size,
           readRange,
           report: (percent, label, detail) => reporter.report(percent, label, detail),
           forceReport: (percent, label, detail) => reporter.force(percent, label, detail),
+          forceDecode: (percent, label, detail, decodeState) => reporter.forceDecode(percent, label, detail, decodeState),
         });
         project.readRange = readRange;
       }
     }
 
     if (!project) {
-      reporter.report(15, 'Ham veri okunuyor', `${formatBytes(Math.min(source.size, RAW_READ_LIMIT))} / ${formatBytes(source.size)}`);
-      const { bytes, truncated } = await readSourceBytes(source, reporter, 15, 88, 'Ham veri okunuyor', RAW_READ_LIMIT);
+      const rawReading = translate(locale, 'analyze.rawReading');
+      reporter.report(15, rawReading, `${formatBytes(Math.min(source.size, RAW_READ_LIMIT))} / ${formatBytes(source.size)}`);
+      const { bytes, truncated } = await readSourceBytes(source, reporter, 15, 88, rawReading, RAW_READ_LIMIT);
       await yieldToEventLoop();
-      reporter.report(92, 'Ham veri çözümleniyor');
+      reporter.report(92, translate(locale, 'analyze.rawParsing'));
       project = buildRawProject(name, bytes);
       project.size = source.size;
       if (truncated) {
         const sizeCard = project.cards.find((c) => c.label === 'Size');
         if (sizeCard) {
           sizeCard.value = formatBytes(source.size);
-          sizeCard.hint = `${source.size.toLocaleString('en-US')} bytes · ilk ${formatBytes(bytes.length)} çözümlendi`;
+          sizeCard.hint = translate(locale, 'analyze.rawParsedHint', {
+            bytes: formatNumber(source.size, locale), preview: formatBytes(bytes.length),
+          });
         }
-        project.warnings.push(`Dosya büyük; yalnızca ilk ${formatBytes(bytes.length)} çözümlendi`);
+        project.warnings.push(translate(locale, 'analyze.warnRawTruncated', { size: formatBytes(bytes.length) }));
       }
     }
   } catch (e) {
@@ -785,7 +894,7 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
   }
   project.size = source.size;
   project.durationMs = Date.now() - started;
-  reporter.force(100, 'Tamamlandı', `${formatBytes(source.size)} · ${project.formatLabel}`);
+  reporter.force(100, translate(locale, 'analyze.completed'), `${formatBytes(source.size)} · ${project.formatLabel}`);
   return project;
 }
 

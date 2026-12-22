@@ -96,6 +96,19 @@ describe('update text helpers', () => {
     );
   });
 
+  it('formats the verification summary in English when requested', () => {
+    expect(formatVerifySummary(state(), 'en')).toBe('Verification: SHA-256 ✓ · Signature ✓ · Package ✓ · Version ✓');
+    expect(formatVerifySummary(state({ sha256Ok: false, versionOk: null }), 'en')).toBe(
+      'Verification: SHA-256 ✗ · Signature ✓ · Package ✓ · Version —',
+    );
+  });
+
+  it('formats download progress in English with dot decimals', () => {
+    const half = state({ status: 'downloading', bytes: 2 * 1024 * 1024, total: 4 * 1024 * 1024 });
+    expect(formatDownloadProgress(half, 'en')).toBe('Downloading… 50% · 2.0 / 4.0 MB');
+    expect(formatDownloadProgress(state({ status: 'downloading', bytes: 0, total: 0 }), 'en')).toBe('Downloading…');
+  });
+
   it('formats download progress with percent and megabytes', () => {
     const half = state({ status: 'downloading', bytes: 2 * 1024 * 1024, total: 4 * 1024 * 1024 });
     expect(formatDownloadProgress(half)).toBe('İndiriliyor… %50 · 2,0 / 4,0 MB');

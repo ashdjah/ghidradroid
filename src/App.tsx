@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, LayoutDashboard, Lock, MoreHorizontal,
+  Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, KeyRound, LayoutDashboard, Lock, MoreHorizontal,
   PanelLeft, Search, ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
@@ -13,6 +13,9 @@ import {
   type UpdateState,
 } from './core/update-ota';
 import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
+import type { DecodeProgress } from './core/decoder';
+import { useI18n } from './i18n';
+import { decoderLabel } from './i18n/decoder-text';
 import { BrandMark } from './ui/Brand';
 import Landing from './ui/Landing';
 import Sidebar from './ui/Sidebar';
@@ -21,10 +24,11 @@ import CodeView from './ui/CodeView';
 import StringsView from './ui/StringsView';
 import HexView from './ui/HexView';
 import ScanView from './ui/ScanView';
+import DecoderView from './ui/DecoderView';
 import SearchOverlay from './ui/SearchOverlay';
 import AboutDialog from './ui/AboutDialog';
 
-type ViewKey = 'overview' | 'scan' | 'code' | 'strings' | 'hex';
+type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
@@ -51,7 +55,48 @@ function IconTab({ icon, label, count, active, onClick }: {
   );
 }
 
+function DecodeLivePanel({ decode }: { decode: DecodeProgress }) {
+  const { t, n, locale } = useI18n();
+  const phaseLabel = decode.phase === 'detect'
+    ? t('analyze.decodeDetect')
+    : decode.phase === 'done' ? t('analyze.decodeDone') : t('analyze.decodeRun');
+  return (
+    <div className="decode-live">
+      <div className="decode-live-head">
+        <span className="decode-live-kicker">{t('decoder.title')}</span>
+        <span className={`decode-live-phase phase-${decode.phase}`}>{phaseLabel}</span>
+      </div>
+      <div>
+        <span className="decode-live-section-label">{t('decoder.summary.detected')}</span>
+        <div className="decode-chips">
+          {decode.detected.length === 0 ? (
+            <em>{decode.phase === 'detect' ? t('app.decode.scanningTypes') : t('decoder.summary.noneDetected')}</em>
+          ) : (
+            decode.detected.map((id) => <span key={id} className="decode-chip">{decoderLabel(locale, id)}</span>)
+          )}
+        </div>
+      </div>
+      <div className="decode-live-stats">
+        <div className={`decode-live-stat threats${decode.threats > 0 ? ' has-threats' : ''}`}>
+          <span>{t('app.decode.liveThreats')}</span>
+          <b>{n(decode.threats)}</b>
+        </div>
+        <div className="decode-live-stat"><span>{t('app.decode.decoded')}</span><b>{n(decode.decoded)}</b></div>
+        <div className="decode-live-stat"><span>{t('app.decode.unresolved')}</span><b>{n(decode.unresolved)}</b></div>
+        {decode.phase !== 'detect' && (
+          <div className="decode-live-stat">
+            <span>{t('app.decode.progress')}</span>
+            <b>{n(decode.done)} / {n(decode.total)}</b>
+          </div>
+        )}
+      </div>
+      {decode.phase !== 'done' && <span className="decode-live-wait">{t('app.decode.waiting')}</span>}
+    </div>
+  );
+}
+
 export default function App() {
+  const { t, n, locale } = useI18n();
   const [project, setProject] = useState<Project | null>(null);
   const [progress, setProgress] = useState<AnalysisProgress | null>(null);
   const busy = progress !== null;
@@ -73,8 +118,8 @@ export default function App() {
   const pickerRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.title = project ? `${project.name} — GhidraDroid` : 'GhidraDroid — Tersine Mühendislik Tezgahı (WIP)';
-  }, [project]);
+    document.title = project ? `${project.name} — GhidraDroid` : t('app.titleHome');
+  }, [project, t]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -98,15 +143,15 @@ export default function App() {
   const launchUpdateInstaller = useCallback(() => {
     const result = parseInstallResult(window.AndroidBridge?.installUpdate?.());
     if (!result) {
-      setOtaNote('Kurulum başlatılamadı.');
+      setOtaNote(t('app.ota.noteFailed'));
     } else if (result.status === 'started') {
-      setOtaNote('Kurulum ekranı açıldı.');
+      setOtaNote(t('app.ota.noteStarted'));
     } else if (result.status === 'permission') {
-      setOtaNote("Kurulum izni gerekli: Ayarlar'da bu uygulamaya izin ver, sonra Kur'a bas.");
+      setOtaNote(t('app.ota.notePermission'));
     } else {
-      setOtaNote(result.error ? `Kurulum açılamadı: ${result.error}` : 'Kurulum açılamadı.');
+      setOtaNote(result.error ? t('app.ota.noteOpenFailedWith', { error: result.error }) : t('app.ota.noteOpenFailed'));
     }
-  }, []);
+  }, [t]);
 
   const startUpdateDownload = useCallback(() => {
     if (!update?.download) return;
@@ -115,10 +160,10 @@ export default function App() {
     otaAutoInstallRef.current = false;
     setOtaNote(null);
     const first = parseUpdateState(b.startUpdateDownload(update.download.url, update.download.sha256, update.download.size));
-    const next = first ?? createUpdateErrorState('İndirme başlatılamadı.');
+    const next = first ?? createUpdateErrorState(t('app.ota.noteDownloadStartFailed'));
     setOtaState(next);
     if (next.status === 'error') setOtaNote(next.error);
-  }, [update]);
+  }, [update, t]);
 
   // Poll the native download state while the APK is fetched or checked.
   const otaBusy = otaState !== null && (otaState.status === 'downloading' || otaState.status === 'verifying');
@@ -143,17 +188,19 @@ export default function App() {
   }, [otaState?.status, updateDismissed, launchUpdateInstaller]);
 
   const loadSource = useCallback(async (name: string, source: ByteSource) => {
-    setProgress({ percent: 0, label: 'Dosya hazırlanıyor…' });
+    setProgress({ percent: 0, label: t('app.preparing') });
     await new Promise((r) => window.setTimeout(r, 30));
     try {
       const p = await analyzeSource(name, source, (next) => {
         const percent = Math.max(0, Math.min(100, next.percent));
         setProgress((prev) => {
           if (prev && prev.percent > percent && prev.label !== next.label) return prev;
+          const decode = next.decode ?? prev?.decode;
           return {
             percent: prev ? Math.max(prev.percent, percent) : percent,
             label: next.label,
             detail: next.detail,
+            ...(decode ? { decode } : {}),
           };
         });
       });
@@ -167,16 +214,16 @@ export default function App() {
       setMenuOpen(false);
       setToast({
         msg: p.warnings.length
-          ? `${name} açıldı · ${p.formatLabel} · ${p.warnings.length} uyarı`
-          : `${name} çözümlendi · ${p.formatLabel}`,
+          ? t('app.loadedWarn', { name, format: p.formatLabel, count: n(p.warnings.length) })
+          : t('app.loadedOk', { name, format: p.formatLabel }),
         kind: 'ok',
       });
     } catch (e) {
-      setToast({ msg: `Dosya açılamadı: ${(e as Error).message}`, kind: 'err' });
+      setToast({ msg: t('app.loadFailedWith', { message: (e as Error).message }), kind: 'err' });
     } finally {
       setProgress(null);
     }
-  }, []);
+  }, [t, n]);
 
   // Native Android bridge (SAF picker) → onFilePicked(name, size) / onError(message).
   // Native keeps the picked file open and serves ranges through AndroidBridge.readChunk.
@@ -184,23 +231,23 @@ export default function App() {
     window.GhidraDroid = {
       onFilePicked: (name: string, size: number) => {
         if (!Number.isFinite(size) || size < 0) {
-          setToast({ msg: 'Dosya boyutu okunamadı', kind: 'err' });
+          setToast({ msg: t('app.badFileSize'), kind: 'err' });
           return;
         }
         const bridge = window.AndroidBridge;
         if (!bridge?.readChunk) {
-          setToast({ msg: 'Native dosya köprüsü kullanılamıyor', kind: 'err' });
+          setToast({ msg: t('core.source.noBridge'), kind: 'err' });
           return;
         }
         void loadSource(name || 'file.bin', nativeSource(name || 'file.bin', size, bridge));
       },
       onError: (message: string) => {
         setProgress(null);
-        setToast({ msg: message || 'Dosya açılamadı', kind: 'err' });
+        setToast({ msg: message || t('app.loadFailed'), kind: 'err' });
       },
     };
     return () => { delete window.GhidraDroid; };
-  }, [loadSource]);
+  }, [loadSource, t]);
 
   const openPicker = useCallback(() => {
     if (window.AndroidBridge?.openFile) {
@@ -301,21 +348,21 @@ export default function App() {
   const canOta = Boolean(
     update?.download && bridge?.startUpdateDownload && bridge.getUpdateState && bridge.installUpdate,
   );
-  let otaButtonLabel = 'İndir ve güncelle';
+  let otaButtonLabel = t('app.ota.download');
   let otaStatusText: string | null = null;
   if (otaState) {
     if (otaState.status === 'downloading') {
-      otaButtonLabel = 'İndiriliyor…';
-      otaStatusText = formatDownloadProgress(otaState);
+      otaButtonLabel = t('app.ota.downloading');
+      otaStatusText = formatDownloadProgress(otaState, locale);
     } else if (otaState.status === 'verifying') {
-      otaButtonLabel = 'Doğrulanıyor…';
-      otaStatusText = 'Doğrulanıyor…';
+      otaButtonLabel = t('app.ota.verifying');
+      otaStatusText = t('app.ota.verifying');
     } else if (otaState.status === 'done') {
-      otaButtonLabel = 'Kur';
-      otaStatusText = formatVerifySummary(otaState) + (otaNote ? ` · ${otaNote}` : '');
+      otaButtonLabel = t('app.ota.install');
+      otaStatusText = formatVerifySummary(otaState, locale) + (otaNote ? ` · ${otaNote}` : '');
     } else if (otaState.status === 'error') {
-      otaButtonLabel = 'Yeniden dene';
-      otaStatusText = `İndirme başarısız: ${otaState.error ?? otaNote ?? 'bilinmeyen hata'}`;
+      otaButtonLabel = t('app.ota.retry');
+      otaStatusText = t('app.ota.failed', { error: otaState.error ?? otaNote ?? t('app.ota.unknownError') });
     }
   }
   const otaDisabled = otaState !== null && (otaState.status === 'downloading' || otaState.status === 'verifying');
@@ -338,7 +385,7 @@ export default function App() {
               type="button"
               className="icon-btn sidebar-toggle"
               onClick={() => setSidebarOpen((o) => !o)}
-              aria-label="Program ağacını aç veya kapat"
+              aria-label={t('app.treeToggle')}
               aria-expanded={sidebarOpen}
             >
               <PanelLeft size={18} />
@@ -352,7 +399,7 @@ export default function App() {
           >
             <BrandMark size={26} />
             <span className="brand-name">Ghidra<span>Droid</span></span>
-            <span className="wip-badge">WIP</span>
+            <span className="wip-badge">ALPHA</span>
           </button>
           {project && (
             <div className="file-chip" title={project.name}>
@@ -364,22 +411,22 @@ export default function App() {
         </div>
         <div className="topbar-right">
           {project && (
-            <button type="button" className="btn btn-ghost search-btn" onClick={() => setSearchOpen(true)} aria-label="Her şeyde ara">
+            <button type="button" className="btn btn-ghost search-btn" onClick={() => setSearchOpen(true)} aria-label={t('app.searchAll')}>
               <Search size={15} />
-              <span className="search-label">Ara</span>
+              <span className="search-label">{t('app.search')}</span>
               <kbd>{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
           )}
-          <button type="button" className="btn btn-primary" onClick={openPicker} disabled={!!busy} aria-label="Dosya aç">
+          <button type="button" className="btn btn-primary" onClick={openPicker} disabled={!!busy} aria-label={t('app.openFile')}>
             <Upload size={15} />
-            <span className="hide-sm">Dosya Aç</span>
+            <span className="hide-sm">{t('app.openFile')}</span>
           </button>
           <div className="menu-wrap">
             <button
               type="button"
               className="icon-btn"
               onClick={() => setMenuOpen((o) => !o)}
-              aria-label="Diğer işlemler"
+              aria-label={t('app.moreActions')}
               aria-expanded={menuOpen}
               aria-haspopup="menu"
             >
@@ -389,22 +436,22 @@ export default function App() {
               <>
                 <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
                 <div className="menu" role="menu">
-                  <div className="menu-label">Örnekler</div>
+                  <div className="menu-label">{t('app.menu.samples')}</div>
                   <button type="button" className="menu-item" role="menuitem" onClick={() => openDemo('apk')}>
-                    <Smartphone size={15} /> Demo APK aç
+                    <Smartphone size={15} /> {t('app.menu.demoApk')}
                   </button>
                   <button type="button" className="menu-item" role="menuitem" onClick={() => openDemo('so')}>
-                    <Cpu size={15} /> Demo ELF aç
+                    <Cpu size={15} /> {t('app.menu.demoElf')}
                   </button>
                   <div className="menu-sep" />
                   <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
-                    <BookOpen size={15} /> Hakkında &amp; lisanslar
+                    <BookOpen size={15} /> {t('app.menu.about')}
                   </button>
                   {project && (
                     <>
                       <div className="menu-sep" />
                       <button type="button" className="menu-item danger" role="menuitem" onClick={closeProject}>
-                        <X size={15} /> Dosyayı kapat
+                        <X size={15} /> {t('app.menu.closeFile')}
                       </button>
                     </>
                   )}
@@ -419,7 +466,7 @@ export default function App() {
         <div className="update-banner">
           <div className="update-banner-main">
             <span className="update-banner-text">
-              Güncelleme var: <strong className="mono">{update.tag}</strong>
+              {t('app.banner.updateAvailable')} <strong className="mono">{update.tag}</strong>
             </span>
             <div className="update-banner-actions">
               {canOta && (
@@ -446,7 +493,7 @@ export default function App() {
                   }
                 }}
               >
-                Güncelleme notları
+                {t('app.banner.notes')}
                 <ExternalLink size={14} />
               </a>
             </div>
@@ -454,7 +501,7 @@ export default function App() {
               type="button"
               className="icon-btn update-banner-close"
               onClick={() => setUpdateDismissed(true)}
-              aria-label="Güncelleme bildirimini kapat"
+              aria-label={t('app.banner.dismiss')}
             >
               <X size={16} />
             </button>
@@ -466,31 +513,40 @@ export default function App() {
       )}
 
       {project && (
-        <nav className="viewbar" role="tablist" aria-label="Görünümler">
+        <nav className="viewbar" role="tablist" aria-label={t('app.viewsAria')}>
           <div className="viewbar-tabs">
-            <IconTab icon={<LayoutDashboard size={14} />} label="Genel Bakış" active={view === 'overview'} onClick={() => setView('overview')} />
+            <IconTab icon={<LayoutDashboard size={14} />} label={t('app.tab.overview')} active={view === 'overview'} onClick={() => setView('overview')} />
             <IconTab
               icon={<ShieldAlert size={14} />}
-              label="Tarama"
-              count={String(project.scan.findings.length)}
+              label={t('app.tab.scan')}
+              count={n(project.scan.findings.length)}
               active={view === 'scan'}
               onClick={() => setView('scan')}
             />
+            {project.decode && (
+              <IconTab
+                icon={<KeyRound size={14} />}
+                label={t('app.tab.decoder')}
+                count={n(project.decode.items.length)}
+                active={view === 'decoder'}
+                onClick={() => setView('decoder')}
+              />
+            )}
             <IconTab
               icon={<Code2 size={14} />}
-              label="Kod"
-              count={codeCount !== undefined ? String(codeCount) : undefined}
+              label={t('app.tab.code')}
+              count={codeCount !== undefined ? n(codeCount) : undefined}
               active={view === 'code'}
               onClick={() => setView('code')}
             />
             <IconTab
               icon={<Type size={14} />}
-              label="Metinler"
-              count={project.strings.length.toLocaleString('tr-TR')}
+              label={t('app.tab.strings')}
+              count={n(project.strings.length)}
               active={view === 'strings'}
               onClick={() => setView('strings')}
             />
-            <IconTab icon={<Binary size={14} />} label="Hex" active={view === 'hex'} onClick={() => setView('hex')} />
+            <IconTab icon={<Binary size={14} />} label={t('app.tab.hex')} active={view === 'hex'} onClick={() => setView('hex')} />
           </div>
           <div className="viewbar-info">
             <span className="viewbar-chip">{project.arch}</span>
@@ -500,13 +556,14 @@ export default function App() {
 
       {project ? (
         <div className="workspace">
-          <aside className={`sidebar${sidebarOpen ? ' open' : ''}`} aria-label="Program ağacı">
+          <aside className={`sidebar${sidebarOpen ? ' open' : ''}`} aria-label={t('sidebar.title')}>
             <Sidebar key={project.id} project={project} selectedKey={selectedKey} onSelect={handleSelectKey} />
           </aside>
           {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
           <main className="main">
             {view === 'overview' && <Overview project={project} onSelectKey={handleSelectKey} />}
             {view === 'scan' && <ScanView project={project} />}
+            {view === 'decoder' && <DecoderView project={project} />}
             {view === 'code' && (
               <CodeView
                 project={project}
@@ -544,22 +601,24 @@ export default function App() {
       <footer className="statusbar">
         <span className="status-item">
           <span className={`dot dot-${project?.format ?? 'idle'}`} />
-          {project ? `${project.formatLabel} · ${formatBytes(project.size)}` : 'Hazır'}
+          {project ? `${project.formatLabel} · ${formatBytes(project.size)}` : t('app.status.ready')}
         </span>
         <span className="status-right">
           {project && (
             <>
               <span className="status-item hide-sm">
-                {project.classes.length > 0 && `${project.classes.length} sınıf · `}
-                {project.methods.size > 0 && `${project.methods.size} metot · `}
-                {project.elf && `${project.elf.functions.length} fonksiyon · `}
-                {project.strings.length} dize
+                {[
+                  project.classes.length > 0 ? t('app.status.classes', { count: n(project.classes.length) }) : null,
+                  project.methods.size > 0 ? t('app.status.methods', { count: n(project.methods.size) }) : null,
+                  project.elf ? t('app.status.functions', { count: n(project.elf.functions.length) }) : null,
+                  t('app.status.strings', { count: n(project.strings.length) }),
+                ].filter(Boolean).join(' · ')}
               </span>
-              <span className="status-item hide-sm">{project.durationMs} ms</span>
+              <span className="status-item hide-sm">{n(project.durationMs)} ms</span>
             </>
           )}
-          <span className="status-item offline" title="Dosyalar cihazdan çıkmaz; açılışta yalnızca GitHub sürüm kontrolü yapılır.">
-            <Lock size={11} /> dosyalar cihazda
+          <span className="status-item offline" title={t('app.status.offlineTitle')}>
+            <Lock size={11} /> {t('app.status.offline')}
           </span>
         </span>
       </footer>
@@ -576,7 +635,7 @@ export default function App() {
 
       {progress && (
         <div className="busy-overlay" role="status" aria-live="polite">
-          <div className="busy-card progress-card">
+          <div className={`busy-card progress-card${progress.decode ? ' has-decode' : ''}`}>
             <div className="progress-head">
               <span className="progress-label">{progress.label}</span>
               <span className="progress-percent">{Math.round(progress.percent)}%</span>
@@ -592,6 +651,7 @@ export default function App() {
               <div className="progress-fill" style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }} />
             </div>
             {progress.detail && <span className="progress-detail">{progress.detail}</span>}
+            {progress.decode && <DecodeLivePanel decode={progress.decode} />}
           </div>
         </div>
       )}
@@ -600,8 +660,8 @@ export default function App() {
         <div className="drop-overlay">
           <div className="drop-overlay-card">
             <Upload size={26} />
-            <strong>Analiz için bırak</strong>
-            <span>APK · DEX · ELF · ham veri</span>
+            <strong>{t('app.dropTitle')}</strong>
+            <span>{t('app.dropFormats')}</span>
           </div>
         </div>
       )}

@@ -3,6 +3,7 @@ import {
   Box, ChevronDown, ChevronRight, CornerDownLeft, Package, Search, SquareFunction, X,
 } from 'lucide-react';
 import type { ClassGroup, Project } from '../core/analyze';
+import { useI18n } from '../i18n';
 
 interface Props {
   project: Project;
@@ -21,6 +22,7 @@ function methodShortLabel(info: ClassGroup['methods'][number], group: ClassGroup
 }
 
 export default function Sidebar({ project, selectedKey, onSelect }: Props) {
+  const { t, n } = useI18n();
   const [filter, setFilter] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => {
     const init = new Set<string>();
@@ -89,13 +91,13 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
     <div className="sidebar-inner">
       <div className="side-head">
         <div>
-          <div className="side-title">Program Ağacı</div>
+          <div className="side-title">{t('sidebar.title')}</div>
           <div className="side-sub">
             {project.format === 'elf' && project.elf
-              ? `${project.elf.functions.length} fonksiyon · ${project.elf.imports.length} içe aktarım`
+              ? t('sidebar.elfSummary', { functions: n(project.elf.functions.length), imports: n(project.elf.imports.length) })
               : project.format === 'raw'
-                ? 'sembol yok'
-                : `${project.classes.length} sınıf · ${project.methods.size} metot`}
+                ? t('sidebar.rawNoSymbols')
+                : t('sidebar.dexSummary', { classes: n(project.classes.length), methods: n(project.methods.size) })}
           </div>
         </div>
       </div>
@@ -105,12 +107,12 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder={project.format === 'elf' ? 'Fonksiyon veya adres ara…' : 'Sınıf veya metot ara…'}
+            placeholder={project.format === 'elf' ? t('sidebar.searchElf') : t('sidebar.searchDex')}
             spellCheck={false}
-            aria-label="Ağaçta ara"
+            aria-label={t('sidebar.searchAria')}
           />
           {filter && (
-            <button type="button" className="side-clear" onClick={() => setFilter('')} aria-label="Filtreyi temizle">
+            <button type="button" className="side-clear" onClick={() => setFilter('')} aria-label={t('sidebar.clearFilter')}>
               <X size={13} />
             </button>
           )}
@@ -123,7 +125,7 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
           const visibleGroups = groups.slice(0, classLimit);
           return (
           <>
-            {groups.length === 0 && <div className="side-empty">Eşleşen sınıf veya metot yok.</div>}
+            {groups.length === 0 && <div className="side-empty">{t('sidebar.noClasses')}</div>}
             {visibleGroups.map(({ g, methods }) => {
               const open = q ? true : expanded.has(g.cls.descriptor);
               const visibleMethods = methods.slice(0, q ? METHOD_LIMIT_SEARCH : METHOD_LIMIT_EXPANDED);
@@ -141,7 +143,7 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
                       <span className="tree-name">{g.cls.simpleName}</span>
                       <span className="tree-pkg">{g.cls.packageName || g.dexName}</span>
                     </span>
-                    <span className="tree-count">{g.methods.length}</span>
+                    <span className="tree-count">{n(g.methods.length)}</span>
                   </button>
                   {open && (
                     <div className="tree-methods">
@@ -157,14 +159,14 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
                             ? <Box size={13} className="tree-ico ico-ctor" />
                             : <SquareFunction size={13} className="tree-ico ico-method" />}
                           <span className="tree-method-name">{methodShortLabel(m, g)}</span>
-                          {!m.hasCode && <span className="mini-tag">soyut</span>}
+                          {!m.hasCode && <span className="mini-tag">{t('sidebar.abstract')}</span>}
                           {m.isStatic && <span className="mini-dot" title="static" />}
                         </button>
                       ))}
                       {methods.length > visibleMethods.length && (
-                        <div className="tree-nomethods">İlk {visibleMethods.length} / {methods.length} metot gösteriliyor.</div>
+                        <div className="tree-nomethods">{t('sidebar.firstMethods', { shown: n(visibleMethods.length), total: n(methods.length) })}</div>
                       )}
-                      {methods.length === 0 && <div className="tree-nomethods">metot yok</div>}
+                      {methods.length === 0 && <div className="tree-nomethods">{t('sidebar.noMethods')}</div>}
                     </div>
                   )}
                 </div>
@@ -173,8 +175,8 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
             {groups.length > visibleGroups.length && (
               <div className="side-empty">
                 {q
-                  ? `İlk ${visibleGroups.length} / ${groups.length} sonuç gösteriliyor; aramayı daraltın.`
-                  : `İlk ${visibleGroups.length} / ${groups.length} sınıf gösteriliyor; daraltmak için arama yapın.`}
+                  ? t('sidebar.firstResults', { shown: n(visibleGroups.length), total: n(groups.length) })
+                  : t('sidebar.firstClasses', { shown: n(visibleGroups.length), total: n(groups.length) })}
               </div>
             )}
           </>
@@ -183,8 +185,8 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
 
         {project.format === 'elf' && project.elf && (
           <>
-            <div className="side-group-label">FONKSİYONLAR <span>{elfFns.length}</span></div>
-            {elfFns.length === 0 && <div className="side-empty">Eşleşen fonksiyon yok.</div>}
+            <div className="side-group-label">{t('sidebar.functions')} <span>{n(elfFns.length)}</span></div>
+            {elfFns.length === 0 && <div className="side-empty">{t('sidebar.noFunctions')}</div>}
             {elfFns.map((fn) => (
               <button
                 type="button"
@@ -195,14 +197,14 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
               >
                 <SquareFunction size={13} className="tree-ico ico-fn" />
                 <span className="tree-method-name">{fn.name || `sub_${fn.addr.toString(16)}`}</span>
-                {fn.exported && <span className="mini-dot exported" title="dışa aktarılan (dynsym)" />}
+                {fn.exported && <span className="mini-dot exported" title={t('sidebar.exportedTitle')} />}
                 <span className="tree-addr">0x{fn.addr.toString(16)}</span>
               </button>
             ))}
-            <div className="side-group-label">İÇE AKTARILANLAR <span>{elfImports.length}</span></div>
-            {elfImports.length === 0 && <div className="side-empty">İçe aktarılan sembol yok.</div>}
+            <div className="side-group-label">{t('sidebar.imports')} <span>{n(elfImports.length)}</span></div>
+            {elfImports.length === 0 && <div className="side-empty">{t('sidebar.noImports')}</div>}
             {elfImports.map((imp) => (
-              <div className="tree-row tree-import-row" key={imp.name} title={`İçe aktarılan sembol: ${imp.name}`}>
+              <div className="tree-row tree-import-row" key={imp.name} title={t('sidebar.importedTitle', { name: imp.name })}>
                 <CornerDownLeft size={13} className="tree-ico ico-import" />
                 <span className="tree-method-name">{imp.name}</span>
               </div>
@@ -213,8 +215,8 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
         {project.format === 'raw' && (
           <div className="side-empty raw">
             <Box size={18} />
-            <p>Ham veri için sembol ağacı yok.</p>
-            <span>Dizeler ve Hex sekmelerini kullanabilirsin.</span>
+            <p>{t('sidebar.rawTitle')}</p>
+            <span>{t('sidebar.rawSub')}</span>
           </div>
         )}
       </div>

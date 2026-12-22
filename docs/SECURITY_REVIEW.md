@@ -44,9 +44,9 @@ Residual risk: none known beyond S1's general parse-time note.
 Where: `src/core/apk.ts` (`inspectApk`).
 Precondition: user opens a crafted APK/ZIP.
 Impact: `fflate` refuses deflate ratios above 1032:1, but an entry with about 130 KB of compressed data can still declare more than 128 MiB, and several entries add up; inflating them could exhaust memory.
-Fix: at most 20,000 entries are listed; `AndroidManifest.xml`, `resources.arsc` and `classes*.dex` entries are skipped with a warning when a single entry exceeds 128 MiB or the selected total exceeds 192 MiB. The limits apply before decompression.
-Test: `tests/security.test.ts` — "skips a deflate entry whose declared size exceeds the cap".
-Residual risk: an archive that stays under the caps can still use up to about 192 MiB during inspection.
+Fix: the whole central directory is parsed (entry count is not capped; the directory itself is capped at 64 MiB) so key entries cannot be hidden behind a cutoff; `AndroidManifest.xml`, `resources.arsc` and `classes*.dex` entries are skipped with a warning when a single entry exceeds 128 MiB, the selected total exceeds 512 MiB (`inspectApk`) or the cumulative declared DEX size exceeds 512 MiB (streaming path, one summary warning). The limits apply before decompression.
+Test: `tests/security.test.ts` — "skips a deflate entry whose declared size exceeds the cap"; `tests/streaming.test.ts` — 20,012-entry APK and the 512 MiB cumulative DEX cap.
+Residual risk: an archive that stays under the caps can still use up to about 512 MiB of DEX (plus the parsed index, strings and references) during inspection; on low-RAM devices a very large real APK can still exhaust the WebView heap.
 
 ### S4 — Native file bridge reads a picked file without a limit (medium, confirmed by code)
 Where: `android/app/src/main/java/com/ghidradroid/app/MainActivity.kt` (`deliverFile`).
@@ -130,6 +130,17 @@ Where: `src/core/update-check.ts`, `src/core/update-ota.ts`, `src/App.tsx`, `src
 - The WebView bridge adds `startUpdateDownload(url, sha256, size)`, `getUpdateState()` and `installUpdate()`; the page polls state JSON every 200 ms while downloading/verifying. No HTML sinks; status text is React-rendered. Offline or failing downloads show a Turkish error and a retry button only after the user starts the download.
 - Residual risk: a compromised GitHub account could publish an APK signed with a different key; the signature check marks it `İmza ✗` but the installer still opens (information-only policy). Android refuses to install it over an existing install with the update key, but a user who uninstalls first could install it; the mismatch is shown next to the `Kur` button. The pinned certificate is the update test key; before production signing, update `PINNED_CERT_SHA256`.
 
+## v0.7.0-alpha — hidden-value decoder, TR/EN UI and large-APK limits
+
+Where: `src/core/decoder-crypto.ts`, `src/core/decoder.ts`, `src/core/decoder-scan.ts`, `src/i18n/`, `src/core/zip.ts`, `src/core/apk.ts`, `src/core/analyze.ts`, `src/core/scan.ts`, `src/core/scan-rules.ts`, `src/ui/SearchOverlay.tsx`, `.github/workflows/release.yml`.
+
+- No new dependency, no new permission and no new network access: the decoder is pure TypeScript (AES/RC4/XOR/hash/Base64/hex), and localization uses local message catalogs only. File contents still never leave the device.
+- Decoder work is bounded: 200,000 DEX strings, 240 text candidates, 200 byte-array candidates, 25 unresolved records and 120 recorded items. Decoded values are rendered as React text like all other file content; the copy button uses the browser clipboard API.
+- Large-APK limits raised without removing parsers' bounds: the ZIP entry list is uncapped while the central directory stays capped at 64 MiB; total DEX 512 MiB, project strings 1,000,000, scanner strings 1,000,000, xref scan 1,000,000 methods / 5,000,000 references, raw prefix 48 MiB. Oversized inputs are still skipped or truncated with warnings.
+- Search palette builds hits on demand from the in-memory project instead of copying every method, class and string at load time.
+- The `Release APK` workflow condition was widened from `v*-wip` tags to any `v*` release tag so alpha releases get the APK attached. It still runs only on `release: published`, builds the tagged commit, verifies the update-key signature and uploads only `GhidraDroid-debug.apk`; creating releases and tags requires write access to the repository.
+- Residual risk: none new beyond the heuristic nature of the decoder and scanner (decoded items can be false positives or incomplete) and the existing test update signing key; the alpha is still test-signed and not for production use.
+
 ## Checked and clean
 
 - No `innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function` or `document.write` in `src/`; React renders all file names, strings and disassembly as text.
@@ -139,7 +150,7 @@ Where: `src/core/update-check.ts`, `src/core/update-ota.ts`, `src/App.tsx`, `src
 - Debug APK signature verified with `apksigner`; embedded `index.html` matches the built file byte for byte.
 - `npm audit`: 0 vulnerabilities at review time; `package-lock.json` is not committed; CI uses `npm install --no-audit --no-fund`.
 - ELF function code is capped at 128 KiB and Capstone at 4000 instructions per function; ELF counts are bounded by the file-size checks in `parseElf`.
-- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*-wip` releases, passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`) and `v0.5.0-wip` (run `50894302119`).
+- CI workflow: `pull_request` (not `pull_request_target`), read-only token (`contents: read`), actions pinned by commit SHA. The only secrets are the update signing key values used by the `android` job; fork pull requests do not receive them and fall back to the default debug key. The `Release APK` workflow is limited to published `v*` releases (v0.7.0-alpha onward; previously `v*-wip`), passes expressions through env variables, has `contents: write` only for that job, verifies the APK signature and uploads only `GhidraDroid-debug.apk`; it ran successfully on `v0.4.2-wip` (run `50881381685`), `v0.5.0-wip` (run `50894302119`) and `v0.6.0-wip` (run `50908470164`).
 
 ## Not checked
 

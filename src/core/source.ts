@@ -11,10 +11,14 @@ export interface ByteSource {
   read(offset: number, length: number): Promise<Uint8Array>;
 }
 
+import type { DecodeProgress } from './decoder';
+
 export interface AnalysisProgress {
   percent: number;
   label: string;
   detail?: string;
+  /** Live decoder state while hidden values are being decoded. */
+  decode?: DecodeProgress;
 }
 
 export type ProgressFn = (p: AnalysisProgress) => void;
@@ -24,6 +28,8 @@ export interface ProgressReporter {
   report(percent: number, label: string, detail?: string): void;
   /** Always emits (used for phase starts and the final 100% value). */
   force(percent: number, label: string, detail?: string): void;
+  /** Always emits with live decoder progress attached. */
+  forceDecode(percent: number, label: string, detail: string | undefined, decode: DecodeProgress): void;
 }
 
 export const READ_CHUNK = 256 * 1024;
@@ -40,7 +46,7 @@ export function createProgress(onProgress?: ProgressFn, minIntervalMs = 50): Pro
   let lastLabel = '';
   let lastDetail: string | undefined;
 
-  const emit = (percent: number, label: string, detail: string | undefined, force: boolean): void => {
+  const emit = (percent: number, label: string, detail: string | undefined, force: boolean, decode?: DecodeProgress): void => {
     if (!onProgress) return;
     const safe = clampPercent(percent, lastPercent < 0 ? 0 : lastPercent);
     const next = lastPercent < 0 ? safe : Math.max(lastPercent, safe);
@@ -51,7 +57,11 @@ export function createProgress(onProgress?: ProgressFn, minIntervalMs = 50): Pro
     lastEmit = now;
     lastLabel = label;
     lastDetail = detail;
-    const update: AnalysisProgress = detail === undefined ? { percent: next, label } : { percent: next, label, detail };
+    const update: AnalysisProgress = {
+      percent: next, label,
+      ...(detail === undefined ? {} : { detail }),
+      ...(decode === undefined ? {} : { decode }),
+    };
     onProgress(update);
   };
 
@@ -61,6 +71,9 @@ export function createProgress(onProgress?: ProgressFn, minIntervalMs = 50): Pro
     },
     force(percent, label, detail) {
       emit(percent, label, detail, true);
+    },
+    forceDecode(percent, label, detail, decode) {
+      emit(percent, label, detail, true, decode);
     },
   };
 }

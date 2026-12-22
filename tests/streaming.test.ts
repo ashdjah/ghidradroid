@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { unzipSync, zipSync } from 'fflate';
 import { analyzeBytes, analyzeSource } from '../src/core/analyze';
-import { READ_CHUNK, type AnalysisProgress, type ByteSource } from '../src/core/source';
+import { inspectApkStreaming } from '../src/core/apk';
+import type { ZipArchive, ZipEntry } from '../src/core/zip';
+import { memorySource, READ_CHUNK, type AnalysisProgress, type ByteSource } from '../src/core/source';
 
 interface LimitedSource {
   source: ByteSource;
@@ -103,7 +105,7 @@ describe('streaming APK analysis', () => {
     expect(project.apk?.nativeLibs.length).toBe(0);
     expect(project.methods.size).toBe(23);
     expect(project.manifest?.packageName).toBe('com.ghidradroid.demo');
-    expect(project.cards.find((c) => c.label === 'Size')?.value).toMatch(/64\.\d+ MB/);
+    expect(project.cards.find((c) => /^64\.\d+ MB$/.test(c.value))?.value).toMatch(/64\.\d+ MB/);
 
     const head = await project.readRange!(0, 8);
     expect(Array.from(head.subarray(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
@@ -111,6 +113,50 @@ describe('streaming APK analysis', () => {
     assertMonotonicProgress(progress);
     expect(stats.maxReturned).toBeLessThanOrEqual(64 * 1024);
     expect(stats.maxRequested).toBeLessThanOrEqual(READ_CHUNK);
+  });
+
+  it('keeps every entry and finds the manifest in an APK with more than 20,000 ZIP entries', async () => {
+    const demoFiles = unzipSync(demoBytes);
+    const files: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 20_010; i++) {
+      files[`filler/f${i.toString().padStart(5, '0')}.dat`] = new Uint8Array(1);
+    }
+    // Appended last so they sit beyond the old 20,000-entry cutoff in the central directory.
+    files['AndroidManifest.xml'] = demoFiles['AndroidManifest.xml'];
+    files['classes.dex'] = demoFiles['classes.dex'];
+    const apk = zipSync(files);
+    const project = await analyzeSource('many-entries.apk', memorySource('many-entries.apk', apk));
+
+    expect(project.format).toBe('apk');
+    expect(project.apk?.entries.length).toBe(20_012);
+    expect(project.apk?.entries.some((e) => e.name === 'AndroidManifest.xml')).toBe(true);
+    expect(project.manifest?.packageName).toBe('com.ghidradroid.demo');
+    expect(project.manifest?.versionName).toBe('2.4.1');
+    expect(project.manifest?.versionCode).toBe(7);
+    expect(project.apk?.dexes.length).toBe(1);
+    expect(project.warnings.some((w) => /truncat|20000|incomplete/i.test(w))).toBe(false);
+  });
+
+  it('reads DEX files past 192 MiB in total and reports only the 512 MiB cap', async () => {
+    const zipHead = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+    const names = ['classes.dex', 'classes2.dex', 'classes3.dex', 'classes4.dex', 'classes5.dex', 'classes6.dex'];
+    const entries: ZipEntry[] = names.map((name) => ({
+      name, method: 0, flags: 0, crc32: 0, compressedSize: 1024,
+      originalSize: 100 * 1024 * 1024, localHeaderOffset: 0, isDirectory: false, encrypted: false,
+    }));
+    const archive = {
+      entries,
+      truncated: false,
+      totalEntries: entries.length,
+      entry: (name: string) => entries.find((e) => e.name === name),
+      readEntry: async (): Promise<Uint8Array> => new Uint8Array(16),
+    } as unknown as ZipArchive;
+
+    const apk = await inspectApkStreaming(memorySource('huge.apk', zipHead), 'huge.apk', { archive });
+
+    // Five entries (500 MiB of declared DEX) are read/parsed; only the sixth hits the new cap.
+    expect(apk.warnings.filter((w) => w.endsWith('DEX file is too small')).length).toBe(5);
+    expect(apk.warnings.some((w) => w.includes('Total DEX size limit (512.00 MB) exceeded; skipped 1 DEX file(s)'))).toBe(true);
   });
 
   it('skips a streaming DEX entry whose declared size exceeds the cap', async () => {

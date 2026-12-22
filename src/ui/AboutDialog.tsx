@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { ExternalLink, X } from 'lucide-react';
+import { useI18n, type MessageKey } from '../i18n';
 import { BrandMark } from './Brand';
 
 interface Props {
@@ -7,19 +8,20 @@ interface Props {
   onClose: () => void;
 }
 
-const COMPONENTS: { name: string; license: string; note: string }[] = [
-  { name: 'Capstone 5.0.9 (@alexaltea/capstone-js)', license: 'BSD-3-Clause', note: 'Disassembly motoru (WebAssembly)' },
-  { name: 'React / React DOM', license: 'MIT', note: 'Arayüz' },
-  { name: 'fflate', license: 'MIT', note: 'ZIP / APK açma' },
-  { name: 'lucide-react', license: 'ISC', note: 'İkonlar' },
-  { name: 'Inter', license: 'OFL-1.1', note: 'Arayüz yazı tipi' },
-  { name: 'JetBrains Mono', license: 'OFL-1.1', note: 'Kod yazı tipi' },
-  { name: 'Vite, TypeScript, Vitest', license: 'MIT', note: 'Geliştirme araçları' },
-  { name: 'AndroidX / Kotlin', license: 'Apache-2.0', note: 'Android kabuğu' },
-  { name: 'GhidraDroid uygulaması', license: 'Apache-2.0', note: 'Projenin kendi lisansı' },
+const COMPONENTS: { name?: string; nameKey?: MessageKey; license: string; noteKey: MessageKey }[] = [
+  { name: 'Capstone 5.0.9 (@alexaltea/capstone-js)', license: 'BSD-3-Clause', noteKey: 'about.useDisassembly' },
+  { name: 'React / React DOM', license: 'MIT', noteKey: 'about.useUi' },
+  { name: 'fflate', license: 'MIT', noteKey: 'about.useZip' },
+  { name: 'lucide-react', license: 'ISC', noteKey: 'about.useIcons' },
+  { name: 'Inter', license: 'OFL-1.1', noteKey: 'about.useUiFont' },
+  { name: 'JetBrains Mono', license: 'OFL-1.1', noteKey: 'about.useCodeFont' },
+  { name: 'Vite, TypeScript, Vitest', license: 'MIT', noteKey: 'about.useDevTools' },
+  { name: 'AndroidX / Kotlin', license: 'Apache-2.0', noteKey: 'about.useAndroidShell' },
+  { nameKey: 'about.ownApp', license: 'Apache-2.0', noteKey: 'about.useOwnLicense' },
 ];
 
 export default function AboutDialog({ open, onClose }: Props) {
+  const { t } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -35,57 +37,42 @@ export default function AboutDialog({ open, onClose }: Props) {
           <div className="about-title">
             <BrandMark size={26} />
             <div>
-              <h2 id="about-title">GhidraDroid <span className="wip-badge">WIP</span></h2>
-              <p>Bağımsız, cihazda çalışan tersine mühendislik tezgahı</p>
+              <h2 id="about-title">GhidraDroid <span className="wip-badge">ALPHA</span></h2>
+              <p>{t('about.subtitle')}</p>
             </div>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Kapat"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('about.closeAria')}><X size={18} /></button>
         </div>
         <div className="modal-body">
           <div className="notice-box">
-            <strong>Bağımsız proje bildirimi</strong>
+            <strong>{t('about.noticeTitle')}</strong>
+            <p>{t('about.noticePara1')}</p>
             <p>
-              GhidraDroid, NSA tarafından geliştirilen Ghidra ile bağlantılı değildir; NSA veya
-              Ghidra geliştiricileri tarafından desteklenmez, onaylanmaz. Proje, Ghidra kaynak
-              kodunu veya ikililerini içermez. "Ghidra" adı yalnızca betimleyici bir gönderme
-              olarak kullanılmıştır; proje erken aşamada (WIP) ve deneyseldir.
+              {t('about.privacyP2a')}<code>INTERNET</code>{t('about.privacyP2b')}
             </p>
-            <p>
-              Uygulama <code>INTERNET</code> iznini açılışta GitHub'da yeni sürüm olup olmadığını
-              denetlemek, güncelleme notlarını tarayıcıda açmak ve yeni sürüm APK'sını indirmek için
-              kullanır; istekler GitHub'a gider ve dosyalarınla ilgili hiçbir veri göndermez.
-              İndirilen APK'nın SHA-256 özeti GitHub'daki değerle, imzası da güncelleme anahtarıyla
-              karşılaştırılır; sonuç bilgi olarak gösterilir ve kurulum sistem kurulum ekranında
-              onayına sunulur. Açtığın dosyalar cihazdan çıkmaz. Yalnızca sahibi olduğun veya inceleme
-              iznin bulunan dosyaları analiz et.
-            </p>
-            <p>
-              Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya
-              başka bir üçüncü taraf tarama motoru ya da imza veritabanı içermez. Bu bir
-              antivirüs değildir; sonuçlar yanlış pozitif veya negatif olabilir.
-            </p>
+            <p>{t('about.noticePara3')}</p>
           </div>
 
-          <h3>Üçüncü taraf bileşenler ve lisanslar</h3>
+          <h3>{t('about.componentsTitle')}</h3>
           <div className="table-wrap">
             <table className="data-table">
               <thead>
-                <tr><th>Bileşen</th><th>Lisans</th><th>Kullanım</th></tr>
+                <tr><th>{t('about.tableComponent')}</th><th>{t('about.tableLicense')}</th><th>{t('about.tableUse')}</th></tr>
               </thead>
               <tbody>
                 {COMPONENTS.map((c) => (
-                  <tr key={c.name}>
-                    <td>{c.name}</td>
+                  <tr key={c.name ?? c.nameKey}>
+                    <td>{c.name ?? (c.nameKey ? t(c.nameKey) : '')}</td>
                     <td><span className="lic-badge">{c.license}</span></td>
-                    <td className="dim">{c.note}</td>
+                    <td className="dim">{t(c.noteKey)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="about-note">
-            Lisans metinleri depodaki <code>licenses/</code> klasöründe ve{' '}
-            <code>THIRD_PARTY_NOTICES.md</code> dosyasındadır. Ayrıntılı denetim:{' '}
+            {t('about.licensesIn')} <code>licenses/</code> {t('about.licensesAnd')}{' '}
+            <code>THIRD_PARTY_NOTICES.md</code> {t('about.licensesFile')}{' '}
             <code>docs/LICENSE_AUDIT.md</code>.
           </p>
           <a

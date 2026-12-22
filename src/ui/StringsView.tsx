@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Binary, Check, ChevronDown, ChevronRight, Copy, CornerDownRight, Search, X } from 'lucide-react';
 import type { Project, ProjectString } from '../core/analyze';
+import { useI18n } from '../i18n';
 
 interface Props {
   project: Project;
@@ -30,6 +31,7 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 }
 
 export default function StringsView({ project, focus, onOpenHex, onSelectKey }: Props) {
+  const { t, n } = useI18n();
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -67,13 +69,13 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
     <div className="view">
       <div className="view-head">
         <div>
-          <h2 className="view-title">Dizeler</h2>
+          <h2 className="view-title">{t('strings.title')}</h2>
           <p className="view-sub">
             {query.trim()
-              ? `${filtered.length} / ${project.strings.length} dize eşleşiyor`
-              : `${project.strings.length} dize`}
-            {project.format === 'apk' || project.format === 'dex' ? ' · DEX string havuzu' : project.format === 'elf' ? ' · yüklü bölümlerdeki ASCII dizeler' : ' · ham ASCII dizeler'}
-            {' · '}bir dizeye tıkla, kullanımlarını gör.
+              ? t('strings.subMatches', { filtered: n(filtered.length), total: n(project.strings.length) })
+              : t('strings.subCount', { total: n(project.strings.length) })}
+            {project.format === 'apk' || project.format === 'dex' ? t('strings.sourceDex') : project.format === 'elf' ? t('strings.sourceElf') : t('strings.sourceRaw')}
+            {t('strings.clickHint')}
           </p>
         </div>
         <div className="view-tools">
@@ -83,12 +85,12 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Dizelerde ara…"
+              placeholder={t('strings.searchPlaceholder')}
               spellCheck={false}
-              aria-label="Dizelerde ara"
+              aria-label={t('strings.searchAria')}
             />
             {query && (
-              <button type="button" className="field-clear" onClick={() => setQuery('')} aria-label="Aramayı temizle">
+              <button type="button" className="field-clear" onClick={() => setQuery('')} aria-label={t('strings.clearAria')}>
                 <X size={13} />
               </button>
             )}
@@ -100,8 +102,8 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
         {filtered.length === 0 ? (
           <div className="empty-panel">
             <Search size={22} />
-            <p>Eşleşen dize yok.</p>
-            <span>Farklı bir arama dene veya filtreyi temizle.</span>
+            <p>{t('strings.emptyTitle')}</p>
+            <span>{t('strings.emptyHint')}</span>
           </div>
         ) : (
           <div className="str-list">
@@ -120,8 +122,8 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
                     <span className="str-chev">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
                     <span className="str-text"><Highlighted text={s.text} query={query} /></span>
                     <span className="str-meta">
-                      {uses.length > 0 && <span className="badge badge-cyan">{uses.length} kullanım</span>}
-                      {s.source === 'dex' && s.count > 1 && <span className="badge badge-dim">{s.count} havuz</span>}
+                      {uses.length > 0 && <span className="badge badge-cyan">{t('strings.usesBadge', { count: n(uses.length) })}</span>}
+                      {s.source === 'dex' && s.count > 1 && <span className="badge badge-dim">{t('strings.poolBadge', { count: n(s.count) })}</span>}
                       {s.vaddr !== undefined && <span className="mono dim">0x{s.vaddr.toString(16)}</span>}
                     </span>
                   </button>
@@ -129,27 +131,27 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
                     <div className="str-detail">
                       <div className="str-detail-text">{s.text}</div>
                       <div className="str-detail-meta">
-                        <span className="chip">kaynak: <b>{s.source === 'dex' ? 'DEX string_ids' : s.source === 'elf' ? (s.section ?? 'ELF') : 'ham veri'}</b></span>
-                        <span className="chip">boyut: <b>{s.size} B</b></span>
-                        {s.vaddr !== undefined && <span className="chip">adres: <b className="mono">0x{s.vaddr.toString(16)}</b></span>}
-                        {s.hexOffset !== undefined && <span className="chip">dosya ofseti: <b className="mono">0x{s.hexOffset.toString(16)}</b></span>}
-                        {s.hexOffset === undefined && s.offset !== undefined && <span className="chip">DEX ofseti: <b className="mono">0x{s.offset.toString(16)}</b></span>}
-                        {uses.length > 0 && <span className="chip">kullanım: <b>{uses.length}</b></span>}
+                        <span className="chip">{t('strings.detailSource')} <b>{s.source === 'dex' ? 'DEX string_ids' : s.source === 'elf' ? (s.section ?? 'ELF') : t('strings.srcRaw')}</b></span>
+                        <span className="chip">{t('strings.detailSize')} <b>{s.size} B</b></span>
+                        {s.vaddr !== undefined && <span className="chip">{t('strings.detailAddress')} <b className="mono">0x{s.vaddr.toString(16)}</b></span>}
+                        {s.hexOffset !== undefined && <span className="chip">{t('strings.detailFileOffset')} <b className="mono">0x{s.hexOffset.toString(16)}</b></span>}
+                        {s.hexOffset === undefined && s.offset !== undefined && <span className="chip">{t('strings.detailDexOffset')} <b className="mono">0x{s.offset.toString(16)}</b></span>}
+                        {uses.length > 0 && <span className="chip">{t('strings.detailUsage')} <b>{uses.length}</b></span>}
                       </div>
                       <div className="str-actions">
                         {s.hexOffset !== undefined && (
                           <button type="button" className="btn btn-small" onClick={() => onOpenHex(s.hexOffset!, s.size)}>
-                            <Binary size={13} /> Hex'te göster
+                            <Binary size={13} /> {t('strings.showHex')}
                           </button>
                         )}
                         <button type="button" className="btn btn-small" onClick={() => copy(s)}>
                           {copied === s.text ? <Check size={13} /> : <Copy size={13} />}
-                          {copied === s.text ? 'Kopyalandı' : 'Kopyala'}
+                          {copied === s.text ? t('strings.copied') : t('strings.copy')}
                         </button>
                       </div>
                       {uses.length > 0 ? (
                         <div className="str-uses">
-                          <div className="str-uses-title">Kullanıldığı yerler</div>
+                          <div className="str-uses-title">{t('strings.usesTitle')}</div>
                           {uses.map((u, k) => {
                             const can = project.methods.has(u.fromKey) || !!project.elf?.functionByKey.has(u.fromKey);
                             return can ? (
@@ -170,8 +172,8 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
                       ) : (
                         <p className="str-nouse">
                           {project.format === 'apk' || project.format === 'dex'
-                            ? 'DEX kodunda bu dizeye doğrudan const-string başvurusu bulunamadı (kaynak veya derleyici sabiti olabilir).'
-                            : 'Bu dize için çapraz referans çıkarılmıyor.'}
+                            ? t('strings.noUseDex')
+                            : t('strings.noUseOther')}
                         </p>
                       )}
                     </div>
@@ -181,13 +183,13 @@ export default function StringsView({ project, focus, onOpenHex, onSelectKey }: 
             })}
             {filtered.length > rows.length && (
               <div className="list-note">
-                {filtered.length} sonuçtan ilk {rows.length} tanesi gösteriliyor.{' '}
+                {t('strings.listNote', { total: n(filtered.length), shown: n(rows.length) })}{' '}
                 <button
                   type="button"
                   className="btn btn-small"
-                  onClick={() => setVisibleCount((n) => n + PAGE_ROWS)}
+                  onClick={() => setVisibleCount((c) => c + PAGE_ROWS)}
                 >
-                  Daha fazla göster (+{Math.min(PAGE_ROWS, filtered.length - rows.length)})
+                  {t('strings.showMore', { count: n(Math.min(PAGE_ROWS, filtered.length - rows.length)) })}
                 </button>
               </div>
             )}

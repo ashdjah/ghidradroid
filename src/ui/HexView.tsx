@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Binary, Crosshair, X } from 'lucide-react';
 import { elfOffsetToVaddr } from '../core/elf';
 import { formatBytes, type Project } from '../core/analyze';
+import { useI18n } from '../i18n';
 
 interface Props {
   project: Project;
@@ -22,6 +23,7 @@ function parseJump(text: string): number | null {
 }
 
 export default function HexView({ project, target }: Props) {
+  const { t } = useI18n();
   const total = Math.max(project.size, project.bytes.length);
   const lazy = project.bytes.length === 0 && typeof project.readRange === 'function';
   const [base, setBase] = useState(0);
@@ -64,13 +66,13 @@ export default function HexView({ project, target }: Props) {
       .catch((err: unknown) => {
         if (cancelled) return;
         setPage(null);
-        setPageError(err instanceof Error ? err.message : 'Baytlar okunamadı');
+        setPageError(err instanceof Error ? err.message : t('hex.readFailed'));
       })
       .finally(() => {
         if (!cancelled) setPageLoading(false);
       });
     return () => { cancelled = true; };
-  }, [lazy, project, base, total, reloadNonce]);
+  }, [lazy, project, base, total, reloadNonce, t]);
 
   const pageBytes = useMemo<Uint8Array>(() => {
     if (!lazy) return project.bytes.subarray(base, Math.min(total, base + PAGE_BYTES));
@@ -117,10 +119,10 @@ export default function HexView({ project, target }: Props) {
     <div className="view">
       <div className="view-head">
         <div>
-          <h2 className="view-title">Hex Görünümü</h2>
+          <h2 className="view-title">{t('hex.title')}</h2>
           <p className="view-sub">
-            Ham baytlar · 16 bayt / satır · {formatBytes(total)}
-            {project.format === 'apk' ? ' · APK içeriği sıkıştırılmıştır; ofsetler ZIP dosyasına aittir.' : ''}
+            {t('hex.subtitle', { size: formatBytes(total) })}
+            {project.format === 'apk' ? t('hex.apkNote') : ''}
           </p>
         </div>
         <div className="view-tools hex-tools">
@@ -130,7 +132,7 @@ export default function HexView({ project, target }: Props) {
               className="icon-btn"
               onClick={() => goToBase(base - PAGE_BYTES)}
               disabled={noPrev}
-              aria-label="Önceki sayfa"
+              aria-label={t('hex.prevPage')}
             >
               <ArrowLeft size={16} />
             </button>
@@ -139,7 +141,7 @@ export default function HexView({ project, target }: Props) {
               className="icon-btn"
               onClick={() => goToBase(base + PAGE_BYTES)}
               disabled={noNext}
-              aria-label="Sonraki sayfa"
+              aria-label={t('hex.nextPage')}
             >
               <ArrowRight size={16} />
             </button>
@@ -150,11 +152,11 @@ export default function HexView({ project, target }: Props) {
               value={jump}
               onChange={(e) => { setJump(e.target.value); setJumpError(false); }}
               onKeyDown={(e) => { if (e.key === 'Enter') applyJump(); }}
-              placeholder="0x1040 veya 4160"
+              placeholder={t('hex.jumpPlaceholder')}
               spellCheck={false}
-              aria-label="Ofsete git"
+              aria-label={t('hex.jumpLabel')}
             />
-            <button type="button" className="field-go" onClick={applyJump}>Git</button>
+            <button type="button" className="field-go" onClick={applyJump}>{t('hex.go')}</button>
           </div>
         </div>
       </div>
@@ -165,15 +167,15 @@ export default function HexView({ project, target }: Props) {
           <span className="dim">/ {formatBytes(total)}</span>
           {range && (
             <span className="hex-target">
-              <Binary size={12} /> hedef: <b className="mono">0x{range.offset.toString(16)}</b>
-              {range.len > 1 && <span className="dim"> (+{range.len} bayt)</span>}
-              <button type="button" className="hex-target-clear" onClick={() => setRange(null)} aria-label="Vurguyu temizle">
+              <Binary size={12} /> {t('hex.target')} <b className="mono">0x{range.offset.toString(16)}</b>
+              {range.len > 1 && <span className="dim"> {t('hex.plusBytes', { count: range.len })}</span>}
+              <button type="button" className="hex-target-clear" onClick={() => setRange(null)} aria-label={t('hex.clearHighlight')}>
                 <X size={12} />
               </button>
             </span>
           )}
-          {jumpError && <span className="hex-error">Geçersiz ofset — dosya 0x0 ile 0x{Math.max(0, total - 1).toString(16)} arasında.</span>}
-          {pageError && <span className="hex-error">Sayfa okunamadı: {pageError}</span>}
+          {jumpError && <span className="hex-error">{t('hex.invalidOffset', { max: Math.max(0, total - 1).toString(16) })}</span>}
+          {pageError && <span className="hex-error">{t('hex.pageError', { error: pageError })}</span>}
         </div>
         <div className="hex-scroll">
           <div className="hex-table">
@@ -189,17 +191,17 @@ export default function HexView({ project, target }: Props) {
             </div>
             {pageLoading && rows.length === 0 && (
               <div className="hex-empty">
-                Sayfa yükleniyor… <span className="mono dim">0x{base.toString(16).padStart(8, '0')}</span>
+                {t('hex.pageLoading')} <span className="mono dim">0x{base.toString(16).padStart(8, '0')}</span>
               </div>
             )}
             {pageError && rows.length === 0 && (
               <div className="hex-empty">
                 {pageError}{' '}
-                <button type="button" className="btn btn-small" onClick={() => setReloadNonce((n) => n + 1)}>Yeniden dene</button>
+                <button type="button" className="btn btn-small" onClick={() => setReloadNonce((n) => n + 1)}>{t('hex.retry')}</button>
               </div>
             )}
             {!pageLoading && !pageError && rows.length === 0 && total === 0 && (
-              <div className="hex-empty">Dosya boş.</div>
+              <div className="hex-empty">{t('hex.emptyFile')}</div>
             )}
             {rows.map((r) => (
               <div className={`hex-row${range && r.offset <= range.offset && range.offset < r.offset + BYTES_PER_ROW ? ' hit-row' : ''}`} key={r.offset}>

@@ -15,7 +15,6 @@ const SIG_LOCAL = 0x04034b50;
 const MAX_TAIL = 65_557;
 const MAX_ENTRY_BYTES = 128 * 1024 * 1024;
 const MAX_COMPRESSED_BYTES = 128 * 1024 * 1024;
-const DEFAULT_MAX_ENTRIES = 20_000;
 const DEFAULT_MAX_DIR_BYTES = 64 * 1024 * 1024;
 
 export class ZipError extends Error {
@@ -38,6 +37,7 @@ export interface ZipEntry {
 }
 
 export interface OpenZipOptions {
+  /** Optional entry cap; unlimited by default so large APKs keep every entry. */
   maxEntries?: number;
   maxDirectoryBytes?: number;
   onDirectoryProgress?: (done: number, total: number) => void;
@@ -235,7 +235,7 @@ export class ZipArchive {
 }
 
 export async function openZip(source: ByteSource, options: OpenZipOptions = {}): Promise<ZipArchive> {
-  const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+  const maxEntries = options.maxEntries ?? Number.POSITIVE_INFINITY;
   const maxDirBytes = options.maxDirectoryBytes ?? DEFAULT_MAX_DIR_BYTES;
   const eocd = await locateCentralDirectory(source);
   if (eocd.cdSize > maxDirBytes) {

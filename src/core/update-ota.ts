@@ -7,6 +7,8 @@
  * always asks the user before anything is installed.
  */
 
+import { getLocale, translate, type Locale } from '../i18n/locale';
+
 export type UpdatePhase = 'idle' | 'downloading' | 'verifying' | 'done' | 'error';
 
 export interface UpdateState {
@@ -115,17 +117,23 @@ function mark(value: boolean | null): string {
 }
 
 /** Information line shown after download and verification, for example `Doğrulama: SHA-256 ✓ · İmza ✓ · Paket ✓ · Sürüm ✓`. */
-export function formatVerifySummary(state: UpdateState): string {
-  return `Doğrulama: SHA-256 ${mark(state.sha256Ok)} · İmza ${mark(state.signatureOk)} · Paket ${mark(state.packageOk)} · Sürüm ${mark(state.versionOk)}`;
-}
-
-function megabytes(bytes: number): string {
-  return (bytes / (1024 * 1024)).toFixed(1).replace('.', ',');
+export function formatVerifySummary(state: UpdateState, locale: Locale = getLocale()): string {
+  return translate(locale, 'core.ota.verifySummary', {
+    sha256: mark(state.sha256Ok),
+    signature: mark(state.signatureOk),
+    pkg: mark(state.packageOk),
+    version: mark(state.versionOk),
+  });
 }
 
 /** Progress line, for example `İndiriliyor… %42 · 1,2 / 3,2 MB`. */
-export function formatDownloadProgress(state: UpdateState): string {
-  if (state.total <= 0) return 'İndiriliyor…';
+export function formatDownloadProgress(state: UpdateState, locale: Locale = getLocale()): string {
+  if (state.total <= 0) return translate(locale, 'core.ota.downloading');
   const percent = Math.max(0, Math.min(100, Math.round((state.bytes / state.total) * 100)));
-  return `İndiriliyor… %${percent} · ${megabytes(state.bytes)} / ${megabytes(state.total)} MB`;
+  const mb = (bytes: number): string => (bytes / (1024 * 1024)).toFixed(1).replace('.', locale === 'tr' ? ',' : '.');
+  return translate(locale, 'core.ota.downloadProgress', {
+    percent,
+    done: mb(state.bytes),
+    total: mb(state.total),
+  });
 }

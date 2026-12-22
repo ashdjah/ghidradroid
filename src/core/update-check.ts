@@ -38,7 +38,7 @@ export interface UpdateDownload {
 }
 
 export interface UpdateInfo {
-  /** Release tag, for example `v0.6.0-wip`. */
+  /** Release tag, for example `v0.7.0-alpha`. */
   tag: string;
   /** Tag without the leading `v`. */
   version: string;

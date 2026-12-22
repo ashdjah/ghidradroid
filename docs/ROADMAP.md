@@ -1,4 +1,4 @@
-# Roadmap (WIP)
+# Roadmap (Alpha)
 
 This file tracks what exists and what is still missing. Items are checked only when they are implemented and verified.
 
@@ -88,7 +88,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Streaming ZIP reader from the central directory (ZIP64, chunked reads, inflate output caps)
 - [x] Streaming APK inspector and analyzer: lazy `AndroidManifest.xml`, `resources.arsc` and DEX reads; APK projects keep bytes empty and load Hex pages via `project.readRange`
 - [x] Real determinate progress (throttled, monotonic 0-100, Turkish step labels)
-- [x] Limits with Turkish warnings: ZIP entry 128 MiB, resources.arsc 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 refs (raised in v0.4.1-wip to 150,000 methods / 600,000 refs); raw prefix 48 MiB
+- [x] Limits with warnings: ZIP entry 128 MiB, resources.arsc 64 MiB, manifest 16 MiB, total DEX 192 MiB, 20,000 entries, 400,000 strings; xref scan 60,000 methods / 150,000 refs (raised in v0.4.1-wip to 150,000 methods / 600,000 refs); raw prefix 48 MiB (entry cap removed and DEX/string/xref caps raised in the current unreleased snapshot, see below)
 - [x] Engine tests: streaming ZIP/APK, 64 MiB synthetic APK, chunk-bounded source, cap warnings (6 files, 13 tests)
 
 ### Android app
@@ -213,6 +213,45 @@ Adds an in-app update download on top of the v0.5.0-wip update notice. The APK i
 - [x] CI run `50909243650` passed (commit `d8890d9c`); APK and web artifacts verified (APK SHA-256 `32026973…52a5`, cert `dcc2a148…0a24`, versionCode 10, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build matches)
 - [x] Publish the v0.6.0-wip pre-release ([v0.6.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.6.0-wip), release id `491914845`); `Release APK` run `50908470164` attached `GhidraDroid-debug.apk` (asset id `918081401`, SHA-256 `32026973…52a5`, GitHub asset digest `sha256:32026973…52a5`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
+
+## v0.7.0-alpha — hidden-value decoder, device-language UI and large-APK limits
+
+First alpha release on top of v0.6.0-wip. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Changes were preview-tested and covered by unit tests; none of the alpha features have been run on a device yet.
+
+### Analysis engine
+- [x] Hidden-value decoder (`src/core/decoder-crypto.ts`, `src/core/decoder.ts`, `src/core/decoder-scan.ts`): detects cipher, encoding and hash hints from DEX type/method tables, strings, hash shapes and key-like strings; then tries to recover hidden values from the DEX string pool and `fill-array-data` byte arrays (using method `const-string` keys as candidates)
+- [x] Schemes beyond AES: Base64/Base64URL, hex, URL encoding, ROT13, ROT47, reversed text, single-byte and keyed XOR, RC4, AES-128/192/256 (ECB, CBC with zero IV or prefix IV, CTR), MD5/SHA-1/SHA-256 hash identification and dictionary matching against DEX strings
+- [x] Plaintext classification (hidden URLs, command execution, root/anti-analysis, dynamic code loading, SMS, accessibility, device-id indicators) and unresolved encrypted-candidate tracking
+- [x] Decoder results attached to APK/DEX projects (`Project.decode`) and merged into the scan report (`decoder-hidden-threats`, `decoder-decoded`, `decoder-unresolved`) with recomputed stats, risk score and verdict
+- [x] Live `DecodeProgress` (phase, detected types, done/total, decoded, threats, unresolved) reported while decoding and attached to analysis progress
+- [x] Decoder unit tests (primitives against Node crypto vectors, encodings, XOR/RC4/AES, hash matching, byte-array payloads, demo APK false-positive check, live progress)
+- [ ] Verify the decoder against real-world APKs on a device (heuristic candidate limits: 200,000 strings, 240 text candidates, 200 byte-array candidates, 25 unresolved records, 120 recorded items)
+
+### Workbench UI
+- [x] Loading overlay shows a live decoder panel while hidden values are decoded: detected cipher types as chips, a highlighted threat counter, decoded/undecoded counts, candidate progress and a working indicator
+- [x] New "Çözücü / Decoder" tab (DEX and APK only): detected types, summary cards, notes, filter chips (all/decoded/hash/undecoded), item cards with scheme chain, key, source, decoded value, copy button and threat reason
+- [x] Copy-to-clipboard feedback (success and failure states)
+- [x] Preview browser checks at 800px and 360px (desktop grid, two-column stats, no horizontal overflow) and of the live loading panel with a synthetic slow DEX
+- [ ] Check the decoder tab and loading panel on a device
+
+### Localization (Turkish / English)
+- [x] Device-language detection (`src/i18n/locale.ts`): first supported tag in `navigator.languages` / `navigator.language`; `tr*` → Turkish, `en*` → English, unsupported languages fall back to English; the provider updates `<html lang>` and all number formatting follows the locale
+- [x] Message catalogs (`src/i18n/messages/*.ts`) for the app shell, landing, overview, sidebar, code/hex/strings views, search, About dialog, scan view, decoder, analysis progress/warnings and core helpers, with typed matching key sets
+- [x] Scan rules, scan notes, update/OTA helpers and decoder display labels are bilingual; the "Bu bir antivirüs değildir" / "This is not an antivirus" notice and the Ghidra non-affiliation notice stay in both languages
+- [x] Localization unit tests (locale detection order, catalog key parity and duplicates, placeholder substitution, number formatting) and preview browser checks in both languages
+- [x] Overview cards, ELF hardening summary, raw-data labels and scanner chrome localized (technical identifiers such as `SDK`, `Manifest`, `string_ids` remain as-is)
+- [ ] Verify language detection and both languages on a real Android WebView (device language change, Turkish locale formatting)
+
+### Large-APK limits
+
+- [x] ZIP entry-count cutoff (20,000) removed: `openZip` parses the whole central directory (still capped at 64 MiB), so `AndroidManifest.xml`, `resources.arsc`, `classes*.dex` and native libraries stay available past 20,000 entries; `inspectApk` no longer truncates entries either
+- [x] Total DEX cap raised 192 MiB → 512 MiB; exceeding it produces one summary warning with the skipped count and size instead of a misleading per-file "oversized entry" line; `inspectApk` selected-total cap raised to 512 MiB
+- [x] Project string cap raised 400,000 → 1,000,000 and scanner string cap raised 200,000 → 1,000,000
+- [x] Cross-reference scan raised from 150,000 methods / 600,000 references to 1,000,000 methods / 5,000,000 references
+- [x] Search palette builds only visible hits on demand instead of copying every method, class and string when a project opens
+- [x] Unit tests for the 20,012-entry APK (manifest at central-directory index 20,010 is parsed; package/version present; no truncation warning) and for 500 MiB of declared DEX being read before the 512 MiB skip (12 files, 60 tests)
+- [x] Preview-browser check of the search palette on `demo.apk` (40 empty-query rows; `MainActivity`/`Vault` matches; no page errors)
+- [ ] Verify `CapCut-20.5.0.apk` and memory/time use on a physical device (the real file is not available in this workspace)
 
 ## Later
 - Rename/comment annotations saved per file

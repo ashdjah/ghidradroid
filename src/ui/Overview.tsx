@@ -4,6 +4,7 @@ import {
   Smartphone, SquareFunction, X,
 } from 'lucide-react';
 import { formatBytes, type Project, type SectionItem, type SectionKind } from '../core/analyze';
+import { useI18n, type MessageKey } from '../i18n';
 
 interface Props {
   project: Project;
@@ -17,8 +18,9 @@ const COMPONENT_LIMIT = 300;
 const ENTRY_LIMIT = 300;
 const CLASS_LIMIT = 200;
 const NATIVE_LIB_LIMIT = 300;
-const SEC_LABELS: Record<SectionKind, string> = {
-  header: 'başlık', index: 'dizin', code: 'kod', rodata: 'salt-okunur', data: 'veri', bss: 'bss', other: 'diğer',
+const SEC_LABEL_KEYS: Record<SectionKind, MessageKey> = {
+  header: 'overview.sec.header', index: 'overview.sec.index', code: 'overview.sec.code',
+  rodata: 'overview.sec.readonly', data: 'overview.sec.data', bss: 'overview.sec.bss', other: 'overview.sec.other',
 };
 
 function Panel({ title, icon, count, wide, children }: {
@@ -35,29 +37,30 @@ function Panel({ title, icon, count, wide, children }: {
 }
 
 function SectionPanels({ sections, elf }: { sections: SectionItem[]; elf: boolean }) {
-  const total = sections.reduce((n, s) => n + s.size, 0) || 1;
+  const { t, n } = useI18n();
+  const total = sections.reduce((acc, s) => acc + s.size, 0) || 1;
   const kinds = [...new Set(sections.map((s) => s.kind))];
   return (
-    <Panel title="Bölümler" icon={<Layers size={15} />} count={sections.length} wide>
-      <div className="sec-bar" role="img" aria-label="Bölüm haritası">
+    <Panel title={t('overview.sections.title')} icon={<Layers size={15} />} count={n(sections.length)} wide>
+      <div className="sec-bar" role="img" aria-label={t('overview.sections.map')}>
         {sections.filter((s) => s.size > 0).map((s) => (
           <span
             key={s.name}
             style={{ width: `${(s.size / total) * 100}%`, background: SEC_COLORS[s.kind] ?? SEC_COLORS.other }}
-            title={`${s.name} · ofset 0x${s.offset.toString(16)} · ${formatBytes(s.size)}`}
+            title={t('overview.sections.tooltip', { name: s.name, offset: s.offset.toString(16), size: formatBytes(s.size) })}
           />
         ))}
       </div>
       <div className="sec-legend">
         {kinds.map((k) => (
-          <span key={k} className="legend-item"><i style={{ background: SEC_COLORS[k] }} />{SEC_LABELS[k]}</span>
+          <span key={k} className="legend-item"><i style={{ background: SEC_COLORS[k] }} />{t(SEC_LABEL_KEYS[k])}</span>
         ))}
       </div>
       <div className="table-wrap sec-table-wrap">
         <table className="data-table compact">
           <thead>
             <tr>
-              <th>Ad</th><th>Tür</th>{elf && <th>Adres</th>}<th>Ofset</th><th>Boyut</th>{elf && <th>Bayrak</th>}
+              <th>{t('overview.sections.col.name')}</th><th>{t('overview.sections.col.type')}</th>{elf && <th>{t('overview.sections.col.address')}</th>}<th>{t('overview.sections.col.offset')}</th><th>{t('overview.sections.col.size')}</th>{elf && <th>{t('overview.sections.col.flags')}</th>}
             </tr>
           </thead>
           <tbody>
@@ -66,7 +69,7 @@ function SectionPanels({ sections, elf }: { sections: SectionItem[]; elf: boolea
                 <td className="mono">{s.name}</td>
                 <td>
                   <span className="kind-pill" style={{ color: SEC_COLORS[s.kind], borderColor: `${SEC_COLORS[s.kind]}55` }}>
-                    {SEC_LABELS[s.kind]}
+                    {t(SEC_LABEL_KEYS[s.kind])}
                   </span>
                 </td>
                 {elf && <td className="mono dim">{s.vaddr !== undefined ? `0x${s.vaddr.toString(16)}` : '—'}</td>}
@@ -83,10 +86,11 @@ function SectionPanels({ sections, elf }: { sections: SectionItem[]; elf: boolea
 }
 
 function DexFilesPanel({ project }: { project: Project }) {
+  const { t, n } = useI18n();
   const dexes = project.apk ? project.apk.dexes : project.dexes;
   if (dexes.length === 0) return null;
   return (
-    <Panel title="DEX dosyaları" icon={<Binary size={15} />} count={dexes.length}>
+    <Panel title={t('overview.dexFiles')} icon={<Binary size={15} />} count={n(dexes.length)}>
       <div className="dex-list">
         {dexes.map((d) => (
           <div className="dex-row" key={d.name}>
@@ -94,7 +98,10 @@ function DexFilesPanel({ project }: { project: Project }) {
             <span className="dex-main">
               <span className="dex-name">{d.name} <span className="badge badge-amber">v{d.header.version}</span></span>
               <span className="dex-meta">
-                {d.classes.length} sınıf · {d.methods.length} metot · {d.strings.length} dize · {d.fieldRefs.length} alan başvurusu
+                {t('overview.dex.meta', {
+                  classes: n(d.classes.length), methods: n(d.methods.length),
+                  strings: n(d.strings.length), fields: n(d.fieldRefs.length),
+                })}
               </span>
             </span>
             <span className="mono dim">{formatBytes(d.bytes.length)}</span>
@@ -106,25 +113,26 @@ function DexFilesPanel({ project }: { project: Project }) {
 }
 
 function AppIdentity({ project }: { project: Project }) {
+  const { t } = useI18n();
   const m = project.manifest;
   if (!m) return null;
   const title = m.appLabel || m.packageName || project.name;
   return (
-    <Panel title="Uygulama" icon={<Smartphone size={15} />}>
+    <Panel title={t('overview.app.title')} icon={<Smartphone size={15} />}>
       <div className="app-identity">
         <span className="app-icon" aria-hidden="true">{(title.trim()[0] ?? '?').toUpperCase()}</span>
         <span className="app-names">
           <strong>{title}</strong>
-          <span className="mono">{m.packageName ?? 'paket adı bulunamadı'}</span>
+          <span className="mono">{m.packageName ?? t('overview.app.noPackage')}</span>
         </span>
       </div>
       <dl className="kv-grid">
-        <dt>Sürüm</dt>
+        <dt>{t('overview.app.version')}</dt>
         <dd>{m.versionName ?? '—'}{m.versionCode !== undefined ? ` (${m.versionCode})` : ''}</dd>
         <dt>SDK</dt>
         <dd>min {m.minSdk ?? '?'} → target {m.targetSdk ?? '?'}{m.compileSdk ? ` · compile ${m.compileSdk}` : ''}</dd>
-        <dt>Ana etkinlik</dt>
-        <dd className="mono kv-break">{m.mainActivity ?? 'bulunamadı'}</dd>
+        <dt>{t('overview.app.mainActivity')}</dt>
+        <dd className="mono kv-break">{m.mainActivity ?? t('overview.app.notFound')}</dd>
       </dl>
       <div className="flag-row">
         {m.debuggable !== undefined && (
@@ -142,12 +150,13 @@ function AppIdentity({ project }: { project: Project }) {
 }
 
 function PermissionsPanel({ project }: { project: Project }) {
+  const { t, n } = useI18n();
   const m = project.manifest;
   if (!m) return null;
   return (
-    <Panel title="İzinler ve özellikler" icon={<Shield size={15} />} count={m.permissions.length}>
+    <Panel title={t('overview.perms.title')} icon={<Shield size={15} />} count={n(m.permissions.length)}>
       {m.permissions.length === 0 ? (
-        <p className="muted-note">Manifest hiçbir izin istemiyor.</p>
+        <p className="muted-note">{t('overview.perms.none')}</p>
       ) : (
         <ul className="perm-list">
           {m.permissions.map((p) => (
@@ -160,13 +169,13 @@ function PermissionsPanel({ project }: { project: Project }) {
       )}
       {m.features.length > 0 && (
         <div className="sub-block">
-          <span className="sub-title">Özellikler</span>
+          <span className="sub-title">{t('overview.features')}</span>
           <div className="chip-list">{m.features.map((f) => <span className="chip" key={f}>{f}</span>)}</div>
         </div>
       )}
       {m.usesLibraries.length > 0 && (
         <div className="sub-block">
-          <span className="sub-title">Kütüphaneler</span>
+          <span className="sub-title">{t('overview.libraries')}</span>
           <div className="chip-list">{m.usesLibraries.map((f) => <span className="chip" key={f}>{f}</span>)}</div>
         </div>
       )}
@@ -187,12 +196,13 @@ function ComponentName({ name }: { name: string }) {
 }
 
 function ComponentsPanel({ project }: { project: Project }) {
+  const { t, n } = useI18n();
   const m = project.manifest;
   if (!m) return null;
   return (
-    <Panel title="Bileşenler" icon={<Boxes size={15} />} count={m.components.length} wide>
+    <Panel title={t('overview.components.title')} icon={<Boxes size={15} />} count={n(m.components.length)} wide>
       {m.components.length === 0 ? (
-        <p className="muted-note">Manifestte bileşen tanımı yok.</p>
+        <p className="muted-note">{t('overview.components.none')}</p>
       ) : (
         <div className="table-wrap comp-wrap">
           <table className="data-table compact components-table">
@@ -203,7 +213,7 @@ function ComponentsPanel({ project }: { project: Project }) {
               <col className="comp-col-status" />
             </colgroup>
             <thead>
-              <tr><th>Tür</th><th>Ad</th><th>Dışa açık</th><th>Durum</th></tr>
+              <tr><th>{t('overview.components.col.type')}</th><th>{t('overview.components.col.name')}</th><th>{t('overview.components.col.exported')}</th><th>{t('overview.components.col.status')}</th></tr>
             </thead>
             <tbody>
               {m.components.slice(0, COMPONENT_LIMIT).map((c) => {
@@ -223,7 +233,7 @@ function ComponentsPanel({ project }: { project: Project }) {
                     </td>
                     <td className="dim small comp-cell-status" title={intents || undefined}>
                       {intents ? (
-                        <><span className="comp-intent-label">Niyetler </span>{intents}</>
+                        <><span className="comp-intent-label">{t('overview.components.intents')} </span>{intents}</>
                       ) : '—'}
                     </td>
                   </tr>
@@ -234,27 +244,52 @@ function ComponentsPanel({ project }: { project: Project }) {
         </div>
       )}
       {m.components.length > COMPONENT_LIMIT && (
-        <p className="muted-note">İlk {COMPONENT_LIMIT} / {m.components.length} bileşen gösteriliyor.</p>
+        <p className="muted-note">{t('overview.components.showing', { shown: n(COMPONENT_LIMIT), total: n(m.components.length) })}</p>
       )}
     </Panel>
   );
 }
 
 function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (key: string) => void }) {
+  const { t, n } = useI18n();
   const elf = project.elf!;
   const h = elf.security;
   const items: { label: string; state: 'ok' | 'bad' | 'neutral' | 'warn'; note: string }[] = [
-    { label: 'NX', state: h.nx === true ? 'ok' : h.nx === false ? 'bad' : 'neutral', note: h.nx === false ? 'Yığın çalıştırılabilir (PT_GNU_STACK X)' : h.nx === null ? 'PT_GNU_STACK yok' : 'Yığın çalıştırılamaz' },
-    { label: 'Stack Canary', state: h.canary ? 'ok' : 'bad', note: h.canary ? '__stack_chk_fail içe aktarılmış' : 'Yığın koruma sembolü yok' },
-    { label: 'RELRO', state: h.relro === 'full' ? 'ok' : h.relro === 'partial' ? 'warn' : h.relro === 'none' ? 'bad' : 'neutral', note: h.relro === 'full' ? 'Full RELRO (BIND_NOW)' : h.relro === 'partial' ? 'Partial RELRO' : h.relro === 'none' ? 'PT_GNU_RELRO yok' : 'bilinmiyor' },
-    { label: 'PIE', state: h.pie === true ? 'ok' : h.pie === false ? 'bad' : 'neutral', note: h.pie === true ? 'Konumdan bağımsız çalıştırılabilir' : h.pie === false ? 'Sabit adresli çalıştırılabilir' : 'Paylaşımlı kütüphane (DSO)' },
-    { label: 'Fortify', state: h.fortify ? 'ok' : 'neutral', note: h.fortify ? '_chk sembolleri var' : 'Denetimli libc sarmalayıcısı yok' },
-    { label: 'Semboller', state: h.stripped ? 'warn' : 'ok', note: h.stripped ? 'Soyulmuş (fonksiyon sembolü yok)' : 'Sembol tablosu mevcut' },
+    {
+      label: 'NX',
+      state: h.nx === true ? 'ok' : h.nx === false ? 'bad' : 'neutral',
+      note: h.nx === false ? t('overview.elf.nx.exec') : h.nx === null ? t('overview.elf.nx.missing') : t('overview.elf.nx.ok'),
+    },
+    {
+      label: 'Stack Canary',
+      state: h.canary ? 'ok' : 'bad',
+      note: h.canary ? t('overview.elf.canary.ok') : t('overview.elf.canary.missing'),
+    },
+    {
+      label: 'RELRO',
+      state: h.relro === 'full' ? 'ok' : h.relro === 'partial' ? 'warn' : h.relro === 'none' ? 'bad' : 'neutral',
+      note: h.relro === 'full' ? 'Full RELRO (BIND_NOW)' : h.relro === 'partial' ? 'Partial RELRO' : h.relro === 'none' ? t('overview.elf.relro.missing') : t('overview.elf.relro.unknown'),
+    },
+    {
+      label: 'PIE',
+      state: h.pie === true ? 'ok' : h.pie === false ? 'bad' : 'neutral',
+      note: h.pie === true ? t('overview.elf.pie.ok') : h.pie === false ? t('overview.elf.pie.fixed') : t('overview.elf.pie.dso'),
+    },
+    {
+      label: 'Fortify',
+      state: h.fortify ? 'ok' : 'neutral',
+      note: h.fortify ? t('overview.elf.fortify.ok') : t('overview.elf.fortify.missing'),
+    },
+    {
+      label: t('overview.elf.symbols.label'),
+      state: h.stripped ? 'warn' : 'ok',
+      note: h.stripped ? t('overview.elf.symbols.stripped') : t('overview.elf.symbols.ok'),
+    },
   ];
   const stateIcon = (s: string) => (s === 'ok' ? <Check size={14} /> : s === 'bad' ? <X size={14} /> : s === 'warn' ? <AlertTriangle size={14} /> : <Minus size={14} />);
   return (
     <>
-      <Panel title="Sertleştirme" icon={<Shield size={15} />}>
+      <Panel title={t('overview.hardening.title')} icon={<Shield size={15} />}>
         <ul className="hard-list">
           {items.map((it) => (
             <li key={it.label} className={`hard-item hard-${it.state}`}>
@@ -268,7 +303,7 @@ function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (k
         </ul>
       </Panel>
 
-      <Panel title="Bağımlılıklar ve semboller" icon={<Cpu size={15} />} count={elf.imports.length}>
+      <Panel title={t('overview.elf.deps')} icon={<Cpu size={15} />} count={n(elf.imports.length)}>
         {(elf.soname || elf.needed.length > 0) && (
           <dl className="kv-grid">
             {elf.soname && (<><dt>SONAME</dt><dd className="mono kv-break">{elf.soname}</dd></>)}
@@ -276,9 +311,9 @@ function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (k
           </dl>
         )}
         <div className="sub-block">
-          <span className="sub-title">İçe aktarılan semboller</span>
+          <span className="sub-title">{t('overview.elf.importedSymbols')}</span>
           {elf.imports.length === 0 ? (
-            <p className="muted-note">Tanımsız sembol yok.</p>
+            <p className="muted-note">{t('overview.elf.noUndefined')}</p>
           ) : (
             <div className="chip-list">
               {elf.imports.map((imp) => (
@@ -289,11 +324,11 @@ function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (k
         </div>
       </Panel>
 
-      <Panel title="Fonksiyonlar" icon={<SquareFunction size={15} />} count={elf.functions.length} wide>
+      <Panel title={t('overview.elf.functions')} icon={<SquareFunction size={15} />} count={n(elf.functions.length)} wide>
         <div className="table-wrap sec-table-wrap">
           <table className="data-table compact">
             <thead>
-              <tr><th>Ad</th><th>Adres</th><th>Boyut</th><th>Kaynak</th><th>Görünürlük</th></tr>
+              <tr><th>{t('overview.elf.col.name')}</th><th>{t('overview.elf.col.address')}</th><th>{t('overview.elf.col.size')}</th><th>{t('overview.elf.col.source')}</th><th>{t('overview.elf.col.visibility')}</th></tr>
             </thead>
             <tbody>
               {elf.functions.map((fn) => (
@@ -318,6 +353,7 @@ function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (k
 }
 
 export default function Overview({ project, onSelectKey }: Props) {
+  const { t, n } = useI18n();
   const m = project.manifest;
   const apkEntries = project.apk?.entries ?? [];
   const visibleEntries = apkEntries.slice(0, ENTRY_LIMIT);
@@ -328,7 +364,7 @@ export default function Overview({ project, onSelectKey }: Props) {
     <div className="view overview">
       <div className="view-head">
         <div>
-          <h2 className="view-title">Genel Bakış</h2>
+          <h2 className="view-title">{t('overview.title')}</h2>
           <p className="view-sub">
             {project.name} · {project.formatLabel} · {formatBytes(project.size)} · {project.arch}
           </p>
@@ -338,7 +374,7 @@ export default function Overview({ project, onSelectKey }: Props) {
         <div className="cards-grid">
           {project.cards.map((c) => (
             <div className="stat-card" key={c.label}>
-              <span className="stat-label" lang="en">{c.label}</span>
+              <span className="stat-label">{c.label}</span>
               <span className="stat-value" title={c.value}>{c.value}</span>
               {c.hint && <span className="stat-hint" title={c.hint}>{c.hint}</span>}
             </div>
@@ -349,7 +385,7 @@ export default function Overview({ project, onSelectKey }: Props) {
           <div className="warn-box">
             <AlertTriangle size={15} />
             <div>
-              <strong>Çözümleme uyarıları</strong>
+              <strong>{t('overview.warnings')}</strong>
               <ul>{project.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
             </div>
           </div>
@@ -362,10 +398,10 @@ export default function Overview({ project, onSelectKey }: Props) {
               <PermissionsPanel project={project} />
               <ComponentsPanel project={project} />
               {project.apk && project.apk.nativeLibs.length > 0 && (
-                <Panel title="Yerel kütüphaneler" icon={<Cpu size={15} />} count={project.apk.nativeLibs.length} wide>
+                <Panel title={t('overview.native.title')} icon={<Cpu size={15} />} count={n(project.apk.nativeLibs.length)} wide>
                   <div className="table-wrap">
                     <table className="data-table compact">
-                      <thead><tr><th>ABI</th><th>Kütüphane</th><th>Yol</th><th>Boyut</th></tr></thead>
+                      <thead><tr><th>{t('overview.native.col.abi')}</th><th>{t('overview.native.col.library')}</th><th>{t('overview.native.col.path')}</th><th>{t('overview.native.col.size')}</th></tr></thead>
                       <tbody>
                         {visibleNativeLibs.map((l) => (
                           <tr key={l.path}>
@@ -379,17 +415,17 @@ export default function Overview({ project, onSelectKey }: Props) {
                     </table>
                   </div>
                   {nativeLibs.length > visibleNativeLibs.length && (
-                    <p className="muted-note">İlk {visibleNativeLibs.length} / {nativeLibs.length} kütüphane gösteriliyor.</p>
+                    <p className="muted-note">{t('overview.native.showing', { shown: n(visibleNativeLibs.length), total: n(nativeLibs.length) })}</p>
                   )}
-                  <p className="muted-note">Yerel kütüphanelerin ayrıntılı analizi için .so dosyasını ayrı bir dosya olarak aç.</p>
+                  <p className="muted-note">{t('overview.native.note')}</p>
                 </Panel>
               )}
               <DexFilesPanel project={project} />
               {project.apk && (
-                <Panel title="APK içeriği" icon={<FileText size={15} />} count={project.apk.entries.length}>
+                <Panel title={t('overview.apk.title')} icon={<FileText size={15} />} count={n(project.apk.entries.length)}>
                   <div className="table-wrap zip-wrap">
                     <table className="data-table compact">
-                      <thead><tr><th>Dosya</th><th>Boyut</th><th>Sıkıştırılmış</th></tr></thead>
+                      <thead><tr><th>{t('overview.apk.col.file')}</th><th>{t('overview.apk.col.size')}</th><th>{t('overview.apk.col.compressed')}</th></tr></thead>
                       <tbody>
                         {visibleEntries.map((e) => (
                           <tr key={e.name}>
@@ -402,12 +438,12 @@ export default function Overview({ project, onSelectKey }: Props) {
                     </table>
                   </div>
                   {apkEntries.length > visibleEntries.length && (
-                    <p className="muted-note">İlk {visibleEntries.length} / {apkEntries.length} ZIP girdisi gösteriliyor.</p>
+                    <p className="muted-note">{t('overview.apk.showing', { shown: n(visibleEntries.length), total: n(apkEntries.length) })}</p>
                   )}
                 </Panel>
               )}
               {m && (
-                <Panel title="Manifest — ikili XML'den çözülmüş" icon={<FileText size={15} />} wide>
+                <Panel title={t('overview.manifest.title')} icon={<FileText size={15} />} wide>
                   <pre className="xml-pre">{m.rawXml}</pre>
                 </Panel>
               )}
@@ -417,7 +453,7 @@ export default function Overview({ project, onSelectKey }: Props) {
           {project.format === 'dex' && (
             <>
               <DexFilesPanel project={project} />
-              <Panel title="Sınıflar" icon={<Boxes size={15} />} count={project.classes.length}>
+              <Panel title={t('overview.classes.title')} icon={<Boxes size={15} />} count={n(project.classes.length)}>
                 <div className="class-list">
                   {visibleClasses.map((g) => {
                     const first = g.methods.find((mm) => mm.hasCode) ?? g.methods[0];
@@ -430,12 +466,15 @@ export default function Overview({ project, onSelectKey }: Props) {
                         onClick={() => first && onSelectKey(first.key)}
                       >
                         <span className="class-row-name">{g.cls.name}</span>
-                        <span className="class-row-meta">{g.methods.length} metot · {g.cls.staticFields.length + g.cls.instanceFields.length} alan</span>
+                        <span className="class-row-meta">{t('overview.classes.meta', {
+                          methods: n(g.methods.length),
+                          fields: n(g.cls.staticFields.length + g.cls.instanceFields.length),
+                        })}</span>
                       </button>
                     );
                   })}
                   {project.classes.length > visibleClasses.length && (
-                    <p className="muted-note">İlk {visibleClasses.length} / {project.classes.length} sınıf gösteriliyor; tamamı için Program Ağacı'ndaki aramayı kullan.</p>
+                    <p className="muted-note">{t('overview.classes.showing', { shown: n(visibleClasses.length), total: n(project.classes.length) })}</p>
                   )}
                 </div>
               </Panel>
@@ -445,10 +484,9 @@ export default function Overview({ project, onSelectKey }: Props) {
           {project.format === 'elf' && <ElfPanels project={project} onSelectKey={onSelectKey} />}
 
           {project.format === 'raw' && (
-            <Panel title="Ham veri analizi" icon={<Info size={15} />} wide>
+            <Panel title={t('overview.raw.title')} icon={<Info size={15} />} wide>
               <p className="muted-note">
-                Dosya bilinen bir kapsayıcıya (APK, DEX, ELF) benzemiyor. Ham baytlar için entropi,
-                çıkarılan ASCII dizeler ve Hex görünümü sunulur. Kod çözümleme yapılmaz.
+                {t('overview.raw.note')}
               </p>
             </Panel>
           )}

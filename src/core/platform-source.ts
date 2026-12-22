@@ -2,6 +2,7 @@
 
 import { base64ToBytes } from './bytes';
 import type { ByteSource } from './source';
+import { getLocale, translate } from '../i18n/locale';
 
 export interface AndroidFileBridge {
   openFile?: () => void;
@@ -61,7 +62,7 @@ export function nativeSource(name: string, size: number, bridge: AndroidFileBrid
     name,
     size,
     async read(offset, length) {
-      if (!bridge.readChunk) throw new Error('Native dosya köprüsü kullanılamıyor');
+      if (!bridge.readChunk) throw new Error(translate(getLocale(), 'core.source.noBridge'));
       const { start, want } = clampRange(size, offset, length);
       if (want === 0) return new Uint8Array(0);
       const out = new Uint8Array(want);
@@ -71,9 +72,9 @@ export function nativeSource(name: string, size: number, bridge: AndroidFileBrid
         // Call through the injected object: Android WebView rejects Java bridge
         // methods that are invoked as detached functions (wrong `this`).
         const raw = bridge.readChunk(start + filled, n);
-        if (raw === null || raw === undefined) throw new Error('Dosya okunamadı');
+        if (raw === null || raw === undefined) throw new Error(translate(getLocale(), 'core.source.readFailed'));
         if (raw === '') break;
-        if (raw.startsWith('!')) throw new Error(raw.slice(1) || 'Dosya okunamadı');
+        if (raw.startsWith('!')) throw new Error(raw.slice(1) || translate(getLocale(), 'core.source.readFailed'));
         const chunk = base64ToBytes(raw);
         const copy = Math.min(chunk.length, want - filled);
         out.set(chunk.subarray(0, copy), filled);
