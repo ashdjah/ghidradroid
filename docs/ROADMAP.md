@@ -278,6 +278,26 @@ Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not mark
 - [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.7.2-alpha — VirusTotal shortcuts
+
+Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not marked pre-release) and signed with the test update key. Adds two plain VirusTotal shortcut links to the Overview and Scan tabs; checked with unit tests and in the preview browser, not on a device. No VirusTotal logo, API key, API call, automatic request or file upload is added.
+
+### VirusTotal shortcuts
+- [x] New `src/core/virustotal.ts`: streaming SHA-256 (`Sha256Hasher`, `sha256SourceHex`, 256 KiB chunks, throws when the source ends before its declared size), `virustotalFileUrl` and `isAllowedVirusTotalUrl` allowlist (only `https://www.virustotal.com/gui/home/upload` and `https://www.virustotal.com/gui/file/<64 lowercase hex>`)
+- [x] New `src/ui/VirusTotalLinks.tsx`: two plain buttons and a third-party notice; the hash button computes SHA-256 on first click with percent progress, opens the report through `AndroidBridge.openExternal` on Android or a new tab opened during the click in the browser; the upload button is a direct `<a target="_blank" rel="noopener noreferrer">` to VirusTotal's upload page
+- [x] `src/App.tsx`: VirusTotal state (`vtHash`, `vtHashing`, `vtProgress`, `vtError`), `beginVirusTotalHash` (ignores progress from cancelled runs, resets on project close/new load) passed to Overview and ScanView
+- [x] `MainActivity.kt`: `ALLOWED_VIRUSTOTAL_PATH` regex and host-based `isAllowedExternalUrl` keeping the GitHub allowlist; WebView navigation allowlist and CSP unchanged
+- [x] TR/EN `app.vt.*` messages, About privacy text updated (the browser sends a file only if the user uploads it there), `.vt-box` / `.vt-actions` styles (48 px full-width buttons on mobile)
+- [x] Tests (13 files, 69 tests): SHA-256 against Node crypto (empty input, `abc`, block boundaries, multi-chunk short reads, incomplete source, arbitrary splits), URL allowlist, parity with the Kotlin regex
+- [x] Preview browser check on `demo.apk`: hash button computed `cac422be…3c66` (identical to `sha256sum`); with a mocked `AndroidBridge.openExternal` the click called the bridge with the report URL; both links had allowlisted `href`, `target="_blank"` and `rel="noopener noreferrer"`; box present on the Scan tab; at 456 px buttons were 386×48 px with no horizontal overflow; Turkish texts checked
+- [ ] Verify the buttons, system-browser hand-off and streaming SHA-256 speed on a real device
+
+### Repository
+- [x] Bump version to 0.7.2-alpha, versionCode 13 (same stable update signing key; updatable over v0.7.1-alpha)
+- [x] CI run `51026068197` passed (commit `a3f32b15`); `ghidradroid-web` (artifact zip digest `726d817c…2c81`, `index.html` 5,800,174 bytes, SHA-256 `66268261…afff`) and `ghidradroid-debug-apk` (artifact zip digest `7d2ee8b2…fc90`, APK 3,349,559 bytes, SHA-256 `72e28ac9…50c1`, cert `dcc2a148…0a24`, versionCode 13 / `0.7.2-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `66268261…afff`) artifacts verified
+- [x] Publish the v0.7.2-alpha alpha release as a full release ([v0.7.2-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.2-alpha), release id `492579022`, `prerelease: false`, marked latest); `Release APK` run `51026703819` attached `GhidraDroid-debug.apk` (asset id `920815840`, 3,349,559 bytes, SHA-256 `72e28ac9…50c1`, GitHub asset digest `sha256:72e28ac9…50c1`, byte-identical to the CI APK) and no other asset
+- [ ] Install and test on a physical device
+
 ## Later
 - Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery

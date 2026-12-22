@@ -27,7 +27,7 @@ Bu dosya projede çalışan ajanlar için kısa bir rehberdir. Kod ve dokümanla
 
 ```bash
 npm install
-npm test                         # Vitest (12 dosya, 62 test)
+npm test                         # Vitest (13 dosya, 69 test)
 npm run build                    # tsc --noEmit + tek dosya dist/index.html
 npx tsc --noEmit --noUnusedLocals --noUnusedParameters
 ./android/build-apk.sh           # release/GhidraDroid-debug.apk üretir
