@@ -294,7 +294,8 @@ Patch alpha on top of v0.7.4-alpha. Adds a third update-banner button that saves
 ### Repository
 - [x] Bump version to 0.7.5-alpha, versionCode 16 (same stable update signing key; updatable over v0.7.4-alpha)
 - [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (13 files, 70 tests), `npm run build` (`dist/index.html` 5,807,069 bytes, SHA-256 `b25abf92…247b1`), `./android/build-apk.sh` (3,359,151 bytes, SHA-256 `4d111e2d…5c7d7`, default debug key, versionCode 16 / `0.7.5-alpha`, dex methods present, embedded web matches)
-- [ ] CI run, artifact verification, release publication and `Release APK` asset (added after publication)
+- [x] CI run `51093941422` passed (commit `e5a54352`); `ghidradroid-web` (artifact zip digest `2f62a398…62e58`, `index.html` 5,807,107 bytes, SHA-256 `d6389c62…aa4ed`) and `ghidradroid-debug-apk` (artifact zip digest `01eee5e0…ce029`, APK 3,359,171 bytes, SHA-256 `6ab8797c…fee81`, cert `dcc2a148…0a24`, versionCode 16 / `0.7.5-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, dex methods present, embedded web build `d6389c62…aa4ed`) artifacts verified
+- [x] Publish the v0.7.5-alpha alpha release as a full release ([v0.7.5-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.5-alpha), release id `493069253`, `prerelease: false`, marked latest); `Release APK` run `51095205256` attached `GhidraDroid-debug.apk` (asset id `922362022`, 3,359,171 bytes, SHA-256 `6ab8797c…fee81`, GitHub asset digest `sha256:6ab8797c…fee81`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.4-alpha — Launcher icon latest fix
