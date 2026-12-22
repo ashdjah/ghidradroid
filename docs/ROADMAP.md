@@ -293,7 +293,8 @@ Patch alpha on top of v0.7.5-alpha. Adds a `Güncellemeyi denetle` / `Check for 
 ### Repository
 - [x] Bump version to 0.7.6-alpha, versionCode 17 (same stable update signing key; updatable over v0.7.5-alpha)
 - [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (13 files, 73 tests), `npm run build` (`dist/index.html` 5,808,562 bytes, SHA-256 `298d410d…16a2d`), `./android/build-apk.sh` (3,359,571 bytes, SHA-256 `392c68ea…eb5da`, default debug key, versionCode 17 / `0.7.6-alpha`, dex methods present, embedded web matches)
-- [ ] CI run, artifact verification, release publication and `Release APK` asset (added after publication)
+- [x] CI run `51101448278` passed (commit `8d3eaed3`); `ghidradroid-web` (artifact zip digest `3ba33231…252f5`, `index.html` 5,808,600 bytes, SHA-256 `a29493b2…81ffb5`) and `ghidradroid-debug-apk` (artifact zip digest `f350c4e7…e9403`, APK 3,359,603 bytes, SHA-256 `7d0d7d68…20ee2`, cert `dcc2a148…0a24`, versionCode 17 / `0.7.6-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, dex methods present, embedded web build `a29493b2…81ffb5`) artifacts verified
+- [x] Publish the v0.7.6-alpha alpha release as a full release ([v0.7.6-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.6-alpha), release id `493116569`, `prerelease: false`, marked latest); `Release APK` run `51102197321` attached `GhidraDroid-debug.apk` (asset id `922508404`, 3,359,603 bytes, SHA-256 `7d0d7d68…20ee2`, GitHub asset digest `sha256:7d0d7d68…20ee2`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.5-alpha — Kaldır ve kur düğmesi
