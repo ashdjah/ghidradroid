@@ -434,8 +434,8 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [ ] Verify touch sound, haptic, system sound/haptic switches, WebView glass blur and animation feel on a physical device
 
 ### Repository
-- [ ] Push through the GitHub integration; CI run pending
-- [ ] Publish the v0.8.1-alpha alpha release and verify the attached `SmaliAtlas-debug.apk`
+- [x] Pushed through the GitHub integration (commit `f27e8a66`); CI run `51334968691` passed (`web`: 115 tests in 21 files + build; `android`: APK build + `apksigner verify`). Artifacts: `smaliatlas-web` (`index.html` 5,887,765 bytes, SHA-256 `650ddb5f…9085`, zip 1,857,102 bytes) and `smaliatlas-debug-apk` (APK 3,410,411 bytes, SHA-256 `50f079db…dd3e`, zip 3,356,587 bytes); CI APK verified: versionCode 20 / `0.8.1-alpha`, signer `dcc2a148…0a24`, embedded `index.html` matches the web artifact, `touch_drop.wav` 15,920 bytes (`cb3a36b9…105a`), `touchFeedback` in `classes3.dex`
+- [x] Published `v0.8.1-alpha` as a full release (release id `494574747`, `prerelease: false`, marked latest); `Release APK` run `51335946829` attached `SmaliAtlas-debug.apk` (asset id `928008572`, 3,410,411 bytes, SHA-256 `50f079db…dd3e`, GitHub asset digest `sha256:50f079db…dd3e`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## Later
