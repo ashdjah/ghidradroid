@@ -13,7 +13,8 @@ patch = lzma.decompress(base64.b64decode(encoded))
 patch_path = '/tmp/smali-sync.patch'
 with open(patch_path, 'wb') as fh:
     fh.write(patch)
-subprocess.run(['git', 'apply', '-p1', '--binary', '--whitespace=nowarn', patch_path], check=True)
+subprocess.run(['git', 'apply', '-p1', '--binary', '--unidiff-zero', '--whitespace=nowarn', patch_path], check=True)
+subprocess.run(['python3', 'scripts/make-touch-sound.py'], check=True)
 shutil.rmtree('.sync', ignore_errors=True)
 subprocess.run(['git', 'add', '-A'], check=True)
 subprocess.run(['git', 'config', 'user.name', 'github-actions[bot]'], check=True)
