@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, KeyRound, LayoutDashboard, Lock, MoreHorizontal,
   PanelLeft, Palette, RefreshCw, Search, ShieldAlert, Smartphone, Type, Upload, X,
@@ -35,6 +35,7 @@ import type { VirusTotalLinkState } from './ui/VirusTotalLinks';
 import SearchOverlay from './ui/SearchOverlay';
 import AboutDialog from './ui/AboutDialog';
 import IconDialog from './ui/IconDialog';
+import { installPressFeedback, installTouchFeedback, morphIn } from './ui/motion';
 
 type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex';
 
@@ -125,12 +126,16 @@ export default function App() {
   const [annotations, setAnnotations] = useState<AnnotationMap>({});
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updateClosing, setUpdateClosing] = useState(false);
+  const updateCloseTimerRef = useRef<number | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [otaState, setOtaState] = useState<UpdateState | null>(null);
   const [otaNote, setOtaNote] = useState<string | null>(null);
   const otaAutoInstallRef = useRef(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [dragging, setDragging] = useState(false);
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
@@ -164,6 +169,39 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  // Miuix Sink presses and the drop sound + light haptic for every control.
+  useEffect(() => {
+    const stopPress = installPressFeedback();
+    const stopTouch = installTouchFeedback();
+    return () => {
+      stopPress();
+      stopTouch();
+    };
+  }, []);
+
+  useEffect(() => () => {
+    if (updateCloseTimerRef.current !== null) window.clearTimeout(updateCloseTimerRef.current);
+  }, []);
+
+  // The "more" menu grows out of its trigger button (glass morph).
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const menu = menuRef.current;
+    if (!menu) return;
+    const anchor = menuButtonRef.current?.getBoundingClientRect() ?? null;
+    morphIn(menu, anchor, { origin: 'top-right', durationMs: 300 });
+  }, [menuOpen]);
+
+  const dismissUpdate = useCallback(() => {
+    if (updateCloseTimerRef.current !== null) return;
+    setUpdateClosing(true);
+    updateCloseTimerRef.current = window.setTimeout(() => {
+      updateCloseTimerRef.current = null;
+      setUpdateClosing(false);
+      setUpdateDismissed(true);
+    }, 160);
+  }, []);
+
   // One GitHub release check per app launch; offline or blocked network shows no notice.
   useEffect(() => {
     const controller = new AbortController();
@@ -190,6 +228,11 @@ export default function App() {
       if (!result.ok) {
         setToast({ msg: t('app.update.checkFailed'), kind: 'err' });
       } else if (result.info) {
+        if (updateCloseTimerRef.current !== null) {
+          window.clearTimeout(updateCloseTimerRef.current);
+          updateCloseTimerRef.current = null;
+        }
+        setUpdateClosing(false);
         setUpdate(result.info);
         setUpdateDismissed(false);
         setOtaState(null);
@@ -613,6 +656,7 @@ export default function App() {
           </button>
           <div className="menu-wrap">
             <button
+              ref={menuButtonRef}
               type="button"
               className="icon-btn"
               onClick={() => setMenuOpen((o) => !o)}
@@ -625,7 +669,7 @@ export default function App() {
             {menuOpen && (
               <>
                 <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
-                <div className="menu" role="menu">
+                <div ref={menuRef} className="menu" role="menu">
                   <div className="menu-label">{t('app.menu.samples')}</div>
                   <button type="button" className="menu-item" role="menuitem" onClick={() => openDemo('apk')}>
                     <Smartphone size={15} /> {t('app.menu.demoApk')}
@@ -662,7 +706,7 @@ export default function App() {
       </header>
 
       {update && !updateDismissed && (
-        <div className="update-banner">
+        <div className={`update-banner${updateClosing ? ' closing' : ''}`}>
           <div className="update-banner-main">
             <span className="update-banner-text">
               {t('app.banner.updateAvailable')} <strong className="mono">{update.tag}</strong>
@@ -709,7 +753,7 @@ export default function App() {
             <button
               type="button"
               className="icon-btn update-banner-close"
-              onClick={() => setUpdateDismissed(true)}
+              onClick={dismissUpdate}
               aria-label={t('app.banner.dismiss')}
             >
               <X size={16} />
@@ -769,7 +813,7 @@ export default function App() {
             <Sidebar key={project.id} project={project} selectedKey={selectedKey} onSelect={handleSelectKey} />
           </aside>
           {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
-          <main className="main">
+          <main key={view} className="main view-enter">
             {view === 'overview' && (
               <Overview
                 project={project}
@@ -803,7 +847,7 @@ export default function App() {
           </main>
         </div>
       ) : (
-        <main className="main landing-wrap">
+        <main key="landing" className="main landing-wrap view-enter">
           <Landing
             busy={busy}
             progress={progress}

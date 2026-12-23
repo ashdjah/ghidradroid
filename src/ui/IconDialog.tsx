@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Check, X } from 'lucide-react';
 import type { IconStyle } from '../core/icon-style';
 import { useI18n, type MessageKey } from '../i18n';
 import { BrandClassicMark, BrandMark } from './Brand';
+import { morphIn } from './motion';
 
 interface Props {
   open: boolean;
@@ -18,6 +19,10 @@ const OPTIONS: { style: IconStyle; nameKey: MessageKey; descKey: MessageKey }[] 
 
 export default function IconDialog({ open, onClose, current, onSelect }: Props) {
   const { t } = useI18n();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open && panelRef.current) morphIn(panelRef.current, null);
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -28,7 +33,7 @@ export default function IconDialog({ open, onClose, current, onSelect }: Props) 
   if (!open) return null;
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal icon-modal" role="dialog" aria-modal="true" aria-labelledby="icon-title">
+      <div ref={panelRef} className="modal icon-modal" role="dialog" aria-modal="true" aria-labelledby="icon-title">
         <div className="modal-head">
           <div className="about-title">
             <div>

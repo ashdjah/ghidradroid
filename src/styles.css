@@ -200,10 +200,9 @@ kbd {
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
-.btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btn svg { flex: none; }
 

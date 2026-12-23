@@ -420,6 +420,24 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Renamed repository `ghidradroid` → `smaliatlas`; published `v0.8.0-alpha` as a full release (release id `494487931`, marked latest); `Release APK` run `51323048108` attached `SmaliAtlas-debug.apk` (asset id `927684369`, 3,389,291 bytes, SHA-256 `06d268c3…1158`, GitHub asset digest `sha256:06d268c3…1158`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device (new package id is a separate install from GhidraDroid)
 
+## v0.8.1-alpha — Miuix Sink basma geri bildirimi, cam morph ve damla sesi
+
+### Motion and touch feedback
+- [x] Miuix Sink press feedback (`src/ui/motion.ts`, `src/styles-motion.css`): primary-pointer presses add `.sinkable`/`.sink-pressed`, `--sink-scale` (0.94 compact, less on large surfaces), `--press-x/--press-y`; `::after` overlay gives 6% flat + 13% radial white light at the pointer with a 200 ms release hold and 300 ms fade; old `.btn:active` translate rule removed
+- [x] Glass morph (`morphIn`, Web Animations API with `.glass-pop-in` fallback): `…` menu grows from its trigger rect, About/icon dialogs scale+blur from centre, search palette grows from the Search button, glass surfaces (`backdrop-filter`) inside `@supports`, blurred modal backdrop
+- [x] View switch fade + 6 px slide (`view-in`), update banner expand/collapse (160 ms closing grace via `dismissUpdate`), glass toast pop; `prefers-reduced-motion` disables animations
+- [x] Original synthesized drop touch sound (`scripts/make-touch-sound.py` → `res/raw/touch_drop.wav`, 0.18 s mono 16-bit 44.1 kHz, 15,920 bytes); no Samsung/TouchWiz or third-party audio asset
+- [x] `AndroidBridge.touchFeedback()`: `SoundPool` (`USAGE_ASSISTANCE_SONIFICATION`, volume 0.45) + `HapticFeedbackConstants.VIRTUAL_KEY`, follows `SOUND_EFFECTS_ENABLED` and `HAPTIC_FEEDBACK_ENABLED`, pool released in `onDestroy`; WebAudio drop fallback in the browser; 45 ms throttle
+- [x] Version 0.8.1-alpha, versionCode 20; no new dependency, permission or network destination
+- [x] Unit tests (`tests/motion-feedback.test.ts`, 5 tests → 115 tests in 21 files); `tsc`, `npm run build`, `./android/build-apk.sh` pass locally (`dist/index.html` 5,887,726 bytes, SHA-256 `ba2bddb0…e00e`; local APK 3,410,391 bytes, SHA-256 `db63e365…662f`)
+- [x] Preview-browser smoke on the dev server (desktop 1280×900, demo APK): press scale/hold/overlay, menu/dialog/palette morph animations, glass blur, tab animation, banner/toast keyframes, WebAudio fallback (3 oscillators/click), mocked bridge routing, reduced-motion
+- [ ] Verify touch sound, haptic, system sound/haptic switches, WebView glass blur and animation feel on a physical device
+
+### Repository
+- [ ] Push through the GitHub integration; CI run pending
+- [ ] Publish the v0.8.1-alpha alpha release and verify the attached `SmaliAtlas-debug.apk`
+- [ ] Install and test on a physical device
+
 ## Later
 - Richer decompiler structuring and type recovery
 - Split APK support

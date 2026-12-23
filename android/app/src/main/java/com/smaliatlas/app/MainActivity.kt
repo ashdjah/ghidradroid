@@ -3,11 +3,15 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -36,6 +40,10 @@ private var pendingExport: String? = null
 private val fileReader by lazy { ChunkedFileReader(contentResolver) }
 private val updateManager by lazy { UpdateManager(this) }
 private val iconSwitcher by lazy { IconSwitcher(this) }
+private var touchSoundPool: SoundPool? = null
+private var touchSoundId = 0
+@Volatile
+private var touchSoundReady = false
 companion object {
 private const val TAG = "SmaliAtlas"
 private const val REQ_PICK_FILE = 1001
@@ -93,6 +101,7 @@ root.addView(buildFallbackView())
 }
 setContentView(root)
 hideStatusBar()
+initTouchSound()
 created?.loadUrl(START_URL)
 }
 private fun createWebViewWithRetry(): WebView? {
@@ -265,6 +274,44 @@ fun exportText(fileName: String, text: String): Boolean = startTextExport(fileNa
 fun loadAnnotations(): String = readAnnotations()
 @JavascriptInterface
 fun saveAnnotations(json: String): Boolean = writeAnnotations(json)
+@JavascriptInterface
+fun touchFeedback() {
+if (systemSwitch(Settings.System.HAPTIC_FEEDBACK_ENABLED)) {
+val view = webView
+if (view != null) runOnUiThread { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+}
+if (systemSwitch(Settings.System.SOUND_EFFECTS_ENABLED) && touchSoundReady) {
+try {
+touchSoundPool?.play(touchSoundId, 0.45f, 0.45f, 1, 0, 1f)
+} catch (t: Throwable) {
+Log.w(TAG, "Could not play the touch sound", t)
+}
+}
+}
+}
+private fun systemSwitch(name: String): Boolean = try {
+Settings.System.getInt(contentResolver, name, 1) == 1
+} catch (e: Exception) {
+Log.w(TAG, "Could not read the system sound setting", e)
+true
+}
+private fun initTouchSound() {
+try {
+val pool = SoundPool.Builder()
+.setMaxStreams(2)
+.setAudioAttributes(
+AudioAttributes.Builder()
+.setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+.build()
+)
+.build()
+pool.setOnLoadCompleteListener { _, _, status -> touchSoundReady = status == 0 }
+touchSoundPool = pool
+touchSoundId = pool.load(this, R.raw.touch_drop, 1)
+} catch (t: Throwable) {
+Log.w(TAG, "Could not load the touch sound", t)
+}
 }
 private fun isAllowedExternalUrl(url: String): Boolean {
 val uri = Uri.parse(url)
@@ -442,6 +489,9 @@ super.onBackPressed()
 }
 override fun onDestroy() {
 fileReader.close()
+touchSoundPool?.release()
+touchSoundPool = null
+touchSoundReady = false
 webView?.let {
 it.removeJavascriptInterface("AndroidBridge")
 it.destroy()

@@ -5,6 +5,7 @@ import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 import './styles-views.css';
 import './styles-code.css';
+import './styles-motion.css';
 import { I18nProvider } from './i18n';
 import App from './App';
 

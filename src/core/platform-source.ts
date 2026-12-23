@@ -18,6 +18,7 @@ export interface AndroidFileBridge {
   exportText?: (fileName: string, text: string) => boolean | null;
   loadAnnotations?: () => string | null;
   saveAnnotations?: (json: string) => boolean | null;
+  touchFeedback?: () => void;
 }
 
 const CHUNK_BYTES = 256 * 1024;

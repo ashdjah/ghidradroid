@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Braces, CornerDownLeft, FileCode, Search, X } from 'lucide-react';
 import type { Project } from '../core/analyze';
 import { useI18n, type MessageKey } from '../i18n';
+import { morphIn } from './motion';
 
 interface Props {
   project: Project | null;
@@ -41,6 +42,12 @@ export default function SearchOverlay({ project, open, onClose, onSelectKey, onO
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open || !project) return;
+    const anchor = document.querySelector<HTMLElement>('.search-btn')?.getBoundingClientRect() ?? null;
+    if (panelRef.current) morphIn(panelRef.current, anchor, { origin: 'top', durationMs: 340 });
+  }, [open, project]);
 
   // Build only the hits that can be shown: large projects keep hundreds of
   // thousands of strings, so materializing every candidate up front wastes memory.
@@ -154,7 +161,7 @@ export default function SearchOverlay({ project, open, onClose, onSelectKey, onO
   let lastGroup: HitGroup | '' = '';
   return (
     <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label={t('search.ariaLabel')}>
+      <div ref={panelRef} className="palette" role="dialog" aria-modal="true" aria-label={t('search.ariaLabel')}>
         <div className="palette-input">
           <Search size={17} />
           <input

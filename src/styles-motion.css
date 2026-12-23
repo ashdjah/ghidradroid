@@ -1,0 +1,113 @@
+/* SmaliAtlas motion layer — Miuix Sink press feedback + glass morph transitions. */
+
+button,
+a.btn,
+.repo-link {
+  touch-action: manipulation;
+}
+
+/* Miuix Sink: press sink (scale from JS --sink-scale, 0.94 on compact targets) + light spot at the pointer. */
+.sinkable {
+  position: relative;
+  transition: transform 0.32s cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+.sinkable::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle 110px at var(--press-x, 50%) var(--press-y, 50%), rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0) 72%),
+    rgba(255, 255, 255, 0.06);
+  transition: opacity 0.3s linear 0.2s;
+}
+.sinkable.sink-pressed {
+  transform: scale(var(--sink-scale, 0.94));
+  transition: transform 0.15s cubic-bezier(0.2, 0.75, 0.3, 1);
+}
+.sinkable.sink-pressed::after {
+  opacity: 1;
+  transition: opacity 0.15s linear 0s;
+}
+
+/* Glass morph: glassy surfaces for popups, dialogs and the palette when the WebView supports blur. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .menu,
+  .modal,
+  .palette {
+    background: rgba(36, 36, 36, 0.78);
+    border-color: rgba(255, 255, 255, 0.1);
+    -webkit-backdrop-filter: blur(26px) saturate(1.45);
+    backdrop-filter: blur(26px) saturate(1.45);
+  }
+  .palette-input,
+  .palette-foot {
+    background: rgba(18, 18, 18, 0.6);
+  }
+  .modal-backdrop {
+    background: rgba(0, 0, 0, 0.55);
+    -webkit-backdrop-filter: blur(8px) saturate(1.15);
+    backdrop-filter: blur(8px) saturate(1.15);
+  }
+  .toast {
+    background: rgba(52, 52, 52, 0.86);
+    border-color: rgba(255, 255, 255, 0.12);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    backdrop-filter: blur(20px) saturate(1.4);
+  }
+}
+
+.modal-backdrop { animation: backdrop-in 0.22s linear; }
+@keyframes backdrop-in {
+  from { opacity: 0; }
+}
+
+.glass-pop-in { animation: glass-pop-in 0.34s cubic-bezier(0.2, 0.9, 0.24, 1); }
+@keyframes glass-pop-in {
+  from { transform: translateY(10px) scale(0.9); opacity: 0; filter: blur(10px); }
+  to { transform: translateY(0) scale(1); opacity: 1; filter: blur(0); }
+}
+
+/* Tab/view switch: fade + 6 px slide with a light blur. */
+.view-enter { animation: view-in 0.3s cubic-bezier(0.2, 0.85, 0.25, 1); }
+@keyframes view-in {
+  from { opacity: 0; transform: translateY(6px); filter: blur(5px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+/* Update banner: glass expand/collapse. */
+.update-banner {
+  transform-origin: top center;
+  animation: banner-in 0.34s cubic-bezier(0.2, 0.9, 0.24, 1);
+}
+.update-banner.closing {
+  pointer-events: none;
+  animation: banner-out 0.16s ease-in forwards;
+}
+@keyframes banner-in {
+  from { opacity: 0; transform: translateY(-8px) scaleY(0.92); filter: blur(6px); }
+  to { opacity: 1; transform: translateY(0) scaleY(1); filter: blur(0); }
+}
+@keyframes banner-out {
+  to { opacity: 0; transform: translateY(-6px) scaleY(0.96); filter: blur(4px); }
+}
+
+/* Toast: glass pop. */
+.toast { animation: toast-glass-in 0.34s cubic-bezier(0.2, 0.9, 0.24, 1); }
+@keyframes toast-glass-in {
+  from { opacity: 0; transform: translate(-50%, 10px) scale(0.94); filter: blur(6px); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); filter: blur(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sinkable,
+  .sinkable::after { transition: none; }
+  .sinkable.sink-pressed { transform: none; }
+  .modal-backdrop,
+  .view-enter,
+  .update-banner,
+  .toast,
+  .glass-pop-in { animation: none; }
+}

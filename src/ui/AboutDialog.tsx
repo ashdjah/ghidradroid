@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { useI18n, type MessageKey } from '../i18n';
 import { BrandMark } from './Brand';
+import { morphIn } from './motion';
 
 interface Props {
   open: boolean;
@@ -22,6 +23,10 @@ const COMPONENTS: { name?: string; nameKey?: MessageKey; license: string; noteKe
 
 export default function AboutDialog({ open, onClose }: Props) {
   const { t } = useI18n();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open && panelRef.current) morphIn(panelRef.current, null);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -32,7 +37,7 @@ export default function AboutDialog({ open, onClose }: Props) {
   if (!open) return null;
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <div ref={panelRef} className="modal about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
         <div className="modal-head">
           <div className="about-title">
             <BrandMark size={26} />
