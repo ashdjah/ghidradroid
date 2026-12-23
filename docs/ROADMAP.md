@@ -498,7 +498,8 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Version `0.10.0-beta`, versionCode 23; no new dependency, permission or network destination
 - [x] Unit tests (27 files, 174 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; local `dist/index.html` 6,010,410 bytes (SHA-256 `379e3bcd…eb82`), local APK 3,451,275 bytes (SHA-256 `6b5f6471…e8f`, default debug key, versionCode 23 / `0.10.0-beta`, embedded web matches)
 - [ ] Preview-browser smoke for the summary card (not run: preview browser blocked by administrator)
-- [ ] Push through the GitHub integration, CI, release and artifact verification (to be filled after publish)
+- [x] Pushed through the GitHub integration: Docs sync run `51418884540` applied the sync payload (main `c3c8742b`, applied tree compared identical to local); CI run `51419021034` (head `19a3b7f2`) passed web + android; artifacts verified (web `index.html` 6,010,449 bytes, SHA-256 `64f502aa…cda3`; APK 3,451,303 bytes, SHA-256 `4499b659…5e60`, update cert `dcc2a148…0a24`)
+- [x] Published `v0.10.0-beta` as a full release ([v0.10.0-beta](https://github.com/ashdjah/smaliatlas/releases/tag/v0.10.0-beta), release id `495122483`, tag commit `19a3b7f2`, marked latest); `Release APK` run `51419754314` attached `SmaliAtlas-debug.apk` (asset id `930021424`, 3,451,303 bytes, SHA-256 `4499b659…5e60`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
 ## Later
