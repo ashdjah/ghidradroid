@@ -17,7 +17,12 @@ patch = lzma.decompress(base64.b64decode(encoded))
 patch_path = '/tmp/smaliatlas-sync.patch'
 with open(patch_path, 'wb') as fh:
     fh.write(patch)
-subprocess.run(['git', 'apply', '-p1', '--whitespace=nowarn', patch_path], check=True)
+subprocess.run([
+    'git', 'apply', '-p1', '--whitespace=nowarn',
+    '--exclude=.github/workflows/ci.yml',
+    '--exclude=.github/workflows/release.yml',
+    patch_path,
+], check=True)
 shutil.rmtree('.sync/parts', ignore_errors=True)
 if os.path.exists('.sync/ready'):
     os.remove('.sync/ready')
