@@ -21,7 +21,7 @@ jobs:
       - run: npm run build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ghidradroid-web
+          name: smaliatlas-web
           path: dist/index.html
           if-no-files-found: error
 
@@ -60,9 +60,9 @@ jobs:
       - name: Verify APK signature
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
-          "$APKSIGNER" verify release/GhidraDroid-debug.apk
+          "$APKSIGNER" verify release/SmaliAtlas-debug.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ghidradroid-debug-apk
-          path: release/GhidraDroid-debug.apk
+          name: smaliatlas-debug-apk
+          path: release/SmaliAtlas-debug.apk
           if-no-files-found: error
