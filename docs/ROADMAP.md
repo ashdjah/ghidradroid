@@ -416,8 +416,8 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [ ] Device check of the new panels, SAF export dialog, `filesDir` notes persistence, mobile layouts and the trampoline alias switch
 
 ### Repository
-- [ ] Push through the GitHub integration, wait for CI, download and verify `smaliatlas-web` / `smaliatlas-debug-apk` artifacts
-- [ ] Rename repository `ghidradroid` → `smaliatlas`; publish `v0.8.0-alpha` release; `Release APK` attaches `SmaliAtlas-debug.apk`; verify asset
+- [x] Pushed through the GitHub integration; CI run `51322196950` (commit `9330e425`) passed `web` (110 tests in 20 files) and `android`; downloaded and verified the `smaliatlas-web` (`index.html` 5,880,030 bytes, SHA-256 `f20ca6ca…78c`) and `smaliatlas-debug-apk` (3,389,291 bytes, SHA-256 `06d268c3…1158`) artifacts
+- [x] Renamed repository `ghidradroid` → `smaliatlas`; published `v0.8.0-alpha` as a full release (release id `494487931`, marked latest); `Release APK` run `51323048108` attached `SmaliAtlas-debug.apk` (asset id `927684369`, 3,389,291 bytes, SHA-256 `06d268c3…1158`, GitHub asset digest `sha256:06d268c3…1158`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device (new package id is a separate install from GhidraDroid)
 
 ## Later
