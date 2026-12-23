@@ -1,11 +1,11 @@
 /*
- * Analysis target for GhidraDroid's ELF demo (libdemo.so).
+ * Analysis target for SmaliAtlas's ELF demo (libdemo.so).
  * Build: gcc -shared -fPIC -O1 -o samples/libdemo.so samples-src/demo.c
  */
 #include <stddef.h>
 #include <stdint.h>
 
-static const char *BANNER = "GhidraDroid demo library";
+static const char *BANNER = "SmaliAtlas demo library";
 static const char *ALPHABET = "0123456789abcdef";
 
 /* Not exported: static helper, still visible in .symtab. */

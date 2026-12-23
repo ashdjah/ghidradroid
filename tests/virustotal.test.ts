@@ -36,7 +36,7 @@ describe('VirusTotal URLs', () => {
   });
 
   it('matches the Kotlin openExternal allowlist in MainActivity', () => {
-    const kotlin = fs.readFileSync('android/app/src/main/java/com/ghidradroid/app/MainActivity.kt', 'utf8');
+    const kotlin = fs.readFileSync('android/app/src/main/java/com/smaliatlas/app/MainActivity.kt', 'utf8');
     expect(kotlin).toContain('private val ALLOWED_VIRUSTOTAL_PATH = Regex("^/gui/(home/upload|file/[0-9a-f]{64})$")');
     expect(kotlin).toContain('"www.virustotal.com" -> ALLOWED_VIRUSTOTAL_PATH.matches(path)');
   });

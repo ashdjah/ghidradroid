@@ -10,7 +10,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Third-party notices; replace the unlicensed `capstone-wasm` package
 - [x] In-app open-source licences dialog
 - [x] Security review and fixes ([docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md), [SECURITY.md](../SECURITY.md))
-- [ ] Final decision on the "GhidraDroid" working name
+- [x] Final decision on the working name: renamed to **SmaliAtlas** in v0.8.0-alpha (new app id `com.smaliatlas.app`; section 7 of `docs/LICENSE_AUDIT.md`)
 
 ### Analysis engine
 - [x] DEX parser (header, strings, types, protos, fields, methods, classes, code, tries, debug lines)
@@ -52,7 +52,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 ### Repository
 - [x] Commit the source tree (`src/`, `android/`, `samples-src/`, tests, build files) to this repository
 - [x] CI workflow (tests, web build, debug APK build, signature check)
-- [x] Publish the debug APK as a GitHub pre-release ([v0.1.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.1.0-wip), from CI artifacts)
+- [x] Publish the debug APK as a GitHub pre-release ([v0.1.0-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.1.0-wip), from CI artifacts)
 
 ## v0.2 — pre-release polish (WIP)
 
@@ -67,7 +67,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 
 ### Repository
 - [x] Stable update signing key for pre-release APKs (keystore in GitHub Actions secrets; local builds without it use the default debug key); version 0.2.0-wip, versionCode 2
-- [x] Publish the v0.2.0-wip pre-release with the stable update signing key ([v0.2.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.0-wip), from CI artifacts)
+- [x] Publish the v0.2.0-wip pre-release with the stable update signing key ([v0.2.0-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.2.0-wip), from CI artifacts)
 
 ## v0.2.1 — launch fix (WIP)
 
@@ -79,7 +79,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 
 ### Repository
 - [x] Bump version to 0.2.1-wip, versionCode 3 (same stable update signing key)
-- [x] Publish the v0.2.1-wip pre-release from CI artifacts ([v0.2.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.2.1-wip))
+- [x] Publish the v0.2.1-wip pre-release from CI artifacts ([v0.2.1-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.2.1-wip))
 
 ## v0.3 — large APK streaming and Miuix theme (WIP)
 
@@ -108,7 +108,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 ### Repository
 - [x] Bump version to 0.3.0-wip, versionCode 4 (same stable update signing key)
 - [x] CI run `50547175003` passed; APK and web artifacts verified
-- [x] Publish the v0.3.0-wip pre-release ([v0.3.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.0-wip))
+- [x] Publish the v0.3.0-wip pre-release ([v0.3.0-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.3.0-wip))
 
 ## v0.3.1 — native bridge fix (WIP)
 
@@ -122,7 +122,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 ### Repository
 - [x] Bump version to 0.3.1-wip, versionCode 5 (same stable update signing key)
 - [x] CI run `50670276106` passed; APK and web artifacts verified
-- [x] Publish the v0.3.1-wip pre-release ([v0.3.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.3.1-wip))
+- [x] Publish the v0.3.1-wip pre-release ([v0.3.1-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.3.1-wip))
 
 ## v0.4 — heuristic malware-indicator scan (WIP)
 
@@ -140,7 +140,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 ### Repository
 - [x] Bump version to 0.4.0-wip, versionCode 6 (same stable update signing key)
 - [x] CI run `50674636501` passed (commit `710381d3`); APK and web artifacts verified (APK SHA-256 `05b7427b…4994`, cert `dcc2a148…0a24`, versionCode 6, no permissions, embedded web build matches)
-- [x] Publish the v0.4.0-wip pre-release ([v0.4.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.0-wip), release id `490371190`)
+- [x] Publish the v0.4.0-wip pre-release ([v0.4.0-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.4.0-wip), release id `490371190`)
 - [ ] Install and test the scan tab on a physical device
 
 ## v0.4.1 — component table and xref limits (WIP)
@@ -158,7 +158,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 ### Repository
 - [x] Bump version to 0.4.1-wip, versionCode 7 (same stable update signing key)
 - [x] CI run `50875551632` passed (commit `b53a866b`); APK and web artifacts verified (APK SHA-256 `e8d77146…49a2`, cert `dcc2a148…0a24`, versionCode 7, no permissions, embedded web build matches)
-- [x] Publish the v0.4.1-wip pre-release ([v0.4.1-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.1-wip), release id `491700055`)
+- [x] Publish the v0.4.1-wip pre-release ([v0.4.1-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.4.1-wip), release id `491700055`)
 - [ ] Install and test on a physical device
 
 ## v0.4.2 — component table columns and direct APK releases (WIP)
@@ -173,7 +173,7 @@ This file tracks what exists and what is still missing. Items are checked only w
 - [x] Decision: no in-app OTA updater; it needs the INTERNET permission and the app stays offline; users update by installing the release APK
 - [x] Bump version to 0.4.2-wip, versionCode 8 (same stable update signing key)
 - [x] CI run `50880901810` passed (commit `211b8107`); APK and web artifacts verified (APK SHA-256 `83e18be4…c0a`, cert `dcc2a148…0a24`, versionCode 8, no permissions, embedded web build matches)
-- [x] Publish the v0.4.2-wip pre-release ([v0.4.2-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.4.2-wip), release id `491730404`); `Release APK` run `50881381685` attached `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.4.2-wip pre-release ([v0.4.2-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.4.2-wip), release id `491730404`); `Release APK` run `50881381685` attached `GhidraDroid-debug.apk` (SHA-256 `83e18be4…c0a`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.5.0 — GitHub update notice (WIP)
@@ -193,7 +193,7 @@ Supersedes the v0.4.2 decision to avoid all network use: there is still no in-ap
 ### Repository
 - [x] Bump version to 0.5.0-wip, versionCode 9 (same stable update signing key)
 - [x] CI run `50893223157` passed (commit `974c48e0`); APK and web artifacts verified (APK SHA-256 `bbb3a4ad…0f3e`, cert `dcc2a148…0a24`, versionCode 9, only `android.permission.INTERNET`, embedded web build matches)
-- [x] Publish the v0.5.0-wip pre-release ([v0.5.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip), release id `491829746`); `Release APK` run `50894302119` attached `GhidraDroid-debug.apk` (asset id `917796396`, SHA-256 `bbb3a4ad…0f3e`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.5.0-wip pre-release ([v0.5.0-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.5.0-wip), release id `491829746`); `Release APK` run `50894302119` attached `GhidraDroid-debug.apk` (asset id `917796396`, SHA-256 `bbb3a4ad…0f3e`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.6.0 — verified in-app update download (WIP)
@@ -211,7 +211,7 @@ Adds an in-app update download on top of the v0.5.0-wip update notice. The APK i
 ### Repository
 - [x] Bump version to 0.6.0-wip, versionCode 10 (same stable update signing key)
 - [x] CI run `50909243650` passed (commit `d8890d9c`); APK and web artifacts verified (APK SHA-256 `32026973…52a5`, cert `dcc2a148…0a24`, versionCode 10, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build matches)
-- [x] Publish the v0.6.0-wip pre-release ([v0.6.0-wip](https://github.com/ashdjah/ghidradroid/releases/tag/v0.6.0-wip), release id `491914845`); `Release APK` run `50908470164` attached `GhidraDroid-debug.apk` (asset id `918081401`, SHA-256 `32026973…52a5`, GitHub asset digest `sha256:32026973…52a5`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.6.0-wip pre-release ([v0.6.0-wip](https://github.com/ashdjah/smaliatlas/releases/tag/v0.6.0-wip), release id `491914845`); `Release APK` run `50908470164` attached `GhidraDroid-debug.apk` (asset id `918081401`, SHA-256 `32026973…52a5`, GitHub asset digest `sha256:32026973…52a5`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.0-alpha — hidden-value decoder, device-language UI and large-APK limits
@@ -256,7 +256,7 @@ First alpha release on top of v0.6.0-wip. Published as a full GitHub release (no
 ### Repository
 - [x] Bump version to 0.7.0-alpha, versionCode 11 (same stable update signing key)
 - [x] CI run `50992635441` passed (commit `930973f2`); `ghidradroid-web` (artifact zip digest `91f208bb…7432f`, `index.html` 5,783,701 bytes, SHA-256 `d7bec9df…34186`) and `ghidradroid-debug-apk` (artifact zip digest `0636a093…1dec8`, APK 3,342,111 bytes, SHA-256 `aee0886b…1053d`, cert `dcc2a148…0a24`, versionCode 11 / `0.7.0-alpha`, embedded web build `d7bec9df…34186`) artifacts verified
-- [x] Publish the v0.7.0-alpha alpha release as a full release ([v0.7.0-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.0-alpha), release id `492369481`, `prerelease: false`, marked latest); `Release APK` run `50993235393` attached `GhidraDroid-debug.apk` (asset id `920046121`, 3,342,111 bytes, SHA-256 `aee0886b…1053d`, GitHub asset digest `sha256:aee0886b…1053d`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.0-alpha alpha release as a full release ([v0.7.0-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.0-alpha), release id `492369481`, `prerelease: false`, marked latest); `Release APK` run `50993235393` attached `GhidraDroid-debug.apk` (asset id `920046121`, 3,342,111 bytes, SHA-256 `aee0886b…1053d`, GitHub asset digest `sha256:aee0886b…1053d`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.1-alpha — decoder DER key/certificate decoding fix
@@ -275,7 +275,7 @@ Patch alpha on top of v0.7.0-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Bump version to 0.7.1-alpha, versionCode 12 (same stable update signing key; updatable over v0.7.0-alpha)
 - [x] CI run `51008361914` passed (commit `fdf7a382`); `ghidradroid-web` (artifact zip digest `1391831c…3f04`, `index.html` 5,792,792 bytes, SHA-256 `adce3154…910b`) and `ghidradroid-debug-apk` (artifact zip digest `6bc1dce8…62dc`, APK 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, cert `dcc2a148…0a24`, versionCode 12 / `0.7.1-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `adce3154…910b`) artifacts verified
-- [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.1-alpha alpha release as a full release ([v0.7.1-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.1-alpha), release id `492465450`, `prerelease: false`, marked latest); `Release APK` run `51008944533` attached `GhidraDroid-debug.apk` (asset id `920420116`, 3,345,415 bytes, SHA-256 `b9fc8dc7…eb88`, GitHub asset digest `sha256:b9fc8dc7…eb88`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.7-alpha — Simge seçici (Yeni hex / Klasik)
@@ -295,7 +295,7 @@ Patch alpha on top of v0.7.6-alpha. Adds an in-app launcher icon chooser: the de
 - [x] Bump version to 0.7.7-alpha, versionCode 18 (same stable update signing key; updatable over v0.7.6-alpha)
 - [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (14 files, 75 tests), `npm run build` (`dist/index.html` 5,814,363 bytes, SHA-256 `15de99cb…4f1ad`), clean `./android/build-apk.sh` (3,365,699 bytes, SHA-256 `f27734ce…74d22`, default debug key, versionCode 18 / `0.7.7-alpha`, manifest aliases/icons and dex methods present, embedded web matches)
 - [x] CI run `51133968815` passed (commit `b694c809`); `ghidradroid-web` (artifact zip digest `12028b3a…3b8a6`, `index.html` 5,814,401 bytes, SHA-256 `b5e51fa8…30406`) and `ghidradroid-debug-apk` (artifact zip digest `30c47c88…703a`, APK 3,365,711 bytes, SHA-256 `b769c988…8d3e`, cert `dcc2a148…0a24`, versionCode 18 / `0.7.7-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, alias entries and classic icon resources present, dex methods present, embedded web build `b5e51fa8…30406`) artifacts verified
-- [x] Publish the v0.7.7-alpha alpha release as a full release ([v0.7.7-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.7-alpha), release id `493319811`, `prerelease: false`, marked latest); `Release APK` run `51134610083` attached `GhidraDroid-debug.apk` (asset id `923206417`, 3,365,711 bytes, SHA-256 `b769c988…8d3e`, GitHub asset digest `sha256:b769c988…8d3e`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.7-alpha alpha release as a full release ([v0.7.7-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.7-alpha), release id `493319811`, `prerelease: false`, marked latest); `Release APK` run `51134610083` attached `GhidraDroid-debug.apk` (asset id `923206417`, 3,365,711 bytes, SHA-256 `b769c988…8d3e`, GitHub asset digest `sha256:b769c988…8d3e`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.6-alpha — Güncellemeyi elle denetle
@@ -314,7 +314,7 @@ Patch alpha on top of v0.7.5-alpha. Adds a `Güncellemeyi denetle` / `Check for 
 - [x] Bump version to 0.7.6-alpha, versionCode 17 (same stable update signing key; updatable over v0.7.5-alpha)
 - [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (13 files, 73 tests), `npm run build` (`dist/index.html` 5,808,562 bytes, SHA-256 `298d410d…16a2d`), `./android/build-apk.sh` (3,359,571 bytes, SHA-256 `392c68ea…eb5da`, default debug key, versionCode 17 / `0.7.6-alpha`, dex methods present, embedded web matches)
 - [x] CI run `51101448278` passed (commit `8d3eaed3`); `ghidradroid-web` (artifact zip digest `3ba33231…252f5`, `index.html` 5,808,600 bytes, SHA-256 `a29493b2…81ffb5`) and `ghidradroid-debug-apk` (artifact zip digest `f350c4e7…e9403`, APK 3,359,603 bytes, SHA-256 `7d0d7d68…20ee2`, cert `dcc2a148…0a24`, versionCode 17 / `0.7.6-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, dex methods present, embedded web build `a29493b2…81ffb5`) artifacts verified
-- [x] Publish the v0.7.6-alpha alpha release as a full release ([v0.7.6-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.6-alpha), release id `493116569`, `prerelease: false`, marked latest); `Release APK` run `51102197321` attached `GhidraDroid-debug.apk` (asset id `922508404`, 3,359,603 bytes, SHA-256 `7d0d7d68…20ee2`, GitHub asset digest `sha256:7d0d7d68…20ee2`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.6-alpha alpha release as a full release ([v0.7.6-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.6-alpha), release id `493116569`, `prerelease: false`, marked latest); `Release APK` run `51102197321` attached `GhidraDroid-debug.apk` (asset id `922508404`, 3,359,603 bytes, SHA-256 `7d0d7d68…20ee2`, GitHub asset digest `sha256:7d0d7d68…20ee2`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.5-alpha — Kaldır ve kur düğmesi
@@ -334,7 +334,7 @@ Patch alpha on top of v0.7.4-alpha. Adds a third update-banner button that saves
 - [x] Bump version to 0.7.5-alpha, versionCode 16 (same stable update signing key; updatable over v0.7.4-alpha)
 - [x] Local checks: `tsc --noEmit --noUnusedLocals --noUnusedParameters`, `npm test` (13 files, 70 tests), `npm run build` (`dist/index.html` 5,807,069 bytes, SHA-256 `b25abf92…247b1`), `./android/build-apk.sh` (3,359,151 bytes, SHA-256 `4d111e2d…5c7d7`, default debug key, versionCode 16 / `0.7.5-alpha`, dex methods present, embedded web matches)
 - [x] CI run `51093941422` passed (commit `e5a54352`); `ghidradroid-web` (artifact zip digest `2f62a398…62e58`, `index.html` 5,807,107 bytes, SHA-256 `d6389c62…aa4ed`) and `ghidradroid-debug-apk` (artifact zip digest `01eee5e0…ce029`, APK 3,359,171 bytes, SHA-256 `6ab8797c…fee81`, cert `dcc2a148…0a24`, versionCode 16 / `0.7.5-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, dex methods present, embedded web build `d6389c62…aa4ed`) artifacts verified
-- [x] Publish the v0.7.5-alpha alpha release as a full release ([v0.7.5-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.5-alpha), release id `493069253`, `prerelease: false`, marked latest); `Release APK` run `51095205256` attached `GhidraDroid-debug.apk` (asset id `922362022`, 3,359,171 bytes, SHA-256 `6ab8797c…fee81`, GitHub asset digest `sha256:6ab8797c…fee81`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.5-alpha alpha release as a full release ([v0.7.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.5-alpha), release id `493069253`, `prerelease: false`, marked latest); `Release APK` run `51095205256` attached `GhidraDroid-debug.apk` (asset id `922362022`, 3,359,171 bytes, SHA-256 `6ab8797c…fee81`, GitHub asset digest `sha256:6ab8797c…fee81`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.4-alpha — Launcher icon latest fix
@@ -350,7 +350,7 @@ Patch alpha on top of v0.7.3-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Bump version to 0.7.4-alpha, versionCode 15 (same stable update signing key; updatable over v0.7.3-alpha)
 - [x] CI run `51063389070` passed (commit `3f2de459`); `ghidradroid-web` (artifact zip digest `052c26d8…06bb9`, `index.html` 5,804,601 bytes, SHA-256 `50893b43…1f345`) and `ghidradroid-debug-apk` (artifact zip digest `3df84299…d65fe`, APK 3,355,159 bytes, SHA-256 `2592062d…85398`, cert `dcc2a148…0a24`, versionCode 15 / `0.7.4-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `50893b43…1f345`, `mipmap-anydpi-v26` + `mipmap-anydpi-v33` icon resources present) artifacts verified
-- [x] Publish the v0.7.4-alpha release as a full release ([v0.7.4-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.4-alpha), release id `492852322`, `prerelease: false`, marked latest); `Release APK` run `51064181909` attached `GhidraDroid-debug.apk` (asset id `921666475`, 3,355,159 bytes, SHA-256 `2592062d…85398`, GitHub asset digest `sha256:2592062d…85398`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.4-alpha release as a full release ([v0.7.4-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.4-alpha), release id `492852322`, `prerelease: false`, marked latest); `Release APK` run `51064181909` attached `GhidraDroid-debug.apk` (asset id `921666475`, 3,355,159 bytes, SHA-256 `2592062d…85398`, GitHub asset digest `sha256:2592062d…85398`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.3-alpha — Yeni logo
@@ -367,7 +367,7 @@ Patch alpha on top of v0.7.2-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Bump version to 0.7.3-alpha, versionCode 14 (same stable update signing key; updatable over v0.7.2-alpha)
 - [x] CI run `51047396151` passed (commit `e0d6a4b5`); `ghidradroid-web` (artifact zip digest `21b1647e…a1b`, `index.html` 5,804,601 bytes, SHA-256 `f95ebfa4…5ef6`) and `ghidradroid-debug-apk` (artifact zip digest `107139be…6257`, APK 3,354,640 bytes, SHA-256 `4c4b10e6…ae678`, cert `dcc2a148…0a24`, versionCode 14 / `0.7.3-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `f95ebfa4…5ef6`, icon resources present) artifacts verified
-- [x] Publish the v0.7.3-alpha alpha release as a full release ([v0.7.3-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.3-alpha), release id `492724718`, `prerelease: false`, marked latest); `Release APK` run `51047993954` attached `GhidraDroid-debug.apk` (asset id `921292988`, 3,354,640 bytes, SHA-256 `4c4b10e6…ae678`, GitHub asset digest `sha256:4c4b10e6…ae678`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.3-alpha alpha release as a full release ([v0.7.3-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.3-alpha), release id `492724718`, `prerelease: false`, marked latest); `Release APK` run `51047993954` attached `GhidraDroid-debug.apk` (asset id `921292988`, 3,354,640 bytes, SHA-256 `4c4b10e6…ae678`, GitHub asset digest `sha256:4c4b10e6…ae678`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## v0.7.2-alpha — VirusTotal shortcuts
@@ -387,12 +387,40 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Bump version to 0.7.2-alpha, versionCode 13 (same stable update signing key; updatable over v0.7.1-alpha)
 - [x] CI run `51026068197` passed (commit `a3f32b15`); `ghidradroid-web` (artifact zip digest `726d817c…2c81`, `index.html` 5,800,174 bytes, SHA-256 `66268261…afff`) and `ghidradroid-debug-apk` (artifact zip digest `7d2ee8b2…fc90`, APK 3,349,559 bytes, SHA-256 `72e28ac9…50c1`, cert `dcc2a148…0a24`, versionCode 13 / `0.7.2-alpha`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`, embedded web build `66268261…afff`) artifacts verified
-- [x] Publish the v0.7.2-alpha alpha release as a full release ([v0.7.2-alpha](https://github.com/ashdjah/ghidradroid/releases/tag/v0.7.2-alpha), release id `492579022`, `prerelease: false`, marked latest); `Release APK` run `51026703819` attached `GhidraDroid-debug.apk` (asset id `920815840`, 3,349,559 bytes, SHA-256 `72e28ac9…50c1`, GitHub asset digest `sha256:72e28ac9…50c1`, byte-identical to the CI APK) and no other asset
+- [x] Publish the v0.7.2-alpha alpha release as a full release ([v0.7.2-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.7.2-alpha), release id `492579022`, `prerelease: false`, marked latest); `Release APK` run `51026703819` attached `GhidraDroid-debug.apk` (asset id `920815840`, 3,349,559 bytes, SHA-256 `72e28ac9…50c1`, GitHub asset digest `sha256:72e28ac9…50c1`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.8.0-alpha — SmaliAtlas adı, launcher trampoline ve yeni analiz panelleri
+
+### Rename and application identity
+- [x] Project renamed from the working name GhidraDroid to **SmaliAtlas** (label, package/applicationId `com.smaliatlas.app`, Kotlin path `com/smaliatlas/app/`, demo package `com.smaliatlas.demo`, Gradle namespace/rootProject, bridge global `window.SmaliAtlas`, update-check URLs `ashdjah/smaliatlas`, workflow artifact names `smaliatlas-web` / `smaliatlas-debug-apk`, release asset `SmaliAtlas-debug.apk`)
+- [x] Independence notice kept ("SmaliAtlas is not affiliated with NSA Ghidra"); historical references to the former name kept in old release notes and audit sections; update signing certificate subject `CN=GhidraDroid Update Key` unchanged
+- [x] Version 0.8.0-alpha, versionCode 19; no new dependency, permission or network destination
+
+### Launcher icon trampoline (icon chooser fix)
+- [x] New non-exported `.LauncherActivity` (`Theme.NoDisplay`, `noHistory`, `excludeFromRecents`, own `taskAffinity`) starts `MainActivity` (`singleTop`) with `NEW_TASK | RESET_TASK_IF_NEEDED` and finishes
+- [x] `activity-alias` entries renamed to `.LauncherDefault` / `.LauncherClassic` and pointed at `.LauncherActivity`; `IconSwitcher.kt` updated; `MainActivity` has no LAUNCHER filter and is never disabled
+- [x] Icon dialog hint updated (app stays open; restart the phone or clear launcher cache if the icon lags); manifest/alias/trampoline invariants covered by `tests/icon-style.test.ts`
+- [ ] Verify the alias switch and upgrade on a device with HyperOS/POCO Launcher
+
+### Analysis and workbench
+- [x] APK signing certificates (`certificate.ts`: v1 PKCS#7 and v2/v3/v3.1) shown in the Overview (`SigningPanel`)
+- [x] `resources.arsc` resource table browser (`resource-table.ts` + `ResourcesPanel` with search, kind filters and paging)
+- [x] ELF relocations (`relocs.ts` + `ElfRelocationsPanel`) and ELF CFG / heuristic pseudo-code tabs (`elf-cfg.ts` + `CodeView`)
+- [x] Class field browser in the sidebar (static/instance/type, search-aware)
+- [x] Per-file display name and notes (`annotations.ts`; `filesDir/annotations.json` on Android, `localStorage` in the browser; `loadAnnotations`/`saveAnnotations` bridge)
+- [x] Text export from DEX/ELF code views (`export-text.ts`; Android SAF `exportText` bridge, browser download)
+- [x] Raw-data disassembly view with architecture, hex offset and length controls (`RawDisasm.tsx`)
+- [x] Unit tests for the new modules and bridge helpers (110 tests in 20 files); `tsc`, `npm run build`, `./android/build-apk.sh` pass locally
+- [x] Desktop-width preview-browser smoke on the dev server: demo APK/ELF Overview panels, notes save (`localStorage`), method `Export` browser download, ELF CFG/pseudo-code tabs and raw-data disassembly rendered without app errors
+- [ ] Device check of the new panels, SAF export dialog, `filesDir` notes persistence, mobile layouts and the trampoline alias switch
+
+### Repository
+- [ ] Push through the GitHub integration, wait for CI, download and verify `smaliatlas-web` / `smaliatlas-debug-apk` artifacts
+- [ ] Rename repository `ghidradroid` → `smaliatlas`; publish `v0.8.0-alpha` release; `Release APK` attaches `SmaliAtlas-debug.apk`; verify asset
+- [ ] Install and test on a physical device (new package id is a separate install from GhidraDroid)
+
 ## Later
-- Rename/comment annotations saved per file
 - Richer decompiler structuring and type recovery
-- Export listing/decompilation as text
-- Split APK support, resource table browser, certificate viewer
-- Release signing, reproducible builds, CI, F-Droid / GitHub release packaging
+- Split APK support
+- Release signing, reproducible builds, F-Droid / GitHub release packaging

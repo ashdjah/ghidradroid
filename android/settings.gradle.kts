@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "GhidraDroid"
+rootProject.name = "SmaliAtlas"
 include(":app")

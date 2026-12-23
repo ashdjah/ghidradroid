@@ -1,5 +1,5 @@
 /**
- * Original heuristic malware-indicator scanner for GhidraDroid.
+ * Original heuristic malware-indicator scanner for SmaliAtlas.
  * It looks at manifest permissions/components, DEX API references, ELF imports,
  * hardening flags and embedded strings. It is not an antivirus engine and does
  * not use ClamAV, YARA or any third-party signature database.

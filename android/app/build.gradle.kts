@@ -6,15 +6,15 @@ plugins {
 val updateKeystore = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
 
 android {
-    namespace = "com.ghidradroid.app"
+    namespace = "com.smaliatlas.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.ghidradroid.app"
+        applicationId = "com.smaliatlas.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.7.7-alpha"
+        versionCode = 19
+        versionName = "0.8.0-alpha"
     }
 
     signingConfigs {

@@ -1,16 +1,21 @@
-import type { ReactNode } from 'react';
 import {
   AlertTriangle, Binary, Boxes, Check, Cpu, FileText, Info, Layers, Minus, Shield,
   Smartphone, SquareFunction, X,
 } from 'lucide-react';
 import { formatBytes, type Project, type SectionItem, type SectionKind } from '../core/analyze';
+import type { FileAnnotation } from '../core/annotations';
 import { useI18n, type MessageKey } from '../i18n';
 import VirusTotalLinks, { type VirusTotalLinkState } from './VirusTotalLinks';
+import Panel from './SectionPanel';
+import { NotesPanel, ResourcesPanel, SigningPanel } from './ApkExtras';
+import ElfRelocationsPanel from './ElfRelocationsPanel';
 
 interface Props {
   project: Project;
   onSelectKey: (key: string) => void;
   vt: VirusTotalLinkState;
+  annotation: FileAnnotation;
+  onSaveAnnotation: (title: string, note: string) => void;
 }
 
 const SEC_COLORS: Record<SectionKind, string> = {
@@ -24,19 +29,6 @@ const SEC_LABEL_KEYS: Record<SectionKind, MessageKey> = {
   header: 'overview.sec.header', index: 'overview.sec.index', code: 'overview.sec.code',
   rodata: 'overview.sec.readonly', data: 'overview.sec.data', bss: 'overview.sec.bss', other: 'overview.sec.other',
 };
-
-function Panel({ title, icon, count, wide, children }: {
-  title: string; icon: ReactNode; count?: number | string; wide?: boolean; children: ReactNode;
-}) {
-  return (
-    <section className={`panel${wide ? ' wide' : ''}`}>
-      <header className="panel-head">
-        <h3>{icon}{title}{count !== undefined && <span className="panel-count">{count}</span>}</h3>
-      </header>
-      <div className="panel-body">{children}</div>
-    </section>
-  );
-}
 
 function SectionPanels({ sections, elf }: { sections: SectionItem[]; elf: boolean }) {
   const { t, n } = useI18n();
@@ -354,7 +346,7 @@ function ElfPanels({ project, onSelectKey }: { project: Project; onSelectKey: (k
   );
 }
 
-export default function Overview({ project, onSelectKey, vt }: Props) {
+export default function Overview({ project, onSelectKey, vt, annotation, onSaveAnnotation }: Props) {
   const { t, n } = useI18n();
   const m = project.manifest;
   const apkEntries = project.apk?.entries ?? [];
@@ -396,11 +388,13 @@ export default function Overview({ project, onSelectKey, vt }: Props) {
         <VirusTotalLinks vt={vt} />
 
         <div className="overview-grid">
+          <NotesPanel project={project} annotation={annotation} onSave={onSaveAnnotation} />
           {project.format === 'apk' && (
             <>
               <AppIdentity project={project} />
               <PermissionsPanel project={project} />
               <ComponentsPanel project={project} />
+              <SigningPanel project={project} />
               {project.apk && project.apk.nativeLibs.length > 0 && (
                 <Panel title={t('overview.native.title')} icon={<Cpu size={15} />} count={n(project.apk.nativeLibs.length)} wide>
                   <div className="table-wrap">
@@ -425,6 +419,7 @@ export default function Overview({ project, onSelectKey, vt }: Props) {
                 </Panel>
               )}
               <DexFilesPanel project={project} />
+              <ResourcesPanel project={project} />
               {project.apk && (
                 <Panel title={t('overview.apk.title')} icon={<FileText size={15} />} count={n(project.apk.entries.length)}>
                   <div className="table-wrap zip-wrap">
@@ -486,6 +481,7 @@ export default function Overview({ project, onSelectKey, vt }: Props) {
           )}
 
           {project.format === 'elf' && <ElfPanels project={project} onSelectKey={onSelectKey} />}
+          {project.format === 'elf' && <ElfRelocationsPanel project={project} />}
 
           {project.format === 'raw' && (
             <Panel title={t('overview.raw.title')} icon={<Info size={15} />} wide>

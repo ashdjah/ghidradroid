@@ -24,7 +24,7 @@ export default function Landing({ busy, progress, dragging, onOpenFile, onOpenDe
             <span className="wip-badge">ALPHA</span>
           </div>
           <h1>
-            Ghidra<span>Droid</span>
+            Smali<span>Atlas</span>
           </h1>
           <p className="landing-tagline">
             {t('landing.tagline')}

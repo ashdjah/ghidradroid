@@ -20,6 +20,8 @@ import { mergeDecoderFindings } from './decoder-scan';
 import { decoderDetectedList } from '../i18n/decoder-text';
 import { formatNumber, getLocale, translate, type Locale } from '../i18n/locale';
 import { disasm } from './capstone';
+import { parseApkSigningFromSource, type ApkSigningInfo } from './certificate';
+import { parseResourceTable, type ResourceTableReport } from './resource-table';
 import {
   elfFunctionCode, elfOffsetToVaddr, elfSectionForVaddr, elfVaddrToOffset, parseElf, readAsciiAtOffset,
   type ElfFunction, type ElfInfo,
@@ -121,6 +123,10 @@ export interface Project {
   scan: ScanReport;
   /** Hidden-value decoder results for APK and DEX files. */
   decode?: DecoderReport;
+  /** Lazily loaded signing certificates (APK only). */
+  loadSigning?: () => Promise<ApkSigningInfo>;
+  /** Lazily loaded resources.arsc report (APK only). */
+  loadResources?: () => Promise<ResourceTableReport>;
   warnings: string[];
   analyzedAt: number;
   durationMs: number;
@@ -373,6 +379,8 @@ function yieldToEventLoop(): Promise<void> {
 interface BuildApkOptions {
   size: number;
   readRange: (offset: number, length: number) => Promise<Uint8Array>;
+  loadSigning?: () => Promise<ApkSigningInfo>;
+  loadResources?: () => Promise<ResourceTableReport>;
   report: (percent: number, label: string, detail?: string) => void;
   forceReport: (percent: number, label: string, detail?: string) => void;
   forceDecode: (percent: number, label: string, detail: string | undefined, decode: DecodeProgress) => void;
@@ -546,6 +554,8 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
     xrefs,
     scan,
     decode,
+    ...(opts.loadSigning ? { loadSigning: opts.loadSigning } : {}),
+    ...(opts.loadResources ? { loadResources: opts.loadResources } : {}),
     warnings,
     analyzedAt: Date.now(),
     durationMs: 0,
@@ -859,9 +869,26 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
         });
         reporter.force(81, translate(locale, 'analyze.classesIndex'));
         await yieldToEventLoop();
+        const maxResourcesBytes = 64 * 1024 * 1024;
         project = await buildApkProjectStreaming(name, apk, {
           size: source.size,
           readRange,
+          loadSigning: () => parseApkSigningFromSource({ size: source.size, read: readRange }),
+          loadResources: async () => {
+            const entry = archive.entry('resources.arsc');
+            if (!entry) {
+              return { packages: [], entries: [], totalEntries: 0, truncated: false, warnings: ['resources.arsc is missing'] };
+            }
+            if (entry.originalSize > maxResourcesBytes) {
+              return { packages: [], entries: [], totalEntries: 0, truncated: true, warnings: [`resources.arsc is too large (${entry.originalSize} bytes)`] };
+            }
+            try {
+              const resBytes = await archive.readEntry(entry, { maxBytes: maxResourcesBytes });
+              return parseResourceTable(resBytes);
+            } catch (e) {
+              return { packages: [], entries: [], totalEntries: 0, truncated: false, warnings: [(e as Error).message] };
+            }
+          },
           report: (percent, label, detail) => reporter.report(percent, label, detail),
           forceReport: (percent, label, detail) => reporter.force(percent, label, detail),
           forceDecode: (percent, label, detail, decodeState) => reporter.forceDecode(percent, label, detail, decodeState),

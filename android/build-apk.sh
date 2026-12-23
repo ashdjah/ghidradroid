@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild GhidraDroid's debug APK from the latest web build in ../dist.
+# Rebuild SmaliAtlas's debug APK from the latest web build in ../dist.
 # Usage: ./android/build-apk.sh
 set -euo pipefail
 
@@ -56,6 +56,6 @@ if [ ! -f "$APK" ]; then
 fi
 
 mkdir -p "$ROOT/release"
-cp "$APK" "$ROOT/release/GhidraDroid-debug.apk"
+cp "$APK" "$ROOT/release/SmaliAtlas-debug.apk"
 echo "[build-apk] APK ready:"
-ls -lh "$ROOT/release/GhidraDroid-debug.apk"
+ls -lh "$ROOT/release/SmaliAtlas-debug.apk"

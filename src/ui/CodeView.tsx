@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowUpRight, Binary, Check, Code2, Copy, CornerDownRight, ExternalLink, Info, Link2, Loader2,
+  ArrowUpRight, Binary, Check, Code2, Copy, CornerDownRight, Download, ExternalLink, Info, Link2, Loader2,
   MoveRight, Sparkles, SquareFunction, Workflow,
 } from 'lucide-react';
 import {
@@ -14,7 +14,11 @@ import {
   type AnnotatedInsn, type MethodInfo, type Project, type XrefEntry,
 } from '../core/analyze';
 import { elfVaddrToOffset, type ElfFunction } from '../core/elf';
+import { exportTextFile } from '../core/export-text';
+import { buildElfCfg, elfPseudoCode, type ElfCfgTermKind } from '../core/elf-cfg';
+import type { ArchKey } from '../core/capstone';
 import { useI18n } from '../i18n';
+import RawDisasm from './RawDisasm';
 
 interface Props {
   project: Project;
@@ -63,6 +67,31 @@ function CopyButton({ getText, label }: { getText: () => string; label?: string 
     >
       {copied ? <Check size={13} /> : <Copy size={13} />}
       {copied ? t('code.copied') : (label ?? t('code.copy'))}
+    </button>
+  );
+}
+
+function ExportButton({ getText, fileName, disabled }: { getText: () => string; fileName: string; disabled?: boolean }) {
+  const { t } = useI18n();
+  const [state, setState] = useState<'idle' | 'dialog' | 'download' | 'failed'>('idle');
+  useEffect(() => {
+    if (state === 'idle') return undefined;
+    const timer = window.setTimeout(() => setState('idle'), 1800);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+  const label = state === 'dialog' ? t('code.exportDialog')
+    : state === 'download' ? t('code.exported')
+      : state === 'failed' ? t('code.exportFailed')
+        : t('code.export');
+  return (
+    <button
+      type="button"
+      className="btn btn-small"
+      disabled={disabled}
+      onClick={() => setState(exportTextFile(fileName, getText()))}
+    >
+      <Download size={13} />
+      {label}
     </button>
   );
 }
@@ -506,6 +535,7 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
           </div>
         </div>
         <div className="code-actions">
+          <ExportButton getText={getCopyText} fileName={`${info.className}.${info.method.name}`} />
           <CopyButton getText={getCopyText} />
         </div>
       </div>
@@ -561,30 +591,60 @@ function computeCfgSafe(code: NonNullable<ReturnType<typeof getMethodCode>>): Cf
   try { return computeCfg(code); } catch { return []; }
 }
 
+const ELF_TERM_CLASS: Record<ElfCfgTermKind, string> = {
+  return: 'cfg-t-return',
+  jump: 'cfg-t-goto',
+  cond: 'cfg-t-if',
+  fall: 'cfg-t-fall',
+  exit: 'cfg-t-switch',
+};
+
+function scrollToElfBlock(addr: number): void {
+  document.getElementById(`elfcfg-${addr.toString(16)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 function ElfCode({ project, fn, onSelectKey, onShowHex }: {
   project: Project; fn: ElfFunction; onSelectKey: (key: string) => void; onShowHex: (offset: number, len?: number) => void;
 }) {
-  const { t } = useI18n();
+  const { t, n } = useI18n();
   const elf = project.elf!;
   const [lines, setLines] = useState<AnnotatedInsn[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tab, setTab] = useState<'disasm' | 'cfg' | 'pseudo'>('disasm');
 
   useEffect(() => {
     let alive = true;
     setLines(null);
     setFailed(false);
+    setTab('disasm');
     disassembleElfFunction(project.bytes, elf, fn)
       .then((r) => { if (alive) setLines(r); })
       .catch(() => { if (alive) { setLines([]); setFailed(true); } });
     return () => { alive = false; };
   }, [project.bytes, elf, fn]);
 
+  const arch: ArchKey = fn.thumb ? 'thumb' : (elf.arch ?? 'x86-64');
+  const blocks = useMemo(
+    () => (lines && lines.length > 0 ? buildElfCfg(lines, arch, 2000) : []),
+    [lines, arch],
+  );
+  const pseudo = useMemo(
+    () => elfPseudoCode(fn.name || `sub_${fn.addr.toString(16)}`, blocks),
+    [fn, blocks],
+  );
+
   const callers = project.xrefs.byTarget.get(fn.key) ?? [];
   const outgoing = project.xrefs.byFrom.get(fn.key) ?? [];
   const codeOff = elfVaddrToOffset(elf, fn.addr);
-  const addrHex = (n: number) => n.toString(16).padStart(4, '0');
-  const getCopyText = (): string => (lines ?? []).map((l) =>
+  const addrHex = (value: number) => value.toString(16).padStart(4, '0');
+  const disasmText = (): string => (lines ?? []).map((l) =>
     `${addrHex(l.address)}  ${l.bytesHex.padEnd(26)}  ${l.mnemonic} ${l.opStr}${l.comment ? `  ${l.comment}` : ''}`).join('\n');
+  const cfgText = (): string => blocks.map((b) => {
+    const succ = b.succ.map((idx) => (blocks[idx] ? `L_${blocks[idx].addr.toString(16)}` : '?')).join(', ');
+    return `L_${b.addr.toString(16)}:\n${b.insns.map((i) => `    ${addrHex(i.address)}  ${i.mnemonic} ${i.opStr}`).join('\n')}\n    -> [${succ}]`;
+  }).join('\n\n');
+  const getCopyText = (): string => (tab === 'disasm' ? disasmText() : tab === 'cfg' ? cfgText() : pseudo.join('\n'));
+  const baseName = (fn.name || `sub_${fn.addr.toString(16)}`).replace(/[^A-Za-z0-9._-]+/g, '_');
 
   return (
     <>
@@ -613,58 +673,128 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
               <Binary size={13} /> Hex
             </button>
           )}
+          <ExportButton getText={getCopyText} fileName={baseName} disabled={lines === null || lines.length === 0} />
           <CopyButton getText={getCopyText} />
         </div>
       </div>
 
+      <div className="tabs code-tabs" role="tablist" aria-label={t('code.codeTabsLabel')}>
+        <button type="button" role="tab" aria-selected={tab === 'disasm'} className={`tab${tab === 'disasm' ? ' active' : ''}`} onClick={() => setTab('disasm')}>
+          <Binary size={14} /> {t('code.tabDisasm')}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'cfg'} className={`tab${tab === 'cfg' ? ' active' : ''}`} onClick={() => setTab('cfg')} disabled={lines === null || lines.length === 0}>
+          <Workflow size={14} /> {t('code.tabCfg')}
+          {lines !== null && blocks.length > 0 && <span className="tab-count">{n(blocks.length)}</span>}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'pseudo'} className={`tab${tab === 'pseudo' ? ' active' : ''}`} onClick={() => setTab('pseudo')} disabled={lines === null || lines.length === 0}>
+          <Sparkles size={14} /> {t('code.tabPseudo')}
+        </button>
+      </div>
+
       <div className="code-layout">
         <div className="code-main">
-          <div className="code-scroll asm-scroll">
-            {lines === null && (
-              <div className="loading-box">
-                <Loader2 size={18} className="spin" />
-                <span>{t('code.elfLoading')}</span>
-              </div>
-            )}
-            {lines !== null && failed && (
-              <div className="warn-box in-code">
-                <Info size={15} />
-                <div>
-                  <strong>{t('code.elfFailedTitle')}</strong>
-                  <p>{t('code.elfFailedBody')}</p>
+          {tab === 'disasm' && (
+            <div className="code-scroll asm-scroll">
+              {lines === null && (
+                <div className="loading-box">
+                  <Loader2 size={18} className="spin" />
+                  <span>{t('code.elfLoading')}</span>
                 </div>
-              </div>
-            )}
-            {lines !== null && !failed && lines.length === 0 && (
-              <div className="empty-panel">
-                <Info size={22} />
-                <p>{t('code.elfEmptyTitle')}</p>
-                <span>{t('code.elfEmptyBody')}</span>
-              </div>
-            )}
-            {lines !== null && lines.length > 0 && (
-              <div className="asm-block">
-                {lines.map((l, i) => (
-                  <div className="asm-row" key={i}>
-                    <span className="asm-addr">{addrHex(l.address)}</span>
-                    <span className="asm-bytes">{l.bytesHex}</span>
-                    <span className="asm-mn">{l.mnemonic}</span>
-                    <span className="asm-ops">{l.opStr}</span>
-                    {l.comment && (l.targetKey ? (
-                      <span className="asm-cmt">
-                        <span className="cmt-semi">;</span>{' '}
-                        <button type="button" className="clink" onClick={() => onSelectKey(l.targetKey!)} title={t('code.gotoFunction')}>
-                          {l.targetLabel ?? l.comment.replace(/^;\s*/, '')}<ArrowUpRight size={11} />
-                        </button>
-                      </span>
-                    ) : (
-                      <span className="asm-cmt">{l.comment}</span>
-                    ))}
+              )}
+              {lines !== null && failed && (
+                <div className="warn-box in-code">
+                  <Info size={15} />
+                  <div>
+                    <strong>{t('code.elfFailedTitle')}</strong>
+                    <p>{t('code.elfFailedBody')}</p>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                </div>
+              )}
+              {lines !== null && !failed && lines.length === 0 && (
+                <div className="empty-panel">
+                  <Info size={22} />
+                  <p>{t('code.elfEmptyTitle')}</p>
+                  <span>{t('code.elfEmptyBody')}</span>
+                </div>
+              )}
+              {lines !== null && lines.length > 0 && (
+                <div className="asm-block">
+                  {lines.map((l, i) => (
+                    <div className="asm-row" key={i}>
+                      <span className="asm-addr">{addrHex(l.address)}</span>
+                      <span className="asm-bytes">{l.bytesHex}</span>
+                      <span className="asm-mn">{l.mnemonic}</span>
+                      <span className="asm-ops">{l.opStr}</span>
+                      {l.comment && (l.targetKey ? (
+                        <span className="asm-cmt">
+                          <span className="cmt-semi">;</span>{' '}
+                          <button type="button" className="clink" onClick={() => onSelectKey(l.targetKey!)} title={t('code.gotoFunction')}>
+                            {l.targetLabel ?? l.comment.replace(/^;\s*/, '')}<ArrowUpRight size={11} />
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="asm-cmt">{l.comment}</span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {tab === 'cfg' && (
+            <div className="code-scroll cfg-scroll">
+              {blocks.length === 0 ? (
+                <div className="empty-panel">
+                  <Info size={22} />
+                  <p>{t('code.elfCfgEmpty')}</p>
+                </div>
+              ) : (
+                <div className="cfg-grid">
+                  {blocks.map((b) => (
+                    <article id={`elfcfg-${b.addr.toString(16)}`} key={b.addr} className={`cfg-block ${ELF_TERM_CLASS[b.termKind]}`}>
+                      <header className="cfg-block-head">
+                        <span className="cfg-label mono">L_{b.addr.toString(16)}</span>
+                        <span className="cfg-range mono">0x{b.addr.toString(16)}–0x{b.endAddr.toString(16)}</span>
+                        <span className="cfg-term" lang="en">{b.termKind}</span>
+                      </header>
+                      <div className="cfg-insns">
+                        {b.insns.map((insn, k) => (
+                          <div className="cfg-insn" key={k}>
+                            <span className="cfg-pc mono">{insn.address.toString(16).padStart(4, '0')}</span>
+                            <span className="cfg-txt mono">{insn.mnemonic} {insn.opStr}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <footer className="cfg-foot">
+                        {b.preds.length > 0 && (
+                          <span className="cfg-preds">
+                            <span className="cfg-arrow">←</span>
+                            {b.preds.slice(0, 6).map((p) => (
+                              <button type="button" key={p} className="cfg-chip pred" onClick={() => scrollToElfBlock(blocks[p].addr)}>L_{blocks[p].addr.toString(16)}</button>
+                            ))}
+                          </span>
+                        )}
+                        {b.succ.length > 0 ? (
+                          <span className="cfg-succs">
+                            <span className="cfg-arrow">→</span>
+                            {b.succ.slice(0, 6).map((s) => (
+                              <button type="button" key={s} className="cfg-chip" onClick={() => scrollToElfBlock(blocks[s].addr)}>L_{blocks[s].addr.toString(16)}</button>
+                            ))}
+                          </span>
+                        ) : <span className="cfg-succs none">{t('code.cfgExit')}</span>}
+                      </footer>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {tab === 'pseudo' && (
+            <div className="code-scroll">
+              <p className="muted-note"><Info size={13} /> {t('code.elfPseudoNote')}</p>
+              <pre className="pseudo-pre">{pseudo.join('\n')}</pre>
+            </div>
+          )}
         </div>
         <XrefPanel
           project={project}
@@ -742,6 +872,13 @@ export default function CodeView({ project, selectedKey, onSelectKey, onOpenStri
     return (
       <div className="view code-view">
         <ElfCode key={fn.key} project={project} fn={fn} onSelectKey={onSelectKey} onShowHex={onShowHex} />
+      </div>
+    );
+  }
+  if (project.format === 'raw') {
+    return (
+      <div className="view code-view">
+        <RawDisasm key={project.id} project={project} />
       </div>
     );
   }

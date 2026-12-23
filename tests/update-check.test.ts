@@ -16,7 +16,7 @@ import {
 function release(tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     tag_name: tag,
-    html_url: `https://github.com/ashdjah/ghidradroid/releases/tag/${tag}`,
+    html_url: `https://github.com/ashdjah/smaliatlas/releases/tag/${tag}`,
     draft: false,
     prerelease: tag.includes('-'),
     ...extra,
@@ -27,11 +27,11 @@ const SHA = 'a'.repeat(64);
 
 function apkAsset(tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    name: 'GhidraDroid-debug.apk',
+    name: 'SmaliAtlas-debug.apk',
     state: 'uploaded',
     size: 3288441,
     digest: `sha256:${SHA}`,
-    browser_download_url: `https://github.com/ashdjah/ghidradroid/releases/download/${tag}/GhidraDroid-debug.apk`,
+    browser_download_url: `https://github.com/ashdjah/smaliatlas/releases/download/${tag}/SmaliAtlas-debug.apk`,
     ...extra,
   };
 }
@@ -72,27 +72,27 @@ describe('release version parsing', () => {
 
 describe('release page URLs', () => {
   it('accepts only GitHub release tag pages of this repository', () => {
-    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip')).toBe(true);
-    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases')).toBe(false);
-    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/')).toBe(false);
+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/smaliatlas/releases/tag/v0.5.0-wip')).toBe(true);
+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/smaliatlas/releases')).toBe(false);
+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/smaliatlas/releases/tag/')).toBe(false);
     expect(isAllowedReleaseUrl('https://github.com/ashdjah/other/releases/tag/v1.0.0')).toBe(false);
-    expect(isAllowedReleaseUrl('https://evil.example/ashdjah/ghidradroid/releases/tag/v1.0.0')).toBe(false);
-    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/../x')).toBe(false);
-    expect(isAllowedReleaseUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v1.0.0?x=1')).toBe(false);
-    expect(isAllowedReleaseUrl('http://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip')).toBe(false);
+    expect(isAllowedReleaseUrl('https://evil.example/ashdjah/smaliatlas/releases/tag/v1.0.0')).toBe(false);
+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/smaliatlas/releases/tag/../x')).toBe(false);
+    expect(isAllowedReleaseUrl('https://github.com/ashdjah/smaliatlas/releases/tag/v1.0.0?x=1')).toBe(false);
+    expect(isAllowedReleaseUrl('http://github.com/ashdjah/smaliatlas/releases/tag/v0.5.0-wip')).toBe(false);
   });
 });
 
 describe('update download URLs and digests', () => {
   it('accepts only this repository\'s APK release asset download URL', () => {
-    const ok = 'https://github.com/ashdjah/ghidradroid/releases/download/v0.6.0-wip/GhidraDroid-debug.apk';
+    const ok = 'https://github.com/ashdjah/smaliatlas/releases/download/v0.6.0-wip/SmaliAtlas-debug.apk';
     expect(isAllowedDownloadUrl(ok)).toBe(true);
-    expect(isAllowedDownloadUrl(ok.replace('GhidraDroid-debug.apk', 'other.apk'))).toBe(false);
-    expect(isAllowedDownloadUrl(ok.replace('/ashdjah/ghidradroid/', '/ashdjah/other/'))).toBe(false);
+    expect(isAllowedDownloadUrl(ok.replace('SmaliAtlas-debug.apk', 'other.apk'))).toBe(false);
+    expect(isAllowedDownloadUrl(ok.replace('/ashdjah/smaliatlas/', '/ashdjah/other/'))).toBe(false);
     expect(isAllowedDownloadUrl(ok.replace('https://', 'http://'))).toBe(false);
     expect(isAllowedDownloadUrl(ok.replace('/v0.6.0-wip/', '/../v0.6.0-wip/'))).toBe(false);
     expect(isAllowedDownloadUrl(ok + '?x=1')).toBe(false);
-    expect(isAllowedDownloadUrl('https://github.com/ashdjah/ghidradroid/releases/tag/v0.6.0-wip')).toBe(false);
+    expect(isAllowedDownloadUrl('https://github.com/ashdjah/smaliatlas/releases/tag/v0.6.0-wip')).toBe(false);
   });
 
   it('parses only sha256 digests with 64 hex characters', () => {
@@ -112,7 +112,7 @@ describe('pickNewestRelease', () => {
     expect(info).toEqual({
       tag: 'v0.5.0-wip',
       version: '0.5.0-wip',
-      url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v0.5.0-wip',
+      url: 'https://github.com/ashdjah/smaliatlas/releases/tag/v0.5.0-wip',
       prerelease: true,
       download: null,
     });
@@ -146,7 +146,7 @@ describe('pickNewestRelease', () => {
       '0.5.0-wip',
     );
     expect(info?.download).toEqual({
-      url: `https://github.com/ashdjah/ghidradroid/releases/download/${tag}/GhidraDroid-debug.apk`,
+      url: `https://github.com/ashdjah/smaliatlas/releases/download/${tag}/SmaliAtlas-debug.apk`,
       sha256: SHA,
       size: 3288441,
     });
@@ -158,9 +158,9 @@ describe('pickNewestRelease', () => {
       [apkAsset(tag, { digest: null })],
       [apkAsset(tag, { digest: `sha512:${SHA}` })],
       [apkAsset(tag, { digest: 'sha256:abc' })],
-      [apkAsset(tag, { browser_download_url: 'https://github.com/ashdjah/other/releases/download/v0.6.0-wip/GhidraDroid-debug.apk' })],
-      [apkAsset(tag, { browser_download_url: `http://github.com/ashdjah/ghidradroid/releases/download/${tag}/GhidraDroid-debug.apk` })],
-      [apkAsset(tag, { browser_download_url: 'https://github.com/ashdjah/ghidradroid/releases/download/v0.5.0-wip/GhidraDroid-debug.apk' })],
+      [apkAsset(tag, { browser_download_url: 'https://github.com/ashdjah/other/releases/download/v0.6.0-wip/SmaliAtlas-debug.apk' })],
+      [apkAsset(tag, { browser_download_url: `http://github.com/ashdjah/smaliatlas/releases/download/${tag}/SmaliAtlas-debug.apk` })],
+      [apkAsset(tag, { browser_download_url: 'https://github.com/ashdjah/smaliatlas/releases/download/v0.5.0-wip/SmaliAtlas-debug.apk' })],
       [apkAsset(tag, { name: 'other.apk' })],
       [apkAsset(tag, { state: 'new' })],
       [apkAsset(tag, { size: 0 })],
@@ -181,9 +181,9 @@ describe('pickNewestRelease', () => {
         release('v9.0.0-wip', { draft: true }),
         release('v8.0.0-wip', { html_url: 'https://evil.example/releases/tag/v8.0.0-wip' }),
         release('nightly'),
-        { tag_name: 42, html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v7.0.0-wip' },
-        release('v7.5.0-wip', { html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/other' }),
-        release('v7.6.0-wip', { html_url: 'https://github.com/ashdjah/ghidradroid/releases/tag/v7.6.0-wip' }),
+        { tag_name: 42, html_url: 'https://github.com/ashdjah/smaliatlas/releases/tag/v7.0.0-wip' },
+        release('v7.5.0-wip', { html_url: 'https://github.com/ashdjah/smaliatlas/releases/tag/other' }),
+        release('v7.6.0-wip', { html_url: 'https://github.com/ashdjah/smaliatlas/releases/tag/v7.6.0-wip' }),
         null,
         release('v0.5.1-wip'),
       ],

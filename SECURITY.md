@@ -1,6 +1,6 @@
 # Security policy (WIP)
 
-GhidraDroid is a work-in-progress, offline reverse engineering workbench.
+SmaliAtlas is a work-in-progress, offline reverse engineering workbench.
 No stable release exists yet, and no security updates are promised.
 
 ## Reporting a vulnerability

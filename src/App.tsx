@@ -13,6 +13,10 @@ import {
   parseUpdateState, type UpdateState,
 } from './core/update-ota';
 import { normalizeIconStyle, type IconStyle } from './core/icon-style';
+import {
+  annotationKey, parseAnnotationMap, readStoredAnnotations, serializeAnnotationMap, upsertAnnotation,
+  writeStoredAnnotations, type AnnotationMap, type FileAnnotation,
+} from './core/annotations';
 import { memorySource, type AnalysisProgress, type ByteSource } from './core/source';
 import { sha256SourceHex, virustotalFileUrl } from './core/virustotal';
 import type { DecodeProgress } from './core/decoder';
@@ -36,14 +40,14 @@ type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
-interface GhidraDroidBridge {
+interface SmaliAtlasBridge {
   onFilePicked?: (name: string, size: number) => void;
   onError?: (message: string) => void;
 }
 declare global {
   interface Window {
     AndroidBridge?: AndroidFileBridge;
-    GhidraDroid?: GhidraDroidBridge;
+    SmaliAtlas?: SmaliAtlasBridge;
   }
 }
 
@@ -118,6 +122,7 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [iconOpen, setIconOpen] = useState(false);
   const [iconStyle, setIconStyle] = useState<IconStyle>('default');
+  const [annotations, setAnnotations] = useState<AnnotationMap>({});
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -130,9 +135,28 @@ export default function App() {
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
 
+  const activeAnnotationKey = project ? annotationKey(project.name, project.size) : null;
+  const activeAnnotation: FileAnnotation = (activeAnnotationKey ? annotations[activeAnnotationKey] : undefined) ?? { title: '', note: '' };
+
   useEffect(() => {
-    document.title = project ? `${project.name} — GhidraDroid` : t('app.titleHome');
-  }, [project, t]);
+    document.title = project ? `${activeAnnotation.title || project.name} — SmaliAtlas` : t('app.titleHome');
+  }, [project, activeAnnotation.title, t]);
+
+  // Per-file notes: read once from the Android bridge (filesDir) or the browser fallback store.
+  useEffect(() => {
+    const b = window.AndroidBridge;
+    if (b?.loadAnnotations) {
+      let raw: string | null = null;
+      try {
+        raw = b.loadAnnotations() ?? null;
+      } catch {
+        raw = null;
+      }
+      setAnnotations(parseAnnotationMap(raw));
+      return;
+    }
+    setAnnotations(parseAnnotationMap(readStoredAnnotations()));
+  }, []);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -204,6 +228,25 @@ export default function App() {
     setToast({ msg: t('app.icon.changed', { name }), kind: 'ok' });
   }, [t]);
 
+  const saveAnnotation = useCallback((title: string, note: string) => {
+    if (!project) return;
+    const key = annotationKey(project.name, project.size);
+    const next = upsertAnnotation(annotations, key, title, note);
+    setAnnotations(next);
+    const json = serializeAnnotationMap(next);
+    const b = window.AndroidBridge;
+    let ok = false;
+    if (b?.saveAnnotations) {
+      try {
+        ok = b.saveAnnotations(json) === true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) ok = writeStoredAnnotations(json);
+    setToast({ msg: ok ? t('app.annotation.saved') : t('app.annotation.saveFailed'), kind: ok ? 'ok' : 'err' });
+  }, [project, annotations, t]);
+
   const launchUpdateInstaller = useCallback(() => {
     const result = parseInstallResult(window.AndroidBridge?.installUpdate?.());
     if (!result) {
@@ -226,7 +269,7 @@ export default function App() {
     } else if (result.status === 'saving') {
       setOtaNote(t('app.ota.noteUninstallSaving'));
     } else {
-      setOtaNote(t('app.ota.noteUninstallStarted', { name: result.savedName ?? 'GhidraDroid-debug.apk' }));
+      setOtaNote(t('app.ota.noteUninstallStarted', { name: result.savedName ?? 'SmaliAtlas-debug.apk' }));
     }
   }, [t]);
 
@@ -316,7 +359,7 @@ export default function App() {
   // Native Android bridge (SAF picker) → onFilePicked(name, size) / onError(message).
   // Native keeps the picked file open and serves ranges through AndroidBridge.readChunk.
   useEffect(() => {
-    window.GhidraDroid = {
+    window.SmaliAtlas = {
       onFilePicked: (name: string, size: number) => {
         if (!Number.isFinite(size) || size < 0) {
           setToast({ msg: t('app.badFileSize'), kind: 'err' });
@@ -334,7 +377,7 @@ export default function App() {
         setToast({ msg: message || t('app.loadFailed'), kind: 'err' });
       },
     };
-    return () => { delete window.GhidraDroid; };
+    return () => { delete window.SmaliAtlas; };
   }, [loadSource, t]);
 
   const openPicker = useCallback(() => {
@@ -542,16 +585,16 @@ export default function App() {
             type="button"
             className="brand"
             onClick={() => { if (project) setView('overview'); }}
-            aria-label="GhidraDroid"
+            aria-label="SmaliAtlas"
           >
             <BrandMark size={26} />
-            <span className="brand-name">Ghidra<span>Droid</span></span>
+            <span className="brand-name">Smali<span>Atlas</span></span>
             <span className="wip-badge">ALPHA</span>
           </button>
           {project && (
             <div className="file-chip" title={project.name}>
               <FileCode size={14} />
-              <span className="file-chip-name">{project.name}</span>
+              <span className="file-chip-name">{activeAnnotation.title || project.name}</span>
               <span className="file-chip-fmt">{project.formatLabel}</span>
             </div>
           )}
@@ -727,7 +770,15 @@ export default function App() {
           </aside>
           {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
           <main className="main">
-            {view === 'overview' && <Overview project={project} onSelectKey={handleSelectKey} vt={vt} />}
+            {view === 'overview' && (
+              <Overview
+                project={project}
+                onSelectKey={handleSelectKey}
+                vt={vt}
+                annotation={activeAnnotation}
+                onSaveAnnotation={saveAnnotation}
+              />
+            )}
             {view === 'scan' && <ScanView project={project} vt={vt} />}
             {view === 'decoder' && <DecoderView project={project} />}
             {view === 'code' && (

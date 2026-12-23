@@ -1,14 +1,14 @@
 # Licence, copyright and trademark audit
 
-Date: 2026-12-20
-Status: WIP review. This is an engineering check, not legal advice.
+Date: 2026-12-20 (updated 2026-12-23 for v0.8.0-alpha)
+Status: Engineering check, not legal advice. The naming item was resolved in v0.8.0-alpha (see section 7).
 
 ## 1. Summary
 
 - The project is original code. It does not copy code, assets, icons or documentation from Ghidra or from any other reverse engineering tool.
 - Project licence: Apache License 2.0.
 - One dependency problem was found and fixed before coding started: `capstone-wasm` (npm, published from CzBiX/disasm-web) has **no licence**. It was removed. Native disassembly now uses [`@alexaltea/capstone-js`](https://www.npmjs.com/package/@alexaltea/capstone-js) 5.0.9, which is BSD-3-Clause and bundles Capstone 5.0.9.
-- The name "GhidraDroid" contains "Ghidra". The Apache-2.0 licence of Ghidra does not grant trademark rights (section 6). This project uses the word only descriptively to say what kind of tool it is. It is clearly marked as independent and unaffiliated. The name is a working title and should be reviewed (or renamed) before a stable public release.
+- **Naming (resolved in v0.8.0-alpha):** the original working name "GhidraDroid" contained "Ghidra"; the Apache-2.0 licence of Ghidra does not grant trademark rights (section 6). The project was renamed to **SmaliAtlas** in v0.8.0-alpha. The new name contains no "Ghidra", "Droid" or "Android" and the project stays clearly marked as independent and unaffiliated with NSA Ghidra. See section 7 for the rename record.
 
 ## 2. Ghidra itself
 
@@ -25,7 +25,7 @@ Obligations taken on by this project:
 
 - State clearly in the README, NOTICE and app About screen that the project is independent and not affiliated with or endorsed by NSA or the Ghidra project.
 - Do not use Ghidra logos, screenshots or icons.
-- Treat "GhidraDroid" as a working name. If the project is published widely, consider a neutral name to remove any risk of confusion.
+- The working name "GhidraDroid" was replaced by the neutral name **SmaliAtlas** in v0.8.0-alpha (section 7); do not reuse the old name in new branding, UI text or package ids.
 
 ## 3. Dependency licences
 
@@ -65,6 +65,7 @@ Obligations taken on by this project:
 - SIL OFL 1.1 (Inter, JetBrains Mono): embed the licence text and copyright notices with the fonts; the fonts may not be sold by themselves; reserved font names may not be used for modified versions.
 - Apache-2.0 (AndroidX, Kotlin, project code): include the licence and NOTICE information.
 - Before any public binary release, add an in-app licences / open-source notices screen and make sure the APK includes the third-party licence texts.
+- Keep the "SmaliAtlas is not affiliated with NSA Ghidra" notice in the app About screen, README and NOTICE.
 
 ## 4. Prior art (referenced, not copied)
 
@@ -88,5 +89,13 @@ The DEX parser, Dalvik decoder, Smali formatter, pseudo-Java decompiler, AXML/AR
 
 1. Run `npm ls` and the Android dependency report; confirm every shipped component has a permissive licence (MIT, BSD, ISC, Apache-2.0, OFL) and no GPL/LGPL or unlicensed package is bundled.
 2. Re-read `node_modules/@alexaltea/capstone-js/LICENSE` and `LICENSE` of the Capstone engine that it embeds; keep both texts in the notices screen.
-3. Confirm the name/trademark position for "GhidraDroid" or rename the project.
+3. [x] Name/trademark position: renamed from the working name GhidraDroid to **SmaliAtlas** in v0.8.0-alpha (section 7); re-check before a stable public release that no new branding reintroduces "Ghidra", "Droid" or "Android".
 4. Confirm the About screen shows the independence disclaimer.
+
+## 7. Name change (v0.8.0-alpha)
+
+- **Decision:** the project was renamed from the working name GhidraDroid to **SmaliAtlas** in v0.8.0-alpha (versionCode 19). The name combines "Smali" (the Dalvik assembly notation the workbench formats) with "Atlas" (a map of an app); it contains none of "Ghidra", "Droid" or "Android".
+- **Scope of the rename:** app label, package/applicationId (`com.ghidradroid.app` → `com.smaliatlas.app`), Gradle namespace/root project, Kotlin source path (`com/smaliatlas/app/`), demo sample package (`com.smaliatlas.demo`), bridge global (`window.SmaliAtlas`), repository and release asset names (`SmaliAtlas-debug.apk`; CI artifacts `smaliatlas-web`, `smaliatlas-debug-apk`), update-check URLs, documentation and tests.
+- **Keep:** the independence notice ("SmaliAtlas is not affiliated with NSA Ghidra") in the app, README, NOTICE and licence texts; historical references to the former name in old release notes, verification tables and security review sections; the update signing certificate subject `CN=GhidraDroid Update Key`, which is the historical identity of the pinned update key and is not user-facing branding.
+- **New application identity:** `com.smaliatlas.app` is a separate Android application from the old `com.ghidradroid.app` install. The old app does not update over the air to SmaliAtlas (the old package expects its old package name and asset name); SmaliAtlas installs alongside it or after uninstalling it.
+- **No new third-party code, assets, dependencies, permissions or network destinations** were added by the rename or by the v0.8.0-alpha analysis features.

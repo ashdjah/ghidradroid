@@ -1,6 +1,6 @@
 # Contributing (WIP)
 
-GhidraDroid is in early development. Small, focused changes are welcome.
+SmaliAtlas is in early development. Small, focused changes are welcome.
 
 - Licence: by contributing you agree that your contribution is licensed under Apache-2.0.
 - Only analyse software you are allowed to analyse. Do not add demo files or test fixtures that you cannot redistribute.

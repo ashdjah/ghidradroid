@@ -51,10 +51,10 @@ export const tr = {
   'about.closeAria': 'Kapat',
   'about.noticeTitle': 'Bağımsız proje bildirimi',
   'about.noticePara1':
-    'GhidraDroid, NSA tarafından geliştirilen Ghidra ile bağlantılı değildir; NSA veya Ghidra geliştiricileri tarafından desteklenmez, onaylanmaz. Proje, Ghidra kaynak kodunu veya ikililerini içermez. "Ghidra" adı yalnızca betimleyici bir gönderme olarak kullanılmıştır; proje erken aşamada (WIP) ve deneyseldir.',
+    'SmaliAtlas, NSA tarafından geliştirilen Ghidra ile bağlantılı değildir; NSA veya Ghidra geliştiricileri tarafından desteklenmez, onaylanmaz. Proje, Ghidra kaynak kodunu veya ikililerini içermez. "Ghidra" adı yalnızca betimleyici bir gönderme olarak kullanılmıştır; proje erken aşamada (WIP) ve deneyseldir.',
   'about.privacyP2a': 'Uygulama ',
   'about.privacyP2b':
-    " iznini açılışta GitHub'da yeni sürüm olup olmadığını denetlemek, güncelleme notlarını tarayıcıda açmak ve yeni sürüm APK'sını indirmek için kullanır; istekler GitHub'a gider ve dosyalarınla ilgili hiçbir veri göndermez. İndirilen APK'nın SHA-256 özeti GitHub'daki değerle, imzası da güncelleme anahtarıyla karşılaştırılır; sonuç bilgi olarak gösterilir ve kurulum sistem kurulum ekranında onayına sunulur. Açtığın dosyalar GhidraDroid tarafından cihazdan çıkarılmaz; isteğe bağlı VirusTotal düğmeleri yalnızca sistem tarayıcısında virustotal.com sayfası açar, dosyayı orada sen yüklersen tarayıcı gönderir. Yalnızca sahibi olduğun veya inceleme iznin bulunan dosyaları analiz et.",
+    " iznini açılışta GitHub'da yeni sürüm olup olmadığını denetlemek, güncelleme notlarını tarayıcıda açmak ve yeni sürüm APK'sını indirmek için kullanır; istekler GitHub'a gider ve dosyalarınla ilgili hiçbir veri göndermez. İndirilen APK'nın SHA-256 özeti GitHub'daki değerle, imzası da güncelleme anahtarıyla karşılaştırılır; sonuç bilgi olarak gösterilir ve kurulum sistem kurulum ekranında onayına sunulur. Açtığın dosyalar SmaliAtlas tarafından cihazdan çıkarılmaz; isteğe bağlı VirusTotal düğmeleri yalnızca sistem tarayıcısında virustotal.com sayfası açar, dosyayı orada sen yüklersen tarayıcı gönderir. Yalnızca sahibi olduğun veya inceleme iznin bulunan dosyaları analiz et.",
   'about.noticePara3':
     'Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya başka bir üçüncü taraf tarama motoru ya da imza veritabanı içermez. Bu bir antivirüs değildir; sonuçlar yanlış pozitif veya negatif olabilir.',
   'about.componentsTitle': 'Üçüncü taraf bileşenler ve lisanslar',
@@ -70,7 +70,7 @@ export const tr = {
   'about.useDevTools': 'Geliştirme araçları',
   'about.useAndroidShell': 'Android kabuğu',
   'about.useOwnLicense': 'Projenin kendi lisansı',
-  'about.ownApp': 'GhidraDroid uygulaması',
+  'about.ownApp': 'SmaliAtlas uygulaması',
   'about.licensesIn': "Lisans metinleri depodaki",
   'about.licensesAnd': 'klasöründe ve',
   'about.licensesFile': 'dosyasındadır. Ayrıntılı denetim:',
@@ -129,10 +129,10 @@ export const en: { [K in keyof typeof tr]: string } = {
   'about.closeAria': 'Close',
   'about.noticeTitle': 'Independent project notice',
   'about.noticePara1':
-    'GhidraDroid is not affiliated with Ghidra, developed by the NSA; it is not supported or endorsed by the NSA or the Ghidra developers. The project contains no Ghidra source code or binaries. The name "Ghidra" is used only as a descriptive reference; the project is at an early stage (WIP) and experimental.',
+    'SmaliAtlas is not affiliated with Ghidra, developed by the NSA; it is not supported or endorsed by the NSA or the Ghidra developers. The project contains no Ghidra source code or binaries. The name "Ghidra" is used only as a descriptive reference; the project is at an early stage (WIP) and experimental.',
   'about.privacyP2a': 'The app uses the ',
   'about.privacyP2b':
-    " permission to check GitHub for a new release at launch, to open the release notes in a browser, and to download the new release APK; requests go to GitHub and send no data about your files. The SHA-256 digest of the downloaded APK is compared with the value on GitHub, and its signature is compared with the update key; the result is shown as information only, and installation is presented for your approval in the system installer. Files you open are not sent off the device by GhidraDroid; the optional VirusTotal buttons only open a virustotal.com page in the system browser, and the browser sends the file only if you upload it there. Analyze only files that you own or have permission to inspect.",
+    " permission to check GitHub for a new release at launch, to open the release notes in a browser, and to download the new release APK; requests go to GitHub and send no data about your files. The SHA-256 digest of the downloaded APK is compared with the value on GitHub, and its signature is compared with the update key; the result is shown as information only, and installation is presented for your approval in the system installer. Files you open are not sent off the device by SmaliAtlas; the optional VirusTotal buttons only open a virustotal.com page in the system browser, and the browser sends the file only if you upload it there. Analyze only files that you own or have permission to inspect.",
   'about.noticePara3':
     'Malware scanning uses project-specific heuristic rules; it contains no ClamAV or other third-party scanning engine or signature database. This is not an antivirus; results can be false positives or false negatives.',
   'about.componentsTitle': 'Third-party components and licenses',
@@ -148,7 +148,7 @@ export const en: { [K in keyof typeof tr]: string } = {
   'about.useDevTools': 'Development tools',
   'about.useAndroidShell': 'Android shell',
   'about.useOwnLicense': "Project's own license",
-  'about.ownApp': 'GhidraDroid application',
+  'about.ownApp': 'SmaliAtlas application',
   'about.licensesIn': "License texts are in the repository's",
   'about.licensesAnd': 'folder and in the',
   'about.licensesFile': 'file. Detailed audit:',

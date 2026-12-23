@@ -18,7 +18,7 @@ export const tr = {
   'landing.featDeviceDesc': 'Analiz WebView içinde, bellekte yapılır.',
   'landing.featScanTitle': 'Zararlı yazılım göstergesi taraması',
   'landing.featScanDesc': 'İzinler, bileşenler, API çağrıları ve dizeler özgün sezgisel kurallarla denetlenir. Antivirüs değildir.',
-  'landing.footer': 'GhidraDroid erken aşamada bir alfa projesidir. Bağımsız bir çalışmadır; NSA Ghidra ile bağlantılı değildir ve Ghidra kodu içermez.',
+  'landing.footer': 'SmaliAtlas erken aşamada bir alfa projesidir. Bağımsız bir çalışmadır; NSA Ghidra ile bağlantılı değildir ve Ghidra kodu içermez.',
   'landing.about': 'Hakkında & lisanslar',
 };
 
@@ -42,6 +42,6 @@ export const en: { [K in keyof typeof tr]: string } = {
   'landing.featDeviceDesc': 'Analysis runs in memory inside the WebView.',
   'landing.featScanTitle': 'Malware-indicator scan',
   'landing.featScanDesc': 'Permissions, components, API calls and strings are checked with original heuristic rules. It is not an antivirus.',
-  'landing.footer': 'GhidraDroid is an early-stage alpha project. It is an independent work; it is not affiliated with NSA Ghidra and contains no Ghidra code.',
+  'landing.footer': 'SmaliAtlas is an early-stage alpha project. It is an independent work; it is not affiliated with NSA Ghidra and contains no Ghidra code.',
   'landing.about': 'About & licenses',
 };

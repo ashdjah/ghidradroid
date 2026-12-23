@@ -37,7 +37,7 @@ export default function AboutDialog({ open, onClose }: Props) {
           <div className="about-title">
             <BrandMark size={26} />
             <div>
-              <h2 id="about-title">GhidraDroid <span className="wip-badge">ALPHA</span></h2>
+              <h2 id="about-title">SmaliAtlas <span className="wip-badge">ALPHA</span></h2>
               <p>{t('about.subtitle')}</p>
               <p className="about-version">{t('about.version', { version: __APP_VERSION__ })}</p>
             </div>
@@ -78,18 +78,18 @@ export default function AboutDialog({ open, onClose }: Props) {
           </p>
           <a
             className="repo-link"
-            href="https://github.com/ashdjah/ghidradroid"
+            href="https://github.com/ashdjah/smaliatlas"
             target="_blank"
             rel="noreferrer noopener"
             onClick={(e) => {
               const bridge = window.AndroidBridge;
               if (bridge?.openExternal) {
                 e.preventDefault();
-                bridge.openExternal('https://github.com/ashdjah/ghidradroid');
+                bridge.openExternal('https://github.com/ashdjah/smaliatlas');
               }
             }}
           >
-            github.com/ashdjah/ghidradroid <ExternalLink size={13} />
+            github.com/ashdjah/smaliatlas <ExternalLink size={13} />
           </a>
         </div>
       </div>

@@ -1,5 +1,5 @@
 export const tr = {
-  'app.titleHome': 'GhidraDroid — Tersine Mühendislik Tezgahı (Alpha)',
+  'app.titleHome': 'SmaliAtlas — Tersine Mühendislik Tezgahı (Alpha)',
   'app.treeToggle': 'Program ağacını aç veya kapat',
   'app.searchAll': 'Her şeyde ara',
   'app.search': 'Ara',
@@ -20,7 +20,9 @@ export const tr = {
   'app.icon.defaultDesc': 'Varsayılan parlak mavi hex',
   'app.icon.classicName': 'Klasik',
   'app.icon.classicDesc': 'Eski simge: mavi < >, beyaz /',
-  'app.icon.hint': 'Simge ana ekranda birkaç saniye içinde değişir. Gecikirse telefonu yeniden başlat.',
+  'app.icon.hint': 'Simge ana ekranda birkaç saniye içinde değişir; uygulama açık kalır. Gecikirse telefonu yeniden başlat veya launcher uygulamasının önbelleğini temizle.',
+  'app.annotation.saved': 'Notlar kaydedildi.',
+  'app.annotation.saveFailed': 'Notlar kaydedilemedi.',
   'app.icon.changed': 'Simge değiştirildi: {name}',
   'app.icon.failed': 'Simge değiştirilemedi.',
   'app.icon.closeAria': 'Simge penceresini kapat',
@@ -75,7 +77,7 @@ export const tr = {
   'app.vt.upload': "VirusTotal'de dosyayı incelet",
   'app.vt.hashing': 'SHA-256 hesaplanıyor… %{percent}',
   'app.vt.note':
-    "Bağlantılar sistem tarayıcısında açılır. Hash araması yalnızca dosyanın SHA-256 değerini VirusTotal adresine taşır; dosya GhidraDroid tarafından yüklenmez. Dosyayı inceletmek için açılan VirusTotal yükleme sayfasında dosyayı yeniden seçmen gerekir. VirusTotal üçüncü taraf bir hizmettir; GhidraDroid ile bağlantılı değildir.",
+    "Bağlantılar sistem tarayıcısında açılır. Hash araması yalnızca dosyanın SHA-256 değerini VirusTotal adresine taşır; dosya SmaliAtlas tarafından yüklenmez. Dosyayı inceletmek için açılan VirusTotal yükleme sayfasında dosyayı yeniden seçmen gerekir. VirusTotal üçüncü taraf bir hizmettir; SmaliAtlas ile bağlantılı değildir.",
   'app.vt.hashFailed': 'SHA-256 hesaplanamadı.',
   'app.decode.liveThreats': 'Bulunan tehdit',
   'app.decode.decoded': 'Çözülen',
@@ -94,7 +96,7 @@ export const tr = {
 };
 
 export const en: { [K in keyof typeof tr]: string } = {
-  'app.titleHome': 'GhidraDroid — Reverse Engineering Workbench (Alpha)',
+  'app.titleHome': 'SmaliAtlas — Reverse Engineering Workbench (Alpha)',
   'app.treeToggle': 'Toggle program tree',
   'app.searchAll': 'Search everything',
   'app.search': 'Search',
@@ -115,7 +117,9 @@ export const en: { [K in keyof typeof tr]: string } = {
   'app.icon.defaultDesc': 'Default glossy blue hex',
   'app.icon.classicName': 'Classic',
   'app.icon.classicDesc': 'Old icon: blue < >, white /',
-  'app.icon.hint': 'The icon changes on the home screen within a few seconds. If it does not, restart the phone.',
+  'app.icon.hint': 'The icon changes on the home screen within a few seconds; the app stays open. If it does not, restart the phone or clear the launcher app cache.',
+  'app.annotation.saved': 'Notes saved.',
+  'app.annotation.saveFailed': 'Could not save the notes.',
   'app.icon.changed': 'Icon changed: {name}',
   'app.icon.failed': 'Could not change the icon.',
   'app.icon.closeAria': 'Close the icon dialog',
@@ -170,7 +174,7 @@ export const en: { [K in keyof typeof tr]: string } = {
   'app.vt.upload': 'Scan file on VirusTotal',
   'app.vt.hashing': 'Computing SHA-256… {percent}%',
   'app.vt.note':
-    "Links open in the system browser. Hash search only puts the file's SHA-256 value in the VirusTotal address; GhidraDroid does not upload the file. To scan the file, choose it again on the VirusTotal upload page that opens. VirusTotal is a third-party service and is not affiliated with GhidraDroid.",
+    "Links open in the system browser. Hash search only puts the file's SHA-256 value in the VirusTotal address; SmaliAtlas does not upload the file. To scan the file, choose it again on the VirusTotal upload page that opens. VirusTotal is a third-party service and is not affiliated with SmaliAtlas.",
   'app.vt.hashFailed': 'Could not compute SHA-256.',
   'app.decode.liveThreats': 'Threats found',
   'app.decode.decoded': 'Decoded',

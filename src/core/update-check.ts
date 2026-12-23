@@ -10,10 +10,10 @@
  * downloads or installs anything.
  */
 
-export const RELEASES_API_URL = 'https://api.github.com/repos/ashdjah/ghidradroid/releases?per_page=20';
-export const RELEASE_PAGE_PREFIX = 'https://github.com/ashdjah/ghidradroid/releases/tag/';
-export const RELEASE_DOWNLOAD_PREFIX = 'https://github.com/ashdjah/ghidradroid/releases/download/';
-export const UPDATE_APK_NAME = 'GhidraDroid-debug.apk';
+export const RELEASES_API_URL = 'https://api.github.com/repos/ashdjah/smaliatlas/releases?per_page=20';
+export const RELEASE_PAGE_PREFIX = 'https://github.com/ashdjah/smaliatlas/releases/tag/';
+export const RELEASE_DOWNLOAD_PREFIX = 'https://github.com/ashdjah/smaliatlas/releases/download/';
+export const UPDATE_APK_NAME = 'SmaliAtlas-debug.apk';
 export const MAX_UPDATE_APK_BYTES = 64 * 1024 * 1024;
 export const UPDATE_CHECK_TIMEOUT_MS = 8000;
 
@@ -81,7 +81,7 @@ export function isAllowedReleaseUrl(url: string): boolean {
 export function isAllowedDownloadUrl(url: string): boolean {
   if (!url.startsWith(RELEASE_DOWNLOAD_PREFIX)) return false;
   const rest = url.slice(RELEASE_DOWNLOAD_PREFIX.length);
-  const match = /^([0-9A-Za-z][0-9A-Za-z._-]{0,79})\/(GhidraDroid-debug\.apk)$/.exec(rest);
+  const match = /^([0-9A-Za-z][0-9A-Za-z._-]{0,79})\/(SmaliAtlas-debug\.apk)$/.exec(rest);
   return match !== null && !match[1].includes('..');
 }
 

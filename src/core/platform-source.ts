@@ -15,6 +15,9 @@ export interface AndroidFileBridge {
   uninstallAndInstall?: () => string | null;
   getIconStyle?: () => string | null;
   setIconStyle?: (style: string) => boolean | null;
+  exportText?: (fileName: string, text: string) => boolean | null;
+  loadAnnotations?: () => string | null;
+  saveAnnotations?: (json: string) => boolean | null;
 }
 
 const CHUNK_BYTES = 256 * 1024;

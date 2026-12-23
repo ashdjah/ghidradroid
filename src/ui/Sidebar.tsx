@@ -15,6 +15,7 @@ const CLASS_LIMIT_BROWSE = 300;
 const CLASS_LIMIT_SEARCH = 400;
 const METHOD_LIMIT_EXPANDED = 300;
 const METHOD_LIMIT_SEARCH = 30;
+const FIELD_LIMIT_EXPANDED = 100;
 
 function methodShortLabel(info: ClassGroup['methods'][number], group: ClassGroup): string {
   const prefix = `${group.cls.simpleName}.`;
@@ -61,7 +62,9 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
       const methods = classHit
         ? g.methods
         : g.methods.filter((m) => m.label.toLowerCase().includes(q) || m.method.name.toLowerCase().includes(q));
-      if (classHit || methods.length > 0) out.push({ g, methods });
+      const allFields = [...g.cls.staticFields, ...g.cls.instanceFields];
+      const fieldHit = !q || allFields.some((f) => f.name.toLowerCase().includes(q) || f.type.toLowerCase().includes(q));
+      if (classHit || methods.length > 0 || fieldHit) out.push({ g, methods });
     }
     return out;
   }, [project, q]);
@@ -129,6 +132,10 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
             {visibleGroups.map(({ g, methods }) => {
               const open = q ? true : expanded.has(g.cls.descriptor);
               const visibleMethods = methods.slice(0, q ? METHOD_LIMIT_SEARCH : METHOD_LIMIT_EXPANDED);
+              const classHit = !q || g.cls.name.toLowerCase().includes(q) || g.cls.simpleName.toLowerCase().includes(q);
+              const allFields = [...g.cls.staticFields, ...g.cls.instanceFields];
+              const fields = classHit ? allFields : allFields.filter((f) => f.name.toLowerCase().includes(q) || f.type.toLowerCase().includes(q));
+              const visibleFields = fields.slice(0, FIELD_LIMIT_EXPANDED);
               return (
                 <div className="tree-class" key={g.cls.descriptor}>
                   <button
@@ -147,6 +154,21 @@ export default function Sidebar({ project, selectedKey, onSelect }: Props) {
                   </button>
                   {open && (
                     <div className="tree-methods">
+                      {visibleFields.length > 0 && (
+                        <div className="tree-fields">
+                          <div className="tree-fields-label">{t('sidebar.fields')} <span>{n(allFields.length)}</span></div>
+                          {visibleFields.map((f) => (
+                            <div className="tree-row tree-field-row" key={`${f.classType}:${f.name}:${f.type}:${f.idx}`} title={`${f.type} ${f.name}`}>
+                              <span className="mini-field">{f.isStatic ? 'static' : 'field'}</span>
+                              <span className="tree-method-name mono">{f.name}</span>
+                              <span className="tree-field-type mono">{f.type}</span>
+                            </div>
+                          ))}
+                          {fields.length > visibleFields.length && (
+                            <div className="tree-nomethods">{t('sidebar.firstFields', { shown: n(visibleFields.length), total: n(fields.length) })}</div>
+                          )}
+                        </div>
+                      )}
                       {visibleMethods.map((m) => (
                         <button
                           type="button"

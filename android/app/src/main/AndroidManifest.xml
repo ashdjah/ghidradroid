@@ -20,20 +20,32 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/AppTheme"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Invisible trampoline for the launcher aliases. MainActivity is never disabled, so a
+             launcher-icon switch cannot finish or remove the task the user is looking at. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity="${applicationId}.launcher"
+            android:theme="@style/LauncherTheme" />
+
         <!-- Launcher entries: the app switches between these two aliases at runtime (IconSwitcher.kt).
-             MainActivity itself has no LAUNCHER filter, so only the enabled alias shows in the launcher.
+             Both aliases always stay declared under these names: PackageManager keeps explicit component
+             state across updates, so removing an alias could leave the app without a launcher entry.
              Default alias: glossy blue hex icon. Classic alias: old blue chevrons and white slash, off by default. -->
         <activity-alias
-            android:name=".MainActivityDefault"
+            android:name=".LauncherDefault"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher"
-            android:targetActivity=".MainActivity">
+            android:targetActivity=".LauncherActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -41,13 +53,13 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityClassic"
+            android:name=".LauncherClassic"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_classic"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_classic"
-            android:targetActivity=".MainActivity">
+            android:targetActivity=".LauncherActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

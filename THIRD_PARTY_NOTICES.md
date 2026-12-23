@@ -1,8 +1,8 @@
 # Third-party notices
 
-GhidraDroid is licensed under Apache-2.0 (see [LICENSE](LICENSE)). It is not affiliated with, endorsed by, or derived from the National Security Agency's Ghidra project.
+SmaliAtlas is licensed under Apache-2.0 (see [LICENSE](LICENSE)). It is not affiliated with, endorsed by, or derived from the National Security Agency's Ghidra project.
 
-This file lists the third-party components that are shipped with, or used to build, GhidraDroid. Full licence texts are kept in [licenses/](licenses/) and must be included in binary distributions.
+This file lists the third-party components that are shipped with, or used to build, SmaliAtlas. Full licence texts are kept in [licenses/](licenses/) and must be included in binary distributions.
 
 ## Shipped in the Android app / web build
 

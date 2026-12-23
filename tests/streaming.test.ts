@@ -61,7 +61,7 @@ describe('streaming APK analysis', () => {
     expect(project.formatLabel).toBe('Android APK');
     expect(project.size).toBe(demoBytes.length);
     expect(project.bytes.length).toBe(0);
-    expect(project.manifest?.packageName).toBe('com.ghidradroid.demo');
+    expect(project.manifest?.packageName).toBe('com.smaliatlas.demo');
     expect(project.manifest?.appLabel).toBe('Demo Vault');
     expect(project.methods.size).toBe(23);
     expect(project.methods.size).toBe(baseline.methods.size);
@@ -104,7 +104,7 @@ describe('streaming APK analysis', () => {
     expect(project.apk?.entries.some((e) => e.name === 'assets/big.bin')).toBe(true);
     expect(project.apk?.nativeLibs.length).toBe(0);
     expect(project.methods.size).toBe(23);
-    expect(project.manifest?.packageName).toBe('com.ghidradroid.demo');
+    expect(project.manifest?.packageName).toBe('com.smaliatlas.demo');
     expect(project.cards.find((c) => /^64\.\d+ MB$/.test(c.value))?.value).toMatch(/64\.\d+ MB/);
 
     const head = await project.readRange!(0, 8);
@@ -130,7 +130,7 @@ describe('streaming APK analysis', () => {
     expect(project.format).toBe('apk');
     expect(project.apk?.entries.length).toBe(20_012);
     expect(project.apk?.entries.some((e) => e.name === 'AndroidManifest.xml')).toBe(true);
-    expect(project.manifest?.packageName).toBe('com.ghidradroid.demo');
+    expect(project.manifest?.packageName).toBe('com.smaliatlas.demo');
     expect(project.manifest?.versionName).toBe('2.4.1');
     expect(project.manifest?.versionCode).toBe(7);
     expect(project.apk?.dexes.length).toBe(1);

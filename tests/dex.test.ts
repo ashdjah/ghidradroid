@@ -17,9 +17,9 @@ describe('DEX parser on the demo APK', () => {
   it('parses header, classes and methods', () => {
     expect(dex.header.version).toMatch(/^03[5-9]$|^04[01]$/);
     const names = dex.classes.map((c) => c.name).sort();
-    expect(names).toContain('com.ghidradroid.demo.Vault');
-    expect(names).toContain('com.ghidradroid.demo.MainActivity');
-    const vault = dex.classes.find((c) => c.name === 'com.ghidradroid.demo.Vault')!;
+    expect(names).toContain('com.smaliatlas.demo.Vault');
+    expect(names).toContain('com.smaliatlas.demo.MainActivity');
+    const vault = dex.classes.find((c) => c.name === 'com.smaliatlas.demo.Vault')!;
     expect(vault.superClass).toBe('Ljava/lang/Object;');
     expect(vault.sourceFile).toBe('Vault.java');
     expect(vault.directMethods.length + vault.virtualMethods.length).toBeGreaterThan(10);

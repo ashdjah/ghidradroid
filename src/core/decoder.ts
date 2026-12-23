@@ -1,5 +1,5 @@
 /**
- * DEX/Dalvik secret decoder for GhidraDroid.
+ * DEX/Dalvik secret decoder for SmaliAtlas.
  *
  * The decoder first identifies which encryption / encoding schemes a file
  * refers to (cipher strings, crypto APIs, hash names), then tries to recover
@@ -188,7 +188,7 @@ const KEY_SHAPE_RE = /^[A-Za-z0-9_!@#$%^&*+.-]{1,64}$/;
 
 const BUILTIN_KEYS = [
   'key', 'secret', 'password', 'pass', '123456', '1234567890', 'admin', 'root', 'aes',
-  'ghidradroid', 'android', 'default', 'test', '1234', 'qwerty', 'abcdef', 'mykey',
+  'smaliatlas', 'android', 'default', 'test', '1234', 'qwerty', 'abcdef', 'mykey',
   'encrypt', 'decrypt', 'decode', 'secretkey', 'aeskey', 'iv',
 ];
 

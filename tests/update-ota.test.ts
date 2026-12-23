@@ -86,9 +86,9 @@ describe('native update state parsing', () => {
   });
 
   it('parses uninstall-and-install results and rejects bad input', () => {
-    expect(parseUninstallResult('{"status":"started","savedName":"GhidraDroid-debug.apk"}')).toEqual({
+    expect(parseUninstallResult('{"status":"started","savedName":"SmaliAtlas-debug.apk"}')).toEqual({
       status: 'started',
-      savedName: 'GhidraDroid-debug.apk',
+      savedName: 'SmaliAtlas-debug.apk',
       error: null,
     });
     expect(parseUninstallResult('{"status":"saving"}')).toEqual({ status: 'saving', savedName: null, error: null });

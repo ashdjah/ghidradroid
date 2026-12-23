@@ -102,7 +102,7 @@ describe('decoder crypto primitives', () => {
     expect(hex(aesEncryptBlock(k256, pt)!)).toBe('8ea2b7ca516745bfeafc49904b496089');
 
     const iv = hexToBytes('101112131415161718191a1b1c1d1e1f')!;
-    const plain = te('Merhaba GhidraDroid! gizli http://example.com/a?b=1 ' + 'x'.repeat(20));
+    const plain = te('Merhaba SmaliAtlas! gizli http://example.com/a?b=1 ' + 'x'.repeat(20));
     for (const [alg, mode, key, useIv] of [
       ['aes-128-ecb', 'ECB', k128, false],
       ['aes-256-ecb', 'ECB', k256, false],

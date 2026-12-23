@@ -21,6 +21,8 @@ export const tr = {
   'sidebar.importedTitle': 'İçe aktarılan sembol: {name}',
   'sidebar.rawTitle': 'Ham veri için sembol ağacı yok.',
   'sidebar.rawSub': 'Dizeler ve Hex sekmelerini kullanabilirsin.',
+  'sidebar.fields': 'ALANLAR',
+  'sidebar.firstFields': 'İlk {shown} / {total} alan gösteriliyor.',
 };
 
 export const en: { [K in keyof typeof tr]: string } = {
@@ -46,4 +48,6 @@ export const en: { [K in keyof typeof tr]: string } = {
   'sidebar.importedTitle': 'Imported symbol: {name}',
   'sidebar.rawTitle': 'No symbol tree for raw data.',
   'sidebar.rawSub': 'You can use the Strings and Hex tabs.',
+  'sidebar.fields': 'FIELDS',
+  'sidebar.firstFields': 'Showing the first {shown} / {total} fields.',
 };
