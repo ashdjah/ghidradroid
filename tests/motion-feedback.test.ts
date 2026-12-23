@@ -40,7 +40,15 @@ describe('touch drop sound asset', () => {
 
 describe('touch feedback bridge', () => {
   it('exposes touchFeedback with sound and haptic that follow system switches', () => {
-    expect(mainActivity).toContain('@JavascriptInterface\nfun touchFeedback()');
+    expect(mainActivity).toContain('@JavascriptInterface\nfun touchFeedback(sound: Boolean, haptic: Boolean)');
+    expect(mainActivity).toContain('@JavascriptInterface\nfun loadSettings(): String');
+    expect(mainActivity).toContain('@JavascriptInterface\nfun saveSettings(json: String): Boolean');
+    expect(mainActivity).toContain('"settings.json"');
+    expect(mainActivity).toContain('MAX_SETTINGS_BYTES');
+    expect(mainActivity).toContain('listOf(".txt", ".md", ".json", ".html")');
+    expect(mainActivity).toContain('lowerName.endsWith(".md") -> "text/markdown"');
+    expect(mainActivity).toContain('lowerName.endsWith(".json") -> "application/json"');
+    expect(mainActivity).toContain('lowerName.endsWith(".html") -> "text/html"');
     expect(mainActivity).toContain('HapticFeedbackConstants.VIRTUAL_KEY');
     expect(mainActivity).toContain('Settings.System.SOUND_EFFECTS_ENABLED');
     expect(mainActivity).toContain('Settings.System.HAPTIC_FEEDBACK_ENABLED');

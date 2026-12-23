@@ -7,7 +7,7 @@ import type { FileAnnotation } from '../core/annotations';
 import { useI18n, type MessageKey } from '../i18n';
 import VirusTotalLinks, { type VirusTotalLinkState } from './VirusTotalLinks';
 import Panel from './SectionPanel';
-import { NotesPanel, ResourcesPanel, SigningPanel } from './ApkExtras';
+import { NotesPanel, ResourcesPanel, SigningPanel, SplitsPanel } from './ApkExtras';
 import ElfRelocationsPanel from './ElfRelocationsPanel';
 
 interface Props {
@@ -392,6 +392,7 @@ export default function Overview({ project, onSelectKey, vt, annotation, onSaveA
           {project.format === 'apk' && (
             <>
               <AppIdentity project={project} />
+              {project.apk?.splits && project.apk.splits.length > 0 && <SplitsPanel project={project} />}
               <PermissionsPanel project={project} />
               <ComponentsPanel project={project} />
               <SigningPanel project={project} />

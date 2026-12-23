@@ -50,6 +50,7 @@ private const val REQ_PICK_FILE = 1001
 private const val REQ_EXPORT_TEXT = 1003
 private const val MAX_EXPORT_CHARS = 8 * 1024 * 1024
 private const val MAX_ANNOTATIONS_BYTES = 1024 * 1024
+private const val MAX_SETTINGS_BYTES = 16 * 1024
 private const val BG = "#000000"
 private const val FG = "#f2f2f2"
 private const val START_URL = "https://appassets.androidplatform.net/assets/www/index.html"
@@ -275,12 +276,16 @@ fun loadAnnotations(): String = readAnnotations()
 @JavascriptInterface
 fun saveAnnotations(json: String): Boolean = writeAnnotations(json)
 @JavascriptInterface
-fun touchFeedback() {
-if (systemSwitch(Settings.System.HAPTIC_FEEDBACK_ENABLED)) {
+fun loadSettings(): String = readSettings()
+@JavascriptInterface
+fun saveSettings(json: String): Boolean = writeSettings(json)
+@JavascriptInterface
+fun touchFeedback(sound: Boolean, haptic: Boolean) {
+if (haptic && systemSwitch(Settings.System.HAPTIC_FEEDBACK_ENABLED)) {
 val view = webView
 if (view != null) runOnUiThread { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
 }
-if (systemSwitch(Settings.System.SOUND_EFFECTS_ENABLED) && touchSoundReady) {
+if (sound && systemSwitch(Settings.System.SOUND_EFFECTS_ENABLED) && touchSoundReady) {
 try {
 touchSoundPool?.play(touchSoundId, 0.45f, 0.45f, 1, 0, 1f)
 } catch (t: Throwable) {
@@ -327,7 +332,16 @@ else -> false
 private fun startTextExport(fileName: String, text: String): Boolean {
 if (text.isEmpty() || text.length > MAX_EXPORT_CHARS) return false
 var safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifEmpty { "export" }
-if (!safeName.lowercase().endsWith(".txt")) safeName = "$safeName.txt"
+if (listOf(".txt", ".md", ".json", ".html").none { safeName.lowercase().endsWith(it) }) {
+safeName = "$safeName.txt"
+}
+val lowerName = safeName.lowercase()
+val mime = when {
+lowerName.endsWith(".md") -> "text/markdown"
+lowerName.endsWith(".json") -> "application/json"
+lowerName.endsWith(".html") -> "text/html"
+else -> "text/plain"
+}
 pendingExport = text
 val launched = AtomicReference(false)
 val done = CountDownLatch(1)
@@ -335,7 +349,7 @@ runOnUiThread {
 try {
 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
 addCategory(Intent.CATEGORY_OPENABLE)
-type = "text/plain"
+type = mime
 putExtra(Intent.EXTRA_TITLE, safeName)
 }
 @Suppress("DEPRECATION")
@@ -371,6 +385,43 @@ out.use { stream -> stream.write(text.toByteArray(Charsets.UTF_8)) }
 Log.e(TAG, "Could not write the exported text", e)
 }
 }.start()
+}
+private fun settingsFile(): File = File(filesDir, "settings.json")
+private fun readSettings(): String {
+return try {
+val file = settingsFile()
+if (file.isFile && file.length() <= MAX_SETTINGS_BYTES) file.readText(Charsets.UTF_8) else ""
+} catch (e: Exception) {
+Log.e(TAG, "Could not read settings", e)
+""
+}
+}
+private fun writeSettings(json: String): Boolean {
+return try {
+if (json.toByteArray(Charsets.UTF_8).size > MAX_SETTINGS_BYTES) {
+false
+} else {
+val target = settingsFile()
+val tmp = File(filesDir, "settings.json.tmp")
+val backup = File(filesDir, "settings.json.bak")
+tmp.writeText(json, Charsets.UTF_8)
+if (tmp.renameTo(target)) {
+true
+} else {
+if (target.exists() && !target.renameTo(backup)) {
+tmp.delete()
+false
+} else {
+val swapped = tmp.renameTo(target)
+if (swapped) backup.delete() else if (backup.exists()) backup.renameTo(target)
+swapped
+}
+}
+}
+} catch (e: Exception) {
+Log.e(TAG, "Could not save settings", e)
+false
+}
 }
 private fun annotationsFile(): File = File(filesDir, "annotations.json")
 private fun readAnnotations(): String {

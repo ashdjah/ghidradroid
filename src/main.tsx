@@ -6,13 +6,15 @@ import './styles.css';
 import './styles-views.css';
 import './styles-code.css';
 import './styles-motion.css';
-import { I18nProvider } from './i18n';
+import './styles-report.css';
+import './styles-compare.css';
+import { SettingsProvider } from './ui/settings-context';
 import App from './App';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <I18nProvider>
+    <SettingsProvider>
       <App />
-    </I18nProvider>
+    </SettingsProvider>
   </StrictMode>,
 );

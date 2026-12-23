@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import {
   detectLocale, formatNumber, getLocale, localeTag, normalizeLocale, setLocale, translate,
   type Locale, type MessageKey, type MessageVars,
@@ -6,13 +6,11 @@ import {
 
 const LocaleContext = createContext<Locale>('tr');
 
-/** Detects the device language once at startup and shares it with the React tree. */
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale] = useState<Locale>(() => {
-    const detected = detectLocale();
-    setLocale(detected);
-    return detected;
-  });
+/** Detects the device language once at startup (or uses the user's override) and shares it with the React tree. */
+export function I18nProvider({ children, locale: override }: { children: ReactNode; locale?: Locale }) {
+  const detected = useMemo(() => detectLocale(), []);
+  const locale = override ?? detected;
+  setLocale(locale);
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);

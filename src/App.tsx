@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, KeyRound, LayoutDashboard, Lock, MoreHorizontal,
-  PanelLeft, Palette, RefreshCw, Search, ShieldAlert, Smartphone, Type, Upload, X,
+  ArrowLeftRight, Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, FileText, KeyRound,
+  LayoutDashboard, Lock, MoreHorizontal, PanelLeft, Palette, RefreshCw, Search, Settings as SettingsIcon,
+  ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
 import { demoApkBase64, demoSoBase64 } from 'virtual:demo-samples';
 import { analyzeSource, formatBytes, type Project } from './core/analyze';
@@ -35,9 +36,15 @@ import type { VirusTotalLinkState } from './ui/VirusTotalLinks';
 import SearchOverlay from './ui/SearchOverlay';
 import AboutDialog from './ui/AboutDialog';
 import IconDialog from './ui/IconDialog';
-import { installPressFeedback, installTouchFeedback, morphIn } from './ui/motion';
+import ReportDialog from './ui/ReportDialog';
+import SettingsDialog from './ui/SettingsDialog';
+import CompareView from './ui/CompareView';
+import { useSettings } from './ui/settings-context';
+import {
+  installPressFeedback, installTouchFeedback, morphIn, setMotionEnabled, setTouchFeedbackOptions,
+} from './ui/motion';
 
-type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex';
+type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex' | 'compare';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
@@ -106,6 +113,7 @@ function DecodeLivePanel({ decode }: { decode: DecodeProgress }) {
 
 export default function App() {
   const { t, n, locale } = useI18n();
+  const { settings } = useSettings();
   const [project, setProject] = useState<Project | null>(null);
   const [progress, setProgress] = useState<AnalysisProgress | null>(null);
   const busy = progress !== null;
@@ -122,6 +130,9 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [iconOpen, setIconOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [compareProject, setCompareProject] = useState<Project | null>(null);
   const [iconStyle, setIconStyle] = useState<IconStyle>('default');
   const [annotations, setAnnotations] = useState<AnnotationMap>({});
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -139,6 +150,7 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
+  const comparePickerRef = useRef<HTMLInputElement>(null);
 
   const activeAnnotationKey = project ? annotationKey(project.name, project.size) : null;
   const activeAnnotation: FileAnnotation = (activeAnnotationKey ? annotations[activeAnnotationKey] : undefined) ?? { title: '', note: '' };
@@ -178,6 +190,12 @@ export default function App() {
       stopTouch();
     };
   }, []);
+
+  // In-app settings: motion, touch sound and haptics apply immediately.
+  useEffect(() => {
+    setMotionEnabled(settings.motion);
+    setTouchFeedbackOptions({ sound: settings.sound, haptics: settings.haptics });
+  }, [settings.motion, settings.sound, settings.haptics]);
 
   useEffect(() => () => {
     if (updateCloseTimerRef.current !== null) window.clearTimeout(updateCloseTimerRef.current);
@@ -379,6 +397,8 @@ export default function App() {
       });
       sourceRef.current = source;
       setProject(p);
+      setCompareProject(null);
+      setReportOpen(false);
       setSelectedKey(null);
       setHexTarget(null);
       setStringFocus(null);
@@ -443,6 +463,9 @@ export default function App() {
     resetVirusTotal();
     sourceRef.current = null;
     setProject(null);
+    setCompareProject(null);
+    setReportOpen(false);
+    setSettingsOpen(false);
     setSelectedKey(null);
     setHexTarget(null);
     setStringFocus(null);
@@ -545,6 +568,62 @@ export default function App() {
     input.value = '';
     if (!file) return;
     openBrowserFile(file);
+  };
+
+  // Second file for comparison: read through the browser File source (the native SAF reader
+  // stays reserved for the main project), then open the compare tab.
+  const loadCompareFile = useCallback(async (file: File) => {
+    if (busy) return;
+    setProgress({ percent: 0, label: t('app.preparing') });
+    await new Promise((r) => window.setTimeout(r, 30));
+    try {
+      const other = await analyzeSource(file.name, fileSource(file), (next) => {
+        const percent = Math.max(0, Math.min(100, next.percent));
+        setProgress((prev) => {
+          if (prev && prev.percent > percent && prev.label !== next.label) return prev;
+          const decode = next.decode ?? prev?.decode;
+          return {
+            percent: prev ? Math.max(prev.percent, percent) : percent,
+            label: next.label,
+            detail: next.detail,
+            ...(decode ? { decode } : {}),
+          };
+        });
+      });
+      setCompareProject(other);
+      setView('compare');
+      setSidebarOpen(false);
+      setSearchOpen(false);
+      setMenuOpen(false);
+      setToast({
+        msg: other.warnings.length
+          ? t('app.loadedWarn', { name: file.name, format: other.formatLabel, count: n(other.warnings.length) })
+          : t('app.loadedOk', { name: file.name, format: other.formatLabel }),
+        kind: 'ok',
+      });
+    } catch (e) {
+      setToast({ msg: t('app.loadFailedWith', { message: (e as Error).message }), kind: 'err' });
+    } finally {
+      setProgress(null);
+    }
+  }, [busy, t, n]);
+
+  const openComparePicker = useCallback(() => {
+    if (!project || busy) return;
+    setMenuOpen(false);
+    comparePickerRef.current?.click();
+  }, [project, busy]);
+
+  // Stable dialog closers keep the dialogs' reset/key effects from re-running on each render.
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const closeReport = useCallback(() => setReportOpen(false), []);
+
+  const onCompareInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    void loadCompareFile(file);
   };
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -687,6 +766,21 @@ export default function App() {
                       <Palette size={15} /> {t('app.menu.icon')}
                     </button>
                   )}
+                  <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setSettingsOpen(true); }}>
+                    <SettingsIcon size={15} /> {t('app.menu.settings')}
+                  </button>
+                  <div className="menu-sep" />
+                  {project && (
+                    <>
+                      <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setReportOpen(true); }}>
+                        <FileText size={15} /> {t('report.menu')}
+                      </button>
+                      <button type="button" className="menu-item" role="menuitem" onClick={openComparePicker}>
+                        <ArrowLeftRight size={15} /> {t('app.menu.compare')}
+                      </button>
+                      <div className="menu-sep" />
+                    </>
+                  )}
                   <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
                     <BookOpen size={15} /> {t('app.menu.about')}
                   </button>
@@ -785,6 +879,14 @@ export default function App() {
                 onClick={() => setView('decoder')}
               />
             )}
+            {compareProject && (
+              <IconTab
+                icon={<ArrowLeftRight size={14} />}
+                label={t('app.tab.compare')}
+                active={view === 'compare'}
+                onClick={() => setView('compare')}
+              />
+            )}
             <IconTab
               icon={<Code2 size={14} />}
               label={t('app.tab.code')}
@@ -844,6 +946,15 @@ export default function App() {
               />
             )}
             {view === 'hex' && <HexView key={project.id} project={project} target={hexTarget} />}
+            {view === 'compare' && compareProject && (
+              <CompareView
+                key={`${project.id}:${compareProject.id}`}
+                project={project}
+                other={compareProject}
+                onPickOther={openComparePicker}
+                onClose={() => { setCompareProject(null); setView('overview'); }}
+              />
+            )}
           </main>
         </div>
       ) : (
@@ -889,7 +1000,16 @@ export default function App() {
         type="file"
         className="hidden-input"
         onChange={onFileInput}
-        accept=".apk,.dex,.so,.elf,.zip,.o,.bin,.dat,.img,.text,application/vnd.android.package-archive,application/octet-stream"
+        accept=".apk,.apks,.xapk,.apkm,.dex,.so,.elf,.zip,.o,.bin,.dat,.img,.text,application/vnd.android.package-archive,application/zip,application/octet-stream"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+      <input
+        ref={comparePickerRef}
+        type="file"
+        className="hidden-input"
+        onChange={onCompareInput}
+        accept=".apk,.apks,.xapk,.apkm,.dex,.so,.elf,.zip,.o,.bin,.dat,.img,.text,application/vnd.android.package-archive,application/zip,application/octet-stream"
         aria-hidden="true"
         tabIndex={-1}
       />
@@ -943,6 +1063,20 @@ export default function App() {
       />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <IconDialog open={iconOpen} onClose={() => setIconOpen(false)} current={iconStyle} onSelect={chooseIcon} />
+      <SettingsDialog open={settingsOpen} onClose={closeSettings} />
+      {project && (
+        <ReportDialog
+          open={reportOpen}
+          project={project}
+          annotation={activeAnnotation}
+          onClose={closeReport}
+          onDone={(result) => {
+            // On Android `dialog` only means the SAF save picker opened; the user may still cancel.
+            if (result === 'failed') setToast({ msg: t('report.failed'), kind: 'err' });
+            else if (result === 'download') setToast({ msg: t('report.exported'), kind: 'ok' });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   type CfgBlock, type DecompileLine, type DecompileResult, type Val,
 } from './decompiler-ir';
 import { liftBlock, type LiftContext, type Lifted } from './decompiler-lift';
+import { simplifyDecompiledLines } from './decompiler-post';
 
 export { computeCfg, type CfgBlock, type DecompileLine, type DecompileResult } from './decompiler-ir';
 
@@ -423,7 +424,8 @@ export function decompileMethod(dex: DexFile, method: DexMethod): DecompileResul
     }
   }
 
-  const resultLines: DecompileLine[] = rawLines.map((l) => {
+  const simplified = simplifyDecompiledLines(rawLines, method.proto.returnType);
+  const resultLines: DecompileLine[] = simplified.map((l) => {
     const exp = expandLinks(l.text);
     return { text: exp.text, kind: l.kind, depth: l.depth, links: exp.links };
   });

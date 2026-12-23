@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, FileText, Info, KeyRound, Layers, Search, Shield } from 'lucide-react';
-import type { Project } from '../core/analyze';
+import { AlertTriangle, Boxes, FileText, Info, KeyRound, Layers, Search, Shield } from 'lucide-react';
+import { formatBytes, type Project } from '../core/analyze';
 import {
   parseApkSigning, parseApkSigningFromSource, type ApkSigningCertificate, type ApkSigningInfo,
 } from '../core/certificate';
@@ -33,6 +33,61 @@ function schemeKey(scheme: string): MessageKey {
   }
 }
 
+function splitRoleKey(role: 'base' | 'feature' | 'config'): MessageKey {
+  switch (role) {
+    case 'base': return 'overview.split.role.base';
+    case 'config': return 'overview.split.role.config';
+    default: return 'overview.split.role.feature';
+  }
+}
+
+/** Split APK container parts (.apks, .xapk, .apkm): base APK plus split APKs. */
+export function SplitsPanel({ project }: { project: Project }) {
+  const { t, n } = useI18n();
+  const splits = project.apk?.splits ?? [];
+  if (splits.length === 0) return null;
+  const warningRows = splits.flatMap((s) => s.warnings.map((w, i) => ({ key: `${s.name}-${i}`, name: s.name, text: w })));
+  return (
+    <Panel title={t('overview.split.title')} icon={<Boxes size={15} />} count={n(splits.length)} wide>
+      <p className="muted-note">{t('overview.split.baseNote', { base: project.apk?.splitBaseName ?? '—' })}</p>
+      <div className="table-wrap">
+        <table className="data-table compact split-table">
+          <thead>
+            <tr>
+              <th>{t('overview.split.col.name')}</th>
+              <th>{t('overview.split.col.role')}</th>
+              <th>{t('overview.split.col.size')}</th>
+              <th>{t('overview.split.col.dex')}</th>
+              <th>{t('overview.split.col.native')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {splits.map((s) => (
+              <tr key={s.name}>
+                <td className="mono wrap" title={s.packageName}>{s.name}</td>
+                <td><span className={`badge ${s.role === 'base' ? 'badge-violet' : 'badge-dim'}`}>{t(splitRoleKey(s.role))}</span></td>
+                <td className="mono dim">{formatBytes(s.size)}</td>
+                <td className="mono dim">{n(s.dexCount)}</td>
+                <td className="mono dim">{n(s.nativeLibCount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {warningRows.length > 0 && (
+        <div className="warn-box compact">
+          <AlertTriangle size={14} />
+          <div>
+            <strong>{t('overview.split.warnings')}</strong>
+            <ul>{warningRows.map((w) => <li key={w.key}>{w.name}: {w.text}</li>)}</ul>
+          </div>
+        </div>
+      )}
+      <p className="muted-note">{t('overview.split.note')}</p>
+    </Panel>
+  );
+}
+
 /** APK signing certificates (v1 JAR and v2/v3/v3.1 signing block), loaded lazily from the source. */
 export function SigningPanel({ project }: { project: Project }) {
   const { t, n } = useI18n();
@@ -43,9 +98,11 @@ export function SigningPanel({ project }: { project: Project }) {
     let alive = true;
     setInfo(null);
     setFailed(false);
-    const load = project.readRange
-      ? parseApkSigningFromSource({ size: project.size, read: project.readRange })
-      : Promise.resolve(parseApkSigning(project.bytes));
+    const load = project.loadSigning
+      ? project.loadSigning()
+      : project.readRange
+        ? parseApkSigningFromSource({ size: project.size, read: project.readRange })
+        : Promise.resolve(parseApkSigning(project.bytes));
     load
       .then((result) => { if (alive) setInfo(result); })
       .catch(() => {

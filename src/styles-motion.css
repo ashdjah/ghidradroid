@@ -111,3 +111,14 @@ a.btn,
   .toast,
   .glass-pop-in { animation: none; }
 }
+
+/* In-app "Animations" off: no CSS animation, transition or press sink. */
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="off"] .sink-pressed { transform: none !important; }
+html[data-motion="off"] .sink-pressed::after { opacity: 0 !important; }

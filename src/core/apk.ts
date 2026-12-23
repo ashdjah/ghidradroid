@@ -26,6 +26,19 @@ interface NativeLibInfo {
   size: number;
 }
 
+export type SplitApkRole = 'base' | 'feature' | 'config';
+
+export interface SplitApkInfo {
+  /** Entry path inside the outer container (e.g. `base.apk`, `split_config.arm64_v8a.apk`). */
+  name: string;
+  role: SplitApkRole;
+  size: number;
+  dexCount: number;
+  nativeLibCount: number;
+  packageName?: string;
+  warnings: string[];
+}
+
 export interface ApkInfo {
   fileName: string;
   fileSize: number;
@@ -38,6 +51,10 @@ export interface ApkInfo {
   resources?: Map<number, string>;
   resourcesArscSize?: number;
   warnings: string[];
+  /** Present for split APK containers (.apks, .xapk, .apkm); base APK is listed first. */
+  splits?: SplitApkInfo[];
+  /** Entry path of the base APK inside a split container. */
+  splitBaseName?: string;
 }
 
 export interface ApkStreamHooks {

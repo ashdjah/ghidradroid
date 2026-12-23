@@ -13,6 +13,9 @@ import * as code from '../src/i18n/messages/code';
 import * as hex from '../src/i18n/messages/hex';
 import * as strings from '../src/i18n/messages/strings';
 import * as core from '../src/i18n/messages/core';
+import * as settings from '../src/i18n/messages/settings';
+import * as report from '../src/i18n/messages/report';
+import * as compare from '../src/i18n/messages/compare';
 
 afterEach(() => {
   setLocale('tr');
@@ -41,7 +44,7 @@ describe('locale detection', () => {
 });
 
 describe('message catalogs', () => {
-  const domains = { app, analyze, scanui, landing, overview, sidebar, code, hex, strings, core };
+  const domains = { app, analyze, scanui, landing, overview, sidebar, code, hex, strings, core, settings, report, compare };
 
   it('has matching, non-empty Turkish and English entries in every domain', () => {
     for (const [name, domain] of Object.entries(domains)) {

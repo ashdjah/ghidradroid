@@ -8,6 +8,7 @@ import {
   type DexClass, type DexFile, type DexMethod, type RawRef,
 } from './dex';
 import { inspectApkStreaming, type ApkInfo } from './apk';
+import { inspectSplitApkArchive, loadSplitBaseResources, loadSplitBaseSigning } from './split-apk';
 import { openZip, type ZipArchive } from './zip';
 import {
   createProgress, memorySource, readExactAt,
@@ -527,7 +528,13 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
   const cards: OverviewCard[] = [
     { label: translate(locale, 'analyze.card.application'), value: m?.appLabel || m?.packageName || name, hint: m?.packageName },
     { label: translate(locale, 'analyze.card.version'), value: m?.versionName ? `${m.versionName}${m.versionCode !== undefined ? ` (${m.versionCode})` : ''}` : '—', hint: 'versionName (versionCode)' },
-    { label: translate(locale, 'analyze.card.size'), value: formatBytes(opts.size), hint: translate(locale, 'analyze.hint.zipEntries', { count: formatNumber(apk.entries.length, locale) }) },
+    {
+      label: translate(locale, 'analyze.card.size'),
+      value: formatBytes(opts.size),
+      hint: apk.splits && apk.splits.length > 0
+        ? translate(locale, 'overview.split.cardHint', { count: formatNumber(apk.splits.length, locale), base: apk.splitBaseName ?? '—' })
+        : translate(locale, 'analyze.hint.zipEntries', { count: formatNumber(apk.entries.length, locale) }),
+    },
     { label: translate(locale, 'analyze.card.sdk'), value: m ? `${m.minSdk ?? '?'} → ${m.targetSdk ?? '?'}` : '—', hint: 'minSdk → targetSdk' },
     { label: translate(locale, 'analyze.card.dexFiles'), value: String(apk.dexes.length), hint: apk.dexNames.join(', ') || translate(locale, 'analyze.hint.none') },
     { label: translate(locale, 'analyze.card.classes'), value: String(classes.length), hint: translate(locale, 'analyze.hint.methods', { count: formatNumber(methodCount, locale) }) },
@@ -855,6 +862,9 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
       }
       const isApk = archive !== null
         && archive.entries.some((e) => e.name === 'AndroidManifest.xml' || /^classes\d*\.dex$/.test(e.name));
+      const splitEntries = archive !== null && !isApk
+        ? archive.entries.filter((e) => !e.isDirectory && /\.apk$/i.test(e.name))
+        : [];
       if (isApk && archive) {
         reporter.force(12, translate(locale, 'analyze.zipReady'), translate(locale, 'analyze.zipReadyDetail', {
           count: formatNumber(archive.entries.length, locale), size: formatBytes(source.size),
@@ -894,6 +904,37 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
           forceDecode: (percent, label, detail, decodeState) => reporter.forceDecode(percent, label, detail, decodeState),
         });
         project.readRange = readRange;
+      } else if (archive && splitEntries.length > 0) {
+        const splitArchive = archive;
+        reporter.force(12, translate(locale, 'analyze.zipReady'), translate(locale, 'analyze.zipReadyDetail', {
+          count: formatNumber(splitEntries.length, locale), size: formatBytes(source.size),
+        }));
+        await yieldToEventLoop();
+        const readRange = (offset: number, length: number): Promise<Uint8Array> => source.read(offset, length);
+        const splitResult = await inspectSplitApkArchive(splitArchive, name, source.size, {
+          onProgress: (done, total, label) => reporter.report(
+            12 + 8 * (total > 0 ? done / total : 1),
+            translate(locale, 'analyze.zipReady'),
+            label,
+          ),
+        });
+        if (splitResult.apk && splitResult.baseEntry) {
+          const apk = splitResult.apk;
+          const baseEntry = splitResult.baseEntry;
+          reporter.force(21, translate(locale, 'analyze.classesIndex'));
+          await yieldToEventLoop();
+          project = await buildApkProjectStreaming(name, apk, {
+            size: source.size,
+            readRange,
+            loadSigning: () => loadSplitBaseSigning(splitArchive, baseEntry),
+            loadResources: () => loadSplitBaseResources(splitArchive, baseEntry),
+            report: (percent, label, detail) => reporter.report(percent, label, detail),
+            forceReport: (percent, label, detail) => reporter.force(percent, label, detail),
+            forceDecode: (percent, label, detail, decodeState) => reporter.forceDecode(percent, label, detail, decodeState),
+          });
+          project.formatLabel = `Split APK · ${apk.splits?.length ?? 0}`;
+          project.readRange = readRange;
+        }
       }
     }
 

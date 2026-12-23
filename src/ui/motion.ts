@@ -1,7 +1,8 @@
 /**
  * Miuix-style touch feedback and glass morph transitions.
  * Press: sink scale + soft light spot at the pointer (MiuixIndication / InteractiveHighlight values).
- * Sound/haptic: AndroidBridge.touchFeedback() on device, a WebAudio drop fallback in the browser.
+ * Sound/haptic: AndroidBridge.touchFeedback(sound, haptic) on device, a WebAudio drop fallback in the browser.
+ * The in-app settings dialog can turn motion, sound and haptics off at runtime.
  */
 
 export type MorphOrigin = 'center' | 'top' | 'top-left' | 'top-right' | 'bottom';
@@ -11,7 +12,26 @@ const TOUCH_THROTTLE_MS = 45;
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 interface TouchFeedbackBridge {
-  touchFeedback?: () => void;
+  touchFeedback?: (sound: boolean, haptic: boolean) => void;
+}
+
+let motionEnabled = true;
+let touchSoundEnabled = true;
+let touchHapticsEnabled = true;
+
+/** Global motion switch from the settings dialog; also respected by morphIn. */
+export function setMotionEnabled(enabled: boolean): void {
+  motionEnabled = enabled;
+}
+
+export function isMotionEnabled(): boolean {
+  return motionEnabled;
+}
+
+/** Separate sound and haptic switches for touch feedback. */
+export function setTouchFeedbackOptions(options: { sound: boolean; haptics: boolean }): void {
+  touchSoundEnabled = options.sound;
+  touchHapticsEnabled = options.haptics;
 }
 
 /** Compact surfaces sink to 0.94; larger surfaces sink less (Miuix PressFeedback, 160 px reference side). */
@@ -46,7 +66,7 @@ export function installPressFeedback(doc: Document = document): () => void {
   };
 
   const onDown = (event: PointerEvent): void => {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!motionEnabled || !event.isPrimary || event.button !== 0) return;
     const el = closestPressTarget(event.target);
     if (!el) return;
     release();
@@ -154,6 +174,7 @@ export function installTouchFeedback(doc: Document = document): () => void {
   let lastAt = 0;
 
   const onClick = (event: MouseEvent): void => {
+    if (!touchSoundEnabled && !touchHapticsEnabled) return;
     if (!closestPressTarget(event.target)) return;
     const now = performance.now();
     if (now - lastAt < TOUCH_THROTTLE_MS) return;
@@ -161,13 +182,13 @@ export function installTouchFeedback(doc: Document = document): () => void {
     const bridge = (window as typeof window & { AndroidBridge?: TouchFeedbackBridge }).AndroidBridge;
     if (typeof bridge?.touchFeedback === 'function') {
       try {
-        bridge.touchFeedback();
+        bridge.touchFeedback(touchSoundEnabled, touchHapticsEnabled);
         return;
       } catch (error) {
         console.warn('[SmaliAtlas] Native touch feedback failed', error);
       }
     }
-    playSynthDrop();
+    if (touchSoundEnabled) playSynthDrop();
   };
 
   doc.addEventListener('click', onClick);
@@ -212,7 +233,7 @@ export function morphIn(
   anchor: DOMRect | null,
   options: { origin?: MorphOrigin; durationMs?: number } = {},
 ): void {
-  if (prefersReducedMotion()) return;
+  if (!motionEnabled || prefersReducedMotion()) return;
   const origin = options.origin ?? 'center';
   const duration = options.durationMs ?? 340;
   const rect = el.getBoundingClientRect();

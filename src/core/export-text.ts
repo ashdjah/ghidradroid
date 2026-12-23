@@ -1,7 +1,7 @@
 /**
  * Exports text from the code view: on Android the bridge opens the system
  * "save as" dialog (Storage Access Framework, no permission); in the browser
- * build a plain .txt file is downloaded.
+ * build a plain file is downloaded.
  */
 
 export type ExportResult = 'dialog' | 'download' | 'failed';
@@ -10,14 +10,28 @@ interface ExportBridge {
   exportText?: (fileName: string, text: string) => boolean | null;
 }
 
-/** Makes a safe .txt file name from class/method/function names. */
-export function safeExportFileName(fileName: string): string {
-  const cleaned = fileName.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
-  if (cleaned.length === 0) return 'export.txt';
-  return cleaned.toLowerCase().endsWith('.txt') ? cleaned : `${cleaned}.txt`;
+const ALLOWED_EXTENSIONS = ['.txt', '.md', '.json', '.html'];
+const DEFAULT_MIME = 'text/plain;charset=utf-8';
+
+function normalizeExtension(defaultExt: string): string {
+  const ext = defaultExt.startsWith('.') ? defaultExt.toLowerCase() : `.${defaultExt.toLowerCase()}`;
+  return ALLOWED_EXTENSIONS.includes(ext) ? ext : '.txt';
 }
 
-export function exportTextFile(fileName: string, text: string): ExportResult {
+/**
+ * Makes a safe file name with an allowed extension. Known extensions
+ * (.txt, .md, .json, .html) are kept; anything else gets `defaultExt`.
+ */
+export function safeExportFileName(fileName: string, defaultExt = '.txt'): string {
+  const ext = normalizeExtension(defaultExt);
+  const cleaned = fileName.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+  if (cleaned.length === 0) return `export${ext}`;
+  const lower = cleaned.toLowerCase();
+  if (ALLOWED_EXTENSIONS.some((allowed) => lower.endsWith(allowed))) return cleaned;
+  return `${cleaned}${ext}`;
+}
+
+export function exportTextFile(fileName: string, text: string, mimeType = DEFAULT_MIME): ExportResult {
   if (text.length === 0) return 'failed';
   const name = safeExportFileName(fileName);
   if (typeof window === 'undefined') return 'failed';
@@ -30,7 +44,8 @@ export function exportTextFile(fileName: string, text: string): ExportResult {
     }
   }
   try {
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const mime = mimeType.trim() || DEFAULT_MIME;
+    const blob = new Blob([text], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

@@ -438,7 +438,37 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.8.1-alpha` as a full release (release id `494574747`, `prerelease: false`, marked latest); `Release APK` run `51335946829` attached `SmaliAtlas-debug.apk` (asset id `928008572`, 3,410,411 bytes, SHA-256 `50f079db…dd3e`, GitHub asset digest `sha256:50f079db…dd3e`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.9.0-alpha — Dekompiler, split APK, rapor, ayarlar ve karşılaştırma
+
+### Analysis engine
+- [x] Decompiler post-passes (`src/core/decompiler-post.ts`): straight-line `StringBuilder` chain folding (loops/branches keep `new StringBuilder()`), single-use local temp inlining, `true`/`false` recovery for `Z` methods; link markers preserved; `tests/decompiler.test.ts`
+- [x] Split APK / APKS (`src/core/split-apk.ts`, `src/core/analyze.ts`, `src/core/apk.ts`): `.apks`, `.xapk`, `.apkm` containers; base APK chosen by name/`split` attribute/first valid APK; DEX, entries and native libraries merged (`inner!/path`, unique DEX indices and names); signing/resources loaded from the base APK; 128 MiB per inner APK and 512 MiB total limits with warnings; `ApkInfo.splits`, `splitBaseName`; `formatLabel` `Split APK · N`
+- [x] Analysis report export (`src/core/report.ts`): Markdown, JSON and HTML reports with cap limits (findings 200, decoder 100, components 500, libraries 400, warnings 100); HTML single file, inline styles, no scripts, escaped dynamic text; `reportFileName`; `tests/report.test.ts`
+- [x] Export text (`src/core/export-text.ts`): `.txt/.md/.json/.html` names preserved, MIME type passed to Blob; existing tests kept, new extension/MIME tests
+- [x] File comparison engine (`src/core/diff.ts`): metadata, permissions, components, classes and changed classes, methods, strings, native libraries; sorted set diffs, caps and `truncated` flags; `totalChanges`; `tests/diff.test.ts`
+
+### Workbench UI
+- [x] Decompiler improvements shown in Code view: `describe()` folds to one concatenation, `parseAmount()` temp inlined, `isStrong()` shows `true`/`false`
+- [x] In-app settings (`src/core/settings.ts`, `src/ui/settings-context.tsx`, `src/ui/SettingsDialog.tsx`): touch sound, haptics, animations, accent colour (blue/teal/violet/green), language (device/TR/EN); `applyAppearance` sets `data-motion` and `--accent*`; `html[data-motion="off"]` CSS; `tests/settings.test.ts`
+- [x] Report dialog (`src/ui/ReportDialog.tsx`, `src/i18n/messages/report.ts`, `src/styles-report.css`): format radio group, export button, status toast, Escape/backdrop close
+- [x] Compare tab (`src/ui/CompareView.tsx`, `src/i18n/messages/compare.ts`, `src/styles-compare.css`): second file picker in the `…` menu (`fileSource` + `analyzeSource`), A/B swap, collapsible sections, truncated notes, identical state, responsive at 360 px
+- [x] Split APK overview panel (`SplitsPanel` in `src/ui/ApkExtras.tsx`): role, size, DEX and native library counts, warnings, base file note; horizontally scrollable table on narrow screens
+- [x] Motion/touch helpers respect settings: `setMotionEnabled`, `setTouchFeedbackOptions`, `touchFeedback(sound, haptic)`; `tests/motion-feedback.test.ts` updated
+
+### Android app
+- [x] `MainActivity.Bridge.touchFeedback(sound, haptic)` runs haptic and/or sound only when requested and allowed by the system switches
+- [x] `MainActivity.Bridge.loadSettings()` / `saveSettings(json)` persist `filesDir/settings.json` (16 KiB cap, tmp+rename with `.bak` restore)
+- [x] `startTextExport` keeps `.txt/.md/.json/.html` and selects `text/plain`, `text/markdown`, `application/json` or `text/html`
+- [ ] Verify settings persistence, sound/haptic switches, SAF report export, split APK and compare flows on a physical device
+
+### Repository
+- [x] Version `0.9.0-alpha`, versionCode 21; no new dependency, permission or network destination
+- [x] Unit tests (25 files, 161 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; preview-browser smoke (settings, report download, compare identical/diff, split panel, decompiler output)
+- [ ] Pushed through the GitHub integration (CI result pending)
+- [ ] Published `v0.9.0-alpha` release with `SmaliAtlas-debug.apk` (pending)
+- [ ] Install and test on a physical device
+
 ## Later
 - Richer decompiler structuring and type recovery
-- Split APK support
+- More split metadata (feature delivery modules, density/language filters, split selection)
 - Release signing, reproducible builds, F-Droid / GitHub release packaging
