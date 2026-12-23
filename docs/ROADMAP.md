@@ -500,6 +500,8 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Version `0.10.1-beta`, versionCode 24; no new dependency, permission or network destination
 - [x] Unit tests (27 files, 186 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; local `dist/index.html` 6,067,506 bytes (SHA-256 `af5b53e6…1a03`), local APK 3,471,751 bytes (SHA-256 `da3b54d9…5700`, default debug key, versionCode 24 / `0.10.1-beta`, embedded web matches)
+- [x] Pushed through the GitHub integration: sync workflow run `51441434863` applied the payload (main `89c26449`; cleanup commit `1bbbebcb`; applied tree compared identical to local for all 14 changed files); CI run `51441540932` (head `1bbbebcb`) passed web (186 tests, build) + android; artifacts verified (web `index.html` 6,067,545 bytes, SHA-256 `f251a310…9f65`; APK 3,471,775 bytes, SHA-256 `a8459648…c042`, update cert `dcc2a148…0a24`)
+- [x] Published `v0.10.1-beta` as a full release ([v0.10.1-beta](https://github.com/ashdjah/smaliatlas/releases/tag/v0.10.1-beta), release id `495255085`, tag commit `1bbbebcb`, marked latest); `Release APK` run `51442024878` attached `SmaliAtlas-debug.apk` (asset id `930555873`, 3,471,775 bytes, SHA-256 `a8459648…c042`), byte-identical to the CI APK; no other asset
 - [ ] Preview-browser smoke for the richer summary card (not run: preview browser blocked by administrator)
 - [ ] Install and test on a physical device
 
