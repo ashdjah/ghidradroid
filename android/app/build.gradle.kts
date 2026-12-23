@@ -13,8 +13,8 @@ android {
         applicationId = "com.smaliatlas.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.9.5-alpha"
+        versionCode = 23
+        versionName = "0.10.0-beta"
     }
 
     signingConfigs {

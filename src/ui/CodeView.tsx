@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowUpRight, Binary, Check, Code2, Copy, CornerDownRight, Download, ExternalLink, Info, Link2, Loader2,
+  ArrowUpRight, Binary, Check, ChevronDown, Code2, Copy, CornerDownRight, Download, ExternalLink, Info, Link2, Loader2,
   MoveRight, Sparkles, SquareFunction, Workflow,
 } from 'lucide-react';
 import {
@@ -16,8 +16,11 @@ import {
 import { elfVaddrToOffset, type ElfFunction } from '../core/elf';
 import { exportTextFile } from '../core/export-text';
 import { buildElfCfg, elfPseudoCode, type ElfCfgTermKind } from '../core/elf-cfg';
+import {
+  summarizeMethod, type ActionCategory, type MethodSummary, type SummaryCall,
+} from '../core/method-summary';
 import type { ArchKey } from '../core/capstone';
-import { useI18n } from '../i18n';
+import { useI18n, type MessageKey } from '../i18n';
 import RawDisasm from './RawDisasm';
 
 interface Props {
@@ -481,6 +484,112 @@ function XrefPanel({ project, callers, outgoing, onSelectKey, onOpenString, mode
   );
 }
 
+const ACTION_KEYS: Record<ActionCategory, MessageKey> = {
+  webview: 'code.action.webview',
+  network: 'code.action.network',
+  fileRead: 'code.action.fileRead',
+  fileWrite: 'code.action.fileWrite',
+  prefs: 'code.action.prefs',
+  database: 'code.action.database',
+  crypto: 'code.action.crypto',
+  reflection: 'code.action.reflection',
+  shell: 'code.action.shell',
+  deviceId: 'code.action.deviceId',
+  location: 'code.action.location',
+  clipboard: 'code.action.clipboard',
+  logging: 'code.action.logging',
+  intent: 'code.action.intent',
+  threading: 'code.action.threading',
+  serialization: 'code.action.serialization',
+  native: 'code.action.native',
+  ui: 'code.action.ui',
+  convert: 'code.action.convert',
+  text: 'code.action.text',
+  collection: 'code.action.collection',
+  time: 'code.action.time',
+};
+
+function compactList(values: string[], limit: number): string {
+  if (values.length <= limit) return values.join(' · ');
+  return `${values.slice(0, limit).join(' · ')} +${values.length - limit}`;
+}
+
+function formatCallList(calls: SummaryCall[]): string {
+  return compactList(calls.map((c) => (c.count > 1 ? `${c.label} ×${c.count}` : c.label)), 4);
+}
+
+function snippet(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+export function MethodSummaryCard({ summary }: { summary: MethodSummary }) {
+  const { t, locale } = useI18n();
+  const phrases = summary.categories.slice(0, 6).map((category) => t(ACTION_KEYS[category]));
+  const actions = phrases.length <= 1
+    ? (phrases[0] ?? '')
+    : `${phrases.slice(0, -1).join(', ')}${locale === 'tr' ? ' ve ' : ' and '}${phrases[phrases.length - 1]}`;
+
+  let lead: string;
+  if (summary.categories.length > 0) {
+    if (summary.kind === 'constructor') lead = t('code.summary.leadCtorActions', { className: summary.className, actions });
+    else if (summary.kind === 'static-init') lead = t('code.summary.leadStaticActions', { actions });
+    else lead = t('code.summary.leadActions', { actions });
+  } else if (summary.kind === 'constructor') {
+    lead = t('code.summary.leadCtor', { className: summary.className });
+  } else if (summary.kind === 'static-init') {
+    lead = t('code.summary.leadStatic');
+  } else {
+    lead = t('code.summary.leadFallback');
+  }
+
+  const returns = summary.returnType === 'void'
+    ? t('code.summary.returnVoid')
+    : summary.returnPoints === 1 && summary.returnValues.length === 1
+      ? t('code.summary.returnExpr', { type: summary.returnType, expr: summary.returnValues[0] })
+      : summary.returnPoints > 0
+        ? t('code.summary.returnTypeCount', { type: summary.returnType, count: summary.returnPoints })
+        : t('code.summary.returnTypeNone', { type: summary.returnType });
+
+  const flowParts: string[] = [];
+  if (summary.branches > 0) flowParts.push(`if ×${summary.branches}`);
+  if (summary.loops > 0) flowParts.push(`while ×${summary.loops}`);
+  if (summary.switches > 0) flowParts.push(`switch ×${summary.switches}`);
+  if (summary.handlers > 0) flowParts.push(`catch ×${summary.handlers}`);
+  if (summary.throws > 0) flowParts.push(`throw ×${summary.throws}`);
+  if (summary.returnPoints > 0) flowParts.push(`return ×${summary.returnPoints}`);
+  const flow = flowParts.length > 0 ? flowParts.join(' · ') : t('code.summary.flowLinear');
+
+  const usesApi = summary.apiCalls.length > 0;
+  const calls = usesApi ? summary.apiCalls : summary.projectCalls;
+  const callLabel = usesApi ? t('code.summary.factApi') : t('code.summary.factCalls');
+  const fields = compactList(summary.fields.map((field) => field.label), 4);
+  const unusedParams = compactList(
+    summary.params.filter((param) => !param.used).map((param) => `${param.type} ${param.name}`), 3,
+  );
+  const literals = compactList(summary.literals.map((literal) => `"${snippet(literal, 28)}"`), 3);
+
+  return (
+    <details className="method-summary" open>
+      <summary className="method-summary-head">
+        <Sparkles size={13} />
+        <span>{t('code.summary.title')}</span>
+        <span className="method-summary-tag">{t('code.summary.tag')}</span>
+        <ChevronDown size={14} className="method-summary-chev" />
+      </summary>
+      <p className="method-summary-lead">{lead}</p>
+      <dl className="method-summary-facts">
+        <div><dt>{t('code.summary.factReturns')}</dt><dd className="mono">{returns}</dd></div>
+        <div><dt>{t('code.summary.factFlow')}</dt><dd className="mono">{flow}</dd></div>
+        {calls.length > 0 && <div><dt>{callLabel}</dt><dd className="mono">{formatCallList(calls)}</dd></div>}
+        {fields && <div><dt>{t('code.summary.factFields')}</dt><dd className="mono">{fields}</dd></div>}
+        {unusedParams && <div><dt>{t('code.summary.factUnusedParams')}</dt><dd className="mono">{unusedParams}</dd></div>}
+        {literals && <div><dt>{t('code.summary.factLiterals')}</dt><dd className="mono">{literals}</dd></div>}
+      </dl>
+      <p className="method-summary-note">{t('code.summary.note')}</p>
+    </details>
+  );
+}
+
 function MethodCode({ project, info, onSelectKey, onOpenString }: {
   project: Project; info: MethodInfo; onSelectKey: (key: string) => void; onOpenString: (text: string) => void;
 }) {
@@ -492,6 +601,10 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
   const code = useMemo(() => getMethodCode(dex, info.method), [dex, info.method]);
   const blocks = useMemo(() => (tab === 'cfg' && code ? computeCfg(code) : []), [tab, code]);
   const flags = accessFlagNames(info.method.access, 'method').filter((f) => f !== 'constructor');
+  const summary = useMemo(() => {
+    if (!info.hasCode) return null;
+    return summarizeMethod(dex, info.method, decomp, project.xrefs.byFrom.get(info.key) ?? []);
+  }, [dex, info.method, decomp, info.hasCode, info.key, project.xrefs]);
 
   const plainDecomp = useMemo(
     () => [decomp.signature, ...decomp.lines.map((l) => `${'  '.repeat(l.depth)}${l.text}`)].join('\n'),
@@ -557,6 +670,7 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
         <div className="code-main">
           {tab === 'decompiler' && (
             <div className="code-scroll">
+              {summary && <MethodSummaryCard key={info.key} summary={summary} />}
               {decomp.warnings.length > 0 && (
                 <div className="code-note"><Info size={13} /> {decomp.warnings.join(' ')}</div>
               )}

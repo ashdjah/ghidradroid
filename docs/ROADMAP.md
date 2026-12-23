@@ -1,4 +1,4 @@
-# Roadmap (Alpha)
+# Roadmap (Beta)
 
 This file tracks what exists and what is still missing. Items are checked only when they are implemented and verified.
 
@@ -483,6 +483,22 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [ ] Preview-browser smoke for the manifest warning UI (not run: preview browser blocked by administrator)
 - [x] Pushed through the GitHub integration: Docs sync run `51376013284` applied the sync payload (main `c2626891`, applied tree compared identical to local); CI run `51376223775` (head `c55e45c6`) passed web + android; artifacts verified (web `index.html` 5,991,298 bytes, SHA-256 `84d549a5…8fa0`; APK 3,444,019 bytes, SHA-256 `d2ee72a0…f650`, update cert `dcc2a148…0a24`)
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
+- [ ] Install and test on a physical device
+
+## v0.10.0-beta — Metot davranış özeti ("Ne yapar?")
+
+### Analysis
+- [x] Method behavior summary (`src/core/method-summary.ts`): `classifyCall` maps API references to 22 coarse behavior categories; `summarizeMethod` derives category ranking, API/project calls, field accesses, return type/points/values, flow counts (branches, loops, switches, throws, handlers), string literals and used/unused parameter registers from bytecode xrefs, `defUse` register reads and decompiled code shape
+
+### UI
+- [x] `MethodSummaryCard` (`src/ui/CodeView.tsx`, styles in `src/styles-code.css`, TR/EN strings in `src/i18n/messages/code.ts`): collapsible, open-by-default "Ne yapar? / What it does" card above the decompiled code on the decompiler tab for DEX methods with code; "Sezgisel / Heuristic" tag and note; return, flow, API/call, field, unused-parameter and literal rows; hidden for ELF functions and methods without code
+- [x] `tests/method-summary.test.ts` (7 tests: call classification, demo method summaries, parameter-register use, TR/EN card render, constructor lead)
+
+### Repository
+- [x] Version `0.10.0-beta`, versionCode 23; no new dependency, permission or network destination
+- [x] Unit tests (27 files, 174 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; local `dist/index.html` 6,010,410 bytes (SHA-256 `379e3bcd…eb82`), local APK 3,451,275 bytes (SHA-256 `6b5f6471…e8f`, default debug key, versionCode 23 / `0.10.0-beta`, embedded web matches)
+- [ ] Preview-browser smoke for the summary card (not run: preview browser blocked by administrator)
+- [ ] Push through the GitHub integration, CI, release and artifact verification (to be filled after publish)
 - [ ] Install and test on a physical device
 
 ## Later
