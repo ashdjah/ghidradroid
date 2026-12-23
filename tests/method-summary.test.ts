@@ -9,8 +9,12 @@ import {
 } from '../src/core/dex';
 import { decompileMethod, type DecompileResult } from '../src/core/decompiler';
 import {
-  classifyCall, summarizeMethod, type MethodSummary, type SummaryXref,
+  classifyCall, findEncodedStrings, summarizeMethod, type MethodSummary, type SummaryXref,
 } from '../src/core/method-summary';
+import {
+  BEHAVIOR_RULES, emptyBehaviorContext, evaluateRules, summaryCallFact, summaryFieldFact,
+  type BehaviorContext,
+} from '../src/core/method-summary-rules';
 import { I18nProvider, setLocale } from '../src/i18n';
 import { MethodSummaryCard } from '../src/ui/CodeView';
 
@@ -42,6 +46,46 @@ function xrefsFor(method: DexMethod): SummaryXref[] {
 function summaryFor(name: string) {
   const method = dex.methods.find((m) => m.name === name)!;
   return summarizeMethod(dex, method, decompileMethod(dex, method), xrefsFor(method));
+}
+
+interface ContextPatch {
+  refs?: string[];
+  fieldRefs?: string[];
+  strings?: string[];
+  methodName?: string;
+  className?: string;
+  loops?: number;
+  mnemonics?: string[];
+  returnType?: string;
+}
+
+function contextWith(patch: ContextPatch): BehaviorContext {
+  const calls = (patch.refs ?? []).flatMap((ref) => {
+    const fact = summaryCallFact(ref, methodLabelFromRef(ref));
+    return fact ? [fact] : [];
+  });
+  const fields = (patch.fieldRefs ?? []).flatMap((ref) => {
+    const parsed = parseFieldRef(ref);
+    const label = parsed ? `${shortClass(parsed.classType)}.${parsed.name}` : ref;
+    const fact = summaryFieldFact(ref, label);
+    return fact ? [fact] : [];
+  });
+  const strings = patch.strings ?? [];
+  return emptyBehaviorContext({
+    methodName: patch.methodName ?? 'run',
+    className: patch.className ?? 'com.example.Test',
+    calls,
+    fields,
+    strings,
+    encodedStrings: findEncodedStrings(strings),
+    loops: patch.loops ?? 0,
+    mnemonics: new Set(patch.mnemonics ?? []),
+    returnType: patch.returnType ?? 'void',
+  });
+}
+
+function ruleIds(ctx: BehaviorContext): string[] {
+  return evaluateRules(ctx).map((hit) => hit.rule.id);
 }
 
 describe('method behavior summary', () => {
@@ -194,6 +238,7 @@ describe('method behavior summary', () => {
       kind: 'method',
       className: 'p0',
       categories: ['text', 'collection'],
+      signals: [],
       apiCalls: [
         { label: 'String.equals', count: 1, category: 'text' },
         { label: 'List.isEmpty', count: 2, category: 'collection' },
@@ -240,6 +285,7 @@ describe('method behavior summary', () => {
       kind: 'constructor',
       className: 'Vault',
       categories: [],
+      signals: [],
       apiCalls: [],
       projectCalls: [],
       fields: [],
@@ -260,5 +306,372 @@ describe('method behavior summary', () => {
     );
     expect(html).toContain('Yeni bir Vault nesnesi oluşturur.');
     expect(html).toContain('düz akış');
+  });
+
+  it('keeps benign demo methods free of behavior signals', () => {
+    for (const name of ['parseAmount', 'factorial', 'describe', 'join', 'checksum', 'isStrong', 'deposit', 'withdraw', 'add']) {
+      expect(summaryFor(name).signals, name).toEqual([]);
+    }
+  });
+
+  it('knowledge base has unique ids, bilingual text and no match on an empty context', () => {
+    expect(BEHAVIOR_RULES.length).toBeGreaterThanOrEqual(55);
+    const ids = BEHAVIOR_RULES.map((rule) => rule.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const rule of BEHAVIOR_RULES) {
+      expect(rule.title.tr.length, rule.id).toBeGreaterThan(3);
+      expect(rule.title.en.length, rule.id).toBeGreaterThan(3);
+      expect(rule.detail.tr.length, rule.id).toBeGreaterThan(20);
+      expect(rule.detail.en.length, rule.id).toBeGreaterThan(20);
+    }
+    expect(evaluateRules(emptyBehaviorContext())).toEqual([]);
+  });
+
+  it('detects runtime code loading, dynamic reflection and suspicious names', () => {
+    const ctx = contextWith({
+      methodName: 'inject',
+      className: 'com.example.Loader',
+      refs: [
+        'Ldalvik/system/DexClassLoader;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;)V',
+        'Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;',
+        'Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;',
+        'Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;',
+      ],
+      strings: ['https://example.test/payload.dex'],
+    });
+    const hits = evaluateRules(ctx);
+    const ids = hits.map((hit) => hit.rule.id);
+    expect(ids).toEqual(expect.arrayContaining(['dynamic-code', 'dynamic-reflection', 'suspicious-name']));
+    expect(ids).not.toContain('reflection-api');
+    const dynamic = hits.find((hit) => hit.rule.id === 'dynamic-code')!;
+    expect(dynamic.rule.severity).toBe('high');
+    expect(dynamic.rule.covers).toContain('reflection');
+    expect(dynamic.evidence).toContain('DexClassLoader(String, String, String, ClassLoader)');
+    expect(hits[0].rule.severity).toBe('high');
+    expect(hits.find((hit) => hit.rule.id === 'suspicious-name')?.evidence).toContain('inject');
+  });
+
+  it('detects in-memory DEX loading, DexFile loading and class loader surgery', () => {
+    expect(ruleIds(contextWith({
+      refs: ['Ldalvik/system/InMemoryDexClassLoader;-><init>(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V'],
+    }))).toContain('in-memory-dex');
+    expect(ruleIds(contextWith({
+      refs: ['Ldalvik/system/DexFile;->loadDex(Ljava/lang/String;Ljava/lang/String;I)Ldalvik/system/DexFile;'],
+    }))).toContain('dex-file-load');
+    expect(ruleIds(contextWith({ strings: ['pathList', 'dexElements'] }))).toContain('class-loader-surgery');
+  });
+
+  it('detects accessibility abuse, overlay phishing and screen capture', () => {
+    const a11y = contextWith({
+      refs: [
+        'Landroid/accessibilityservice/AccessibilityService;->getRootInActiveWindow()Landroid/view/accessibility/AccessibilityNodeInfo;',
+        'Landroid/view/accessibility/AccessibilityNodeInfo;->getText()Ljava/lang/CharSequence;',
+        'Landroid/view/accessibility/AccessibilityNodeInfo;->isPassword()Z',
+        'Landroid/accessibilityservice/AccessibilityService;->dispatchGesture(Landroid/accessibilityservice/GestureDescription;Landroid/accessibilityservice/AccessibilityService$GestureResultCallback;Landroid/os/Handler;)Z',
+      ],
+    });
+    expect(ruleIds(a11y)).toEqual(expect.arrayContaining(['accessibility-service', 'accessibility-keylog', 'accessibility-gesture']));
+
+    const overlay = contextWith({
+      refs: [
+        'Landroid/view/WindowManager;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V',
+        'Landroid/view/WindowManager$LayoutParams;-><init>(IIIII)V',
+        'Landroid/webkit/WebView;->loadUrl(Ljava/lang/String;)V',
+      ],
+    });
+    expect(ruleIds(overlay)).toContain('phishing-overlay');
+    expect(ruleIds(overlay)).not.toContain('overlay');
+
+    const capture = contextWith({
+      refs: [
+        'Landroid/media/projection/MediaProjectionManager;->createScreenCaptureIntent()Landroid/content/Intent;',
+        'Landroid/media/projection/MediaProjection;->createVirtualDisplay(Ljava/lang/String;IIIIILandroid/view/Surface;Landroid/hardware/display/VirtualDisplay$Callback;Landroid/os/Handler;)Landroid/hardware/display/VirtualDisplay;',
+      ],
+    });
+    expect(ruleIds(capture)).toContain('screen-capture');
+  });
+
+  it('detects messaging, notification, device admin, install and exfiltration patterns', () => {
+    const sms = contextWith({
+      refs: [
+        'Landroid/telephony/SmsManager;->sendTextMessage(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/app/PendingIntent;Landroid/app/PendingIntent;)V',
+        'Landroid/telephony/SmsMessage;->createFromPdu([BLjava/lang/String;)Landroid/telephony/SmsMessage;',
+        'Landroid/content/ContentResolver;->query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;',
+        'Ljava/net/HttpURLConnection;->getInputStream()Ljava/io/InputStream;',
+      ],
+      strings: ['content://sms/inbox'],
+    });
+    expect(ruleIds(sms)).toEqual(expect.arrayContaining(['sms-send', 'sms-read', 'exfil-chain']));
+
+    expect(ruleIds(contextWith({
+      refs: [
+        'Landroid/service/notification/NotificationListenerService;->onNotificationPosted(Landroid/service/notification/StatusBarNotification;)V',
+        'Landroid/service/notification/NotificationListenerService;->cancelNotification(Ljava/lang/String;)V',
+      ],
+    }))).toContain('notification-listener');
+
+    expect(ruleIds(contextWith({
+      refs: [
+        'Landroid/app/admin/DevicePolicyManager;->lockNow()V',
+        'Landroid/app/admin/DevicePolicyManager;->resetPassword(Ljava/lang/String;)Z',
+      ],
+    }))).toContain('device-admin');
+
+    expect(ruleIds(contextWith({
+      refs: ['Landroid/content/pm/PackageInstaller;->createSession(Landroid/content/pm/PackageInstaller$SessionParams;)I'],
+    }))).toContain('install-apk');
+  });
+
+  it('detects ransomware, shell, hidden APIs, hooks, anti-debug and string decryption', () => {
+    const ransom = ruleIds(contextWith({
+      refs: [
+        'Ljavax/crypto/Cipher;->getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;',
+        'Ljavax/crypto/Cipher;->doFinal([B)[B',
+        'Ljava/io/File;->listFiles()[Ljava/io/File;',
+        'Ljava/io/File;->delete()Z',
+      ],
+    }));
+    expect(ransom).toContain('ransomware');
+
+    const shell = ruleIds(contextWith({
+      refs: ['Ljava/lang/Runtime;->exec(Ljava/lang/String;)Ljava/lang/Process;'],
+      strings: ['/system/bin/su'],
+    }));
+    expect(shell).toEqual(expect.arrayContaining(['shell-exec', 'root-check']));
+
+    const hidden = ruleIds(contextWith({
+      refs: [
+        'Ldalvik/system/VMRuntime;->setHiddenApiExemptions([Ljava/lang/String;)V',
+        'Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;',
+      ],
+    }));
+    expect(hidden).toEqual(expect.arrayContaining(['hidden-api', 'dynamic-reflection']));
+    expect(hidden).not.toContain('reflection-api');
+
+    expect(ruleIds(contextWith({
+      refs: ['Ljava/lang/reflect/Proxy;->newProxyInstance(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;'],
+    }))).toContain('proxy-hook');
+
+    const frida = ruleIds(contextWith({
+      refs: ['Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V'],
+      strings: ['frida-gadget', 'de.robv.android.xposed.XposedBridge'],
+    }));
+    expect(frida).toEqual(expect.arrayContaining(['frida-load', 'hook-detect', 'hook-framework']));
+    expect(frida).not.toContain('native-load');
+
+    expect(ruleIds(contextWith({
+      refs: ['Landroid/os/Debug;->isDebuggerConnected()Z'],
+      strings: ['/proc/self/status'],
+    }))).toContain('anti-debug');
+
+    const decrypt = ruleIds(contextWith({
+      refs: [
+        'Landroid/util/Base64;->decode(Ljava/lang/String;I)[B',
+        'Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+        'Ljava/lang/String;-><init>([BLjava/lang/String;)V',
+      ],
+      loops: 1,
+      mnemonics: ['aget-byte', 'xor-int/lit8', 'aput-byte'],
+      returnType: 'String',
+    }));
+    expect(decrypt).toContain('string-decrypt');
+  });
+
+  it('does not flag benign API combinations (false-positive guards)', () => {
+    const hashAndWrite = ruleIds(contextWith({
+      refs: [
+        'Ljava/security/MessageDigest;->getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;',
+        'Landroid/content/Context;->openFileOutput(Ljava/lang/String;I)Ljava/io/FileOutputStream;',
+      ],
+    }));
+    expect(hashAndWrite).not.toContain('ransomware');
+
+    const hashAndDelete = ruleIds(contextWith({
+      refs: [
+        'Ljava/security/MessageDigest;->getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;',
+        'Ljava/io/File;->delete()Z',
+      ],
+    }));
+    expect(hashAndDelete).not.toContain('ransomware');
+
+    const cipherAndWrite = ruleIds(contextWith({
+      refs: [
+        'Ljavax/crypto/Cipher;->getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;',
+        'Ljavax/crypto/Cipher;->doFinal([B)[B',
+        'Landroid/content/Context;->openFileOutput(Ljava/lang/String;I)Ljava/io/FileOutputStream;',
+      ],
+    }));
+    expect(cipherAndWrite).not.toContain('ransomware');
+
+    expect(ruleIds(contextWith({ refs: ['Landroidx/fragment/app/FragmentTransaction;->commit()I'] }))).not.toContain('install-apk');
+    expect(ruleIds(contextWith({ refs: ['Landroidx/core/content/FileProvider;->getUriForFile(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;'] }))).not.toContain('install-apk');
+    expect(ruleIds(contextWith({ refs: ['Landroid/view/accessibility/AccessibilityManager;->addAccessibilityStateChangeListener(Landroid/view/accessibility/AccessibilityManager$AccessibilityStateChangeListener;)Z'] }))).not.toContain('accessibility-service');
+
+    const simAndNetwork = ruleIds(contextWith({
+      refs: [
+        'Landroid/telephony/TelephonyManager;->getSimOperator()Ljava/lang/String;',
+        'Ljava/net/URL;->openConnection()Ljava/net/URLConnection;',
+      ],
+    }));
+    expect(simAndNetwork).not.toContain('exfil-chain');
+
+    const settingsAndNetwork = ruleIds(contextWith({
+      refs: [
+        'Landroid/provider/Settings$Secure;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;',
+        'Ljava/net/URL;->openConnection()Ljava/net/URLConnection;',
+      ],
+    }));
+    expect(settingsAndNetwork).not.toContain('exfil-chain');
+
+    const androidIdAndNetwork = ruleIds(contextWith({
+      refs: [
+        'Landroid/provider/Settings$Secure;->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;',
+        'Ljava/net/URL;->openConnection()Ljava/net/URLConnection;',
+      ],
+      strings: ['android_id'],
+    }));
+    expect(androidIdAndNetwork).toContain('exfil-chain');
+
+    const refAndBareDecode = ruleIds(contextWith({
+      refs: [
+        'Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;',
+        'Landroid/util/Base64;->decode(Ljava/lang/String;I)[B',
+      ],
+    }));
+    expect(refAndBareDecode).not.toContain('dynamic-reflection');
+
+    const refAndDecodeLoop = ruleIds(contextWith({
+      refs: [
+        'Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;',
+        'Landroid/util/Base64;->decode(Ljava/lang/String;I)[B',
+        'Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+      ],
+      loops: 1,
+    }));
+    expect(refAndDecodeLoop).toContain('dynamic-reflection');
+
+    expect(ruleIds(contextWith({ className: 'com.example.WebhookClient', methodName: 'send' }))).not.toContain('suspicious-name');
+    expect(ruleIds(contextWith({ className: 'com.example.Loader', methodName: 'injectPayload' }))).toContain('suspicious-name');
+  });
+
+  it('shows the decoded preview for encoded literals in rule evidence', () => {
+    const hits = evaluateRules(contextWith({ strings: ['c2VjcmV0IHBheWxvYWQ='] }));
+    expect(hits.find((hit) => hit.rule.id === 'encoded-strings')?.evidence[0]).toContain('→ "secret payload"');
+  });
+
+  it('finds base64 and hex text literals but ignores hashes and identifiers', () => {
+    const encoded = findEncodedStrings([
+      'c2VjcmV0IHBheWxvYWQ=',
+      '68747470733a2f2f6578616d706c652e636f6d',
+      'a'.repeat(64),
+      'com.example.some.LongClassNameIdentifier',
+    ]);
+    expect(encoded).toEqual(['c2VjcmV0IHBheWxvYWQ=', '68747470733a2f2f6578616d706c652e636f6d']);
+  });
+
+  it('builds signals from bytecode shape, literals and xrefs in summarizeMethod', () => {
+    const template = dex.methods.find((m) => m.name === 'factorial')!;
+    const code: DexCode = {
+      registersSize: 4, insSize: 1, outsSize: 0, triesSize: 0, debugInfoOff: 0,
+      units: new Uint16Array(0),
+      insns: [
+        { pc: 0, addr: 0, opcode: 0x48, mnemonic: 'aget-byte', format: '23x', size: 1, regs: [] },
+        { pc: 2, addr: 4, opcode: 0xd7, mnemonic: 'xor-int/lit8', format: '22b', size: 1, regs: [] },
+        { pc: 4, addr: 8, opcode: 0x4c, mnemonic: 'aput-byte', format: '23x', size: 1, regs: [] },
+        { pc: 6, addr: 12, opcode: 0x0e, mnemonic: 'return-void', format: '10x', size: 1, regs: [] },
+      ],
+      tries: [], lines: [],
+    };
+    const method: DexMethod = {
+      ...template, name: 'inject', classType: 'Lcom/example/Loader;',
+      proto: { ...template.proto, params: ['Ljava/lang/String;'], returnType: 'Ljava/lang/String;' },
+      isStatic: true, codeOff: 1, codeLoaded: true, code,
+    };
+    const result: DecompileResult = {
+      className: 'com.example.Loader', methodName: 'inject', signature: 'static String inject(String p0)',
+      lines: [
+        { text: 'for (int i = 0; i < p0.length(); i++) {', kind: 'code', depth: 0, links: [] },
+        { text: 'byte[] b = Base64.decode(p0, 0);', kind: 'code', depth: 1, links: [] },
+        { text: 'sb.append(b[i] ^ 0x5a);', kind: 'code', depth: 1, links: [] },
+        { text: '}', kind: 'code', depth: 0, links: [] },
+        { text: 'String s = "c2VjcmV0IHBheWxvYWQ=";', kind: 'code', depth: 0, links: [] },
+        { text: 'return sb.toString();', kind: 'code', depth: 0, links: [] },
+      ],
+      warnings: [],
+    };
+    const call = (ref: string): SummaryXref => ({ kind: 'call', targetKey: ref, targetLabel: methodLabelFromRef(ref) });
+    const xrefs: SummaryXref[] = [
+      call('Ldalvik/system/DexClassLoader;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;)V'),
+      call('Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;'),
+      call('Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;'),
+      call('Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;'),
+      call('Landroid/util/Base64;->decode(Ljava/lang/String;I)[B'),
+      call('Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;'),
+      { kind: 'string', targetKey: 'https://example.test/payload.dex', targetLabel: 'https://example.test/payload.dex' },
+    ];
+    const summary = summarizeMethod(dex, method, result, xrefs);
+    const ids = summary.signals.map((signal) => signal.id);
+    expect(ids).toEqual(expect.arrayContaining(['dynamic-code', 'dynamic-reflection', 'string-decrypt', 'encoded-strings', 'suspicious-name']));
+    expect(summary.categories).toContain('reflection');
+    expect(summary.signals[0].severity).toBe('high');
+    expect(summary.signals.find((signal) => signal.id === 'dynamic-code')?.covers).toContain('reflection');
+    expect(summary.signals.find((signal) => signal.id === 'string-decrypt')?.evidence).toEqual(
+      expect.arrayContaining(['Base64.decode(String, int)', 'XOR (loop)']),
+    );
+    expect(summary.literals).toContain('c2VjcmV0IHBheWxvYWQ=');
+    expect(summary.returnType).toBe('String');
+  });
+
+  it('renders signal badges, titles, explanations, evidence and hides covered categories', () => {
+    const summary: MethodSummary = {
+      kind: 'method',
+      className: 'Loader',
+      categories: ['reflection', 'network'],
+      signals: [
+        {
+          id: 'dynamic-code',
+          severity: 'high',
+          title: { tr: 'Çalışma anında kod yükleyebilir (DEX/APK/JAR)', en: 'Can load code at runtime (DEX/APK/JAR)' },
+          detail: { tr: 'DexClassLoader kullanır.', en: 'Uses DexClassLoader.' },
+          covers: ['reflection'],
+          evidence: ['DexClassLoader(String, String, String, ClassLoader)'],
+        },
+      ],
+      apiCalls: [
+        { label: 'DexClassLoader(String, String, String, ClassLoader)', count: 1, category: 'reflection' },
+        { label: 'URL.openConnection()', count: 1, category: 'network' },
+      ],
+      projectCalls: [],
+      fields: [],
+      params: [],
+      literals: [],
+      returnType: 'void',
+      returnPoints: 0,
+      returnValues: [],
+      branches: 0,
+      loops: 0,
+      switches: 0,
+      throws: 0,
+      handlers: 0,
+      hasCode: true,
+    };
+    const htmlFor = (locale: 'tr' | 'en') => renderToStaticMarkup(
+      createElement(I18nProvider, { locale, children: createElement(MethodSummaryCard, { summary }) }),
+    );
+    const tr = htmlFor('tr');
+    expect(tr).toContain('Yüksek risk');
+    expect(tr).toContain('Bu metotta yüksek riskli 1 kalıp var: Çalışma anında kod yükleyebilir (DEX/APK/JAR).');
+    expect(tr).toContain('DexClassLoader kullanır.');
+    expect(tr).toContain('DexClassLoader(String, String, String, ClassLoader)');
+    expect(tr).toContain('Ayrıca');
+    expect(tr).toContain('ağ isteği yapar');
+    expect(tr).not.toContain('yansıma veya dinamik kod kullanır');
+
+    const en = htmlFor('en');
+    expect(en).toContain('High risk');
+    expect(en).toContain('High-risk patterns in this method: Can load code at runtime (DEX/APK/JAR).');
+    expect(en).toContain('Uses DexClassLoader.');
+    expect(en).toContain('Also');
+    expect(en).toContain('makes network requests');
   });
 });

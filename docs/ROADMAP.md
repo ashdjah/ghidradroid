@@ -485,6 +485,24 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.10.1-beta — Metot davranış dağarcığı ("Ne yapar?")
+
+### Analysis
+- [x] Original bilingual heuristic knowledge base (`src/core/method-summary-rules.ts`, 58 rules, severity high/suspicious/caution) evaluated over a `BehaviorContext` built from DEX calls, field facts, string-pool references, decompiled literals, encoded strings, control-flow counts and bytecode mnemonics: code loading/injection (`DexClassLoader`, `InMemoryDexClassLoader`, `DexFile`, loader surgery, asset unpack, cross-package code), reflection/dynamic proxies, hidden-API bypass, hooking (Frida/Xposed/Substrate), accessibility/keylogging/gesture injection, overlay/WebView phishing, screen capture, SMS/notification/device admin/install, ransomware, VPN/NFC/camera/microphone/location, identifiers/apps/clipboard/contacts/call log/accounts/storage/file delete, anti-debug/root/emulator, hidden components, persistence, C2 (Telegram/Tor/DoH/MQTT/direct IP), exfiltration chains, string decryption, encoded literals and suspicious names; rules carry `covers` so generic action categories already explained are hidden from the "Also" line
+- [x] Research sources and rule families documented in `docs/METHOD_SUMMARY_KNOWLEDGE.md` (Quark-Engine rules, MobSF, APKiD, capa, MITRE ATT&CK Mobile, OWASP MASTG, Android docs, Wikipedia Mobile malware, vendor research); no third-party rule text, engine or signature database used
+- [x] `findEncodedStrings` flags only Base64 (≥16 chars) or hex (≥24 chars) literals that decode to mostly printable text (ratio ≥0.8); hashes and identifiers ignored; the `encoded-strings` evidence shows a decoded text preview next to the literal
+- [x] Precision guards: hash + file write/delete is not ransomware (requires a real cipher operation and a destructive/list file operation); install rule only matches `PackageInstaller`/`PackageManager.getPackageArchiveInfo`/install strings (optional `FileProvider` evidence); `AccessibilityManager` calls excluded from the accessibility service rule; exfiltration sensitive-data set restricted to identifier/cell/SMS/account/location/clipboard/contacts/call-log/installed-apps APIs and `Settings.Secure.getString` only with an `android_id` string; dynamic reflection requires a decode/loop/string-build combination; suspicious-name matching splits identifiers on camelCase/word boundaries (`WebhookClient` does not match `hook`); generic rules suppressed when a specific rule already explains the same behavior (`frida-load` → `native-load`, `phishing-overlay` → `overlay`, `dynamic-reflection`/`proxy-hook`/`hidden-api` → `reflection-api`, `clipboard-hijack` → `clipboard`); `covers` completed for covered API categories
+
+### UI
+- [x] `MethodSummaryCard` (`src/ui/CodeView.tsx`, styles in `src/styles-code.css`, TR/EN strings in `src/i18n/messages/code.ts`): risk badge in the header, priority lead from the highest severity group, signal cards with severity badge/title/detail/evidence, "Ayrıca / Also" line for non-covered API categories, existing return/flow/API/field/parameter/literal facts kept, "Sezgisel / Heuristic" label and note kept
+- [x] `tests/method-summary.test.ts` (19 tests: call classification, demo summaries, parameter-register use, benign no-signal checks, 58-rule meta checks, rule detection groups, encoded literal detection with decoded preview, 13 benign false-positive probes, synthetic `inject` integration, TR/EN signal card render)
+
+### Repository
+- [x] Version `0.10.1-beta`, versionCode 24; no new dependency, permission or network destination
+- [x] Unit tests (27 files, 186 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; local `dist/index.html` 6,067,506 bytes (SHA-256 `af5b53e6…1a03`), local APK 3,471,751 bytes (SHA-256 `da3b54d9…5700`, default debug key, versionCode 24 / `0.10.1-beta`, embedded web matches)
+- [ ] Preview-browser smoke for the richer summary card (not run: preview browser blocked by administrator)
+- [ ] Install and test on a physical device
+
 ## v0.10.0-beta — Metot davranış özeti ("Ne yapar?")
 
 ### Analysis

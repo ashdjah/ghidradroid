@@ -17,7 +17,8 @@ import { elfVaddrToOffset, type ElfFunction } from '../core/elf';
 import { exportTextFile } from '../core/export-text';
 import { buildElfCfg, elfPseudoCode, type ElfCfgTermKind } from '../core/elf-cfg';
 import {
-  summarizeMethod, type ActionCategory, type MethodSummary, type SummaryCall,
+  summarizeMethod, type ActionCategory, type MethodSummary, type MethodSignal, type SignalSeverity,
+  type SummaryCall,
 } from '../core/method-summary';
 import type { ArchKey } from '../core/capstone';
 import { useI18n, type MessageKey } from '../i18n';
@@ -522,15 +523,40 @@ function snippet(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
+const SEVERITY_KEYS: Record<SignalSeverity, MessageKey> = {
+  high: 'code.summary.severity.high',
+  suspicious: 'code.summary.severity.suspicious',
+  caution: 'code.summary.severity.caution',
+};
+
+const LEAD_KEYS: Record<SignalSeverity, MessageKey> = {
+  high: 'code.summary.leadHigh',
+  suspicious: 'code.summary.leadSuspicious',
+  caution: 'code.summary.leadCaution',
+};
+
 export function MethodSummaryCard({ summary }: { summary: MethodSummary }) {
-  const { t, locale } = useI18n();
-  const phrases = summary.categories.slice(0, 6).map((category) => t(ACTION_KEYS[category]));
-  const actions = phrases.length <= 1
-    ? (phrases[0] ?? '')
-    : `${phrases.slice(0, -1).join(', ')}${locale === 'tr' ? ' ve ' : ' and '}${phrases[phrases.length - 1]}`;
+  const { t, n, locale } = useI18n();
+  const signals = summary.signals;
+  const topSeverity: SignalSeverity | null = signals[0]?.severity ?? null;
+  const covered = new Set(signals.flatMap((signal) => signal.covers));
+  const otherCategories = summary.categories.filter((category) => !covered.has(category));
+  const otherPhrases = otherCategories.slice(0, 6).map((category) => t(ACTION_KEYS[category]));
+  const otherText = compactList(otherPhrases, 6);
 
   let lead: string;
-  if (summary.categories.length > 0) {
+  if (topSeverity) {
+    const group: MethodSignal[] = signals.filter((signal) => signal.severity === topSeverity);
+    const titles = group.slice(0, 3).map((signal) => signal.title[locale]);
+    const titleText = group.length > 3 ? `${titles.join(', ')} +${n(group.length - 3)}` : titles.join(', ');
+    lead = t(LEAD_KEYS[topSeverity], { count: n(group.length), titles: titleText });
+    if (summary.kind === 'constructor') lead = `${t('code.summary.leadCtor', { className: summary.className })} ${lead}`;
+    else if (summary.kind === 'static-init') lead = `${t('code.summary.leadStatic')} ${lead}`;
+  } else if (summary.categories.length > 0) {
+    const phrases = summary.categories.slice(0, 6).map((category) => t(ACTION_KEYS[category]));
+    const actions = phrases.length <= 1
+      ? (phrases[0] ?? '')
+      : `${phrases.slice(0, -1).join(', ')}${locale === 'tr' ? ' ve ' : ' and '}${phrases[phrases.length - 1]}`;
     if (summary.kind === 'constructor') lead = t('code.summary.leadCtorActions', { className: summary.className, actions });
     else if (summary.kind === 'static-init') lead = t('code.summary.leadStaticActions', { actions });
     else lead = t('code.summary.leadActions', { actions });
@@ -547,7 +573,7 @@ export function MethodSummaryCard({ summary }: { summary: MethodSummary }) {
     : summary.returnPoints === 1 && summary.returnValues.length === 1
       ? t('code.summary.returnExpr', { type: summary.returnType, expr: summary.returnValues[0] })
       : summary.returnPoints > 0
-        ? t('code.summary.returnTypeCount', { type: summary.returnType, count: summary.returnPoints })
+        ? t('code.summary.returnTypeCount', { type: summary.returnType, count: n(summary.returnPoints) })
         : t('code.summary.returnTypeNone', { type: summary.returnType });
 
   const flowParts: string[] = [];
@@ -574,12 +600,32 @@ export function MethodSummaryCard({ summary }: { summary: MethodSummary }) {
         <Sparkles size={13} />
         <span>{t('code.summary.title')}</span>
         <span className="method-summary-tag">{t('code.summary.tag')}</span>
+        {topSeverity && (
+          <span className={`method-summary-risk sev-${topSeverity}`}>{t(SEVERITY_KEYS[topSeverity])}</span>
+        )}
         <ChevronDown size={14} className="method-summary-chev" />
       </summary>
       <p className="method-summary-lead">{lead}</p>
+      {signals.length > 0 && (
+        <ul className="method-signals">
+          {signals.map((signal) => (
+            <li className={`method-signal sev-${signal.severity}`} key={signal.id}>
+              <div className="method-signal-head">
+                <span className={`method-signal-badge sev-${signal.severity}`}>{t(SEVERITY_KEYS[signal.severity])}</span>
+                <span className="method-signal-title">{signal.title[locale]}</span>
+              </div>
+              <p className="method-signal-detail">{signal.detail[locale]}</p>
+              {signal.evidence.length > 0 && (
+                <div className="method-signal-evidence mono">{signal.evidence.join(' · ')}</div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <dl className="method-summary-facts">
         <div><dt>{t('code.summary.factReturns')}</dt><dd className="mono">{returns}</dd></div>
         <div><dt>{t('code.summary.factFlow')}</dt><dd className="mono">{flow}</dd></div>
+        {otherText && <div><dt>{t('code.summary.factAlso')}</dt><dd>{otherText}</dd></div>}
         {calls.length > 0 && <div><dt>{callLabel}</dt><dd className="mono">{formatCallList(calls)}</dd></div>}
         {fields && <div><dt>{t('code.summary.factFields')}</dt><dd className="mono">{fields}</dd></div>}
         {unusedParams && <div><dt>{t('code.summary.factUnusedParams')}</dt><dd className="mono">{unusedParams}</dd></div>}

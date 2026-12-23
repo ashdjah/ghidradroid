@@ -11,6 +11,13 @@ import {
   type DexFile, type DexMethod,
 } from './dex';
 import { defUse, type DecompileResult } from './decompiler-ir';
+import {
+  evaluateRules, summaryCallFact, summaryFieldFact,
+  type BehaviorContext, type LocalizedText, type SignalSeverity,
+  type SummaryCallFact, type SummaryFieldFact,
+} from './method-summary-rules';
+
+export type { LocalizedText, SignalSeverity };
 
 export type ActionCategory =
   | 'webview'
@@ -61,6 +68,16 @@ export interface SummaryField {
   count: number;
 }
 
+export interface MethodSignal {
+  id: string;
+  severity: SignalSeverity;
+  title: LocalizedText;
+  detail: LocalizedText;
+  /** Generic action categories that this signal already explains. */
+  covers: string[];
+  evidence: string[];
+}
+
 export interface SummaryParam {
   name: string;
   type: string;
@@ -71,6 +88,7 @@ export interface MethodSummary {
   kind: 'constructor' | 'static-init' | 'method';
   className: string;
   categories: ActionCategory[];
+  signals: MethodSignal[];
   apiCalls: SummaryCall[];
   projectCalls: SummaryCall[];
   fields: SummaryField[];
@@ -245,6 +263,55 @@ function shorten(value: string, max: number): string {
   return value.length > max ? value.slice(0, max - 1).trimEnd() + '…' : value;
 }
 
+const BASE64_RE = /^[A-Za-z0-9+/_-]+={0,2}$/;
+const HEX_RE = /^[0-9a-fA-F]+$/;
+
+function printableRatio(bytes: Uint8Array): number {
+  if (bytes.length === 0) return 0;
+  let ok = 0;
+  for (const b of bytes) if (b === 9 || b === 10 || b === 13 || (b >= 0x20 && b <= 0x7e)) ok++;
+  return ok / bytes.length;
+}
+
+function decodeBase64Like(value: string): Uint8Array | null {
+  if (!BASE64_RE.test(value) || value.length % 4 === 1) return null;
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized.length % 4 === 0 ? normalized : normalized + '='.repeat(4 - (normalized.length % 4));
+  try {
+    const binary = atob(padded);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function decodeHexLike(value: string): Uint8Array | null {
+  if (value.length % 2 !== 0) return null;
+  const out = new Uint8Array(value.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+/**
+ * Finds long string literals that look like Base64 or hex of readable text.
+ * Hashes (hex of random bytes) are not reported; only decoded plain text counts.
+ */
+export function findEncodedStrings(values: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of values) {
+    const value = raw.trim();
+    if (value.length < 16 || value.length > 4096 || out.includes(value)) continue;
+    let decoded: Uint8Array | null = null;
+    if (value.length >= 24 && HEX_RE.test(value) && value.length % 2 === 0) decoded = decodeHexLike(value);
+    else if (BASE64_RE.test(value) && /[0-9+/=_-]/.test(value)) decoded = decodeBase64Like(value);
+    if (decoded && decoded.length >= 8 && printableRatio(decoded) >= 0.8) out.push(value);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 function byLabel(a: { label: string }, b: { label: string }): number {
   return a.label < b.label ? -1 : a.label > b.label ? 1 : 0;
 }
@@ -280,6 +347,14 @@ export function summarizeMethod(
 
   const callMap = new Map<string, { label: string; count: number; category: ActionCategory | null; inProject: boolean }>();
   const fieldMap = new Map<string, { label: string; count: number }>();
+  const fieldFactMap = new Map<string, SummaryFieldFact>();
+  const stringPool: string[] = [];
+  const seenStrings = new Set<string>();
+  const pushString = (raw: string): void => {
+    if (!raw.trim() || raw.length > 4096 || seenStrings.has(raw) || stringPool.length >= 200) return;
+    seenStrings.add(raw);
+    stringPool.push(raw);
+  };
   for (const x of outgoing) {
     if (x.kind === 'call') {
       const cur = callMap.get(x.targetKey);
@@ -291,6 +366,14 @@ export function summarizeMethod(
       const cur = fieldMap.get(x.targetKey);
       if (cur) cur.count++;
       else fieldMap.set(x.targetKey, { label: x.targetLabel, count: 1 });
+      const fact = fieldFactMap.get(x.targetKey);
+      if (fact) fact.count++;
+      else {
+        const created = summaryFieldFact(x.targetKey, x.targetLabel, 1);
+        if (created) fieldFactMap.set(x.targetKey, created);
+      }
+    } else if (x.kind === 'string') {
+      pushString(x.targetKey);
     }
   }
 
@@ -329,6 +412,7 @@ export function summarizeMethod(
   const returnValues: string[] = [];
   const literals: string[] = [];
   const seenLiterals = new Set<string>();
+  const seenAllLiterals = new Set<string>();
 
   for (const line of decomp.lines) {
     if (line.kind === 'comment') {
@@ -346,29 +430,53 @@ export function summarizeMethod(
       const m = /^return(?:\s+(.+?))?;$/.exec(text);
       if (m?.[1]) returnValues.push(shorten(m[1], 60));
     }
-    if (literals.length < 6) {
-      const re = /"((?:\\.|[^"\\])*)"/g;
-      let lm: RegExpExecArray | null;
-      while ((lm = re.exec(line.text)) !== null) {
-        const raw = lm[1];
-        if (!raw.trim() || raw.length > 60 || seenLiterals.has(raw)) continue;
+    const re = /"((?:\\.|[^"\\])*)"/g;
+    let lm: RegExpExecArray | null;
+    while ((lm = re.exec(line.text)) !== null) {
+      const raw = lm[1];
+      if (!raw.trim() || raw.length > 120 || seenAllLiterals.has(raw)) continue;
+      seenAllLiterals.add(raw);
+      pushString(raw);
+      if (literals.length < 6 && raw.length <= 60 && !seenLiterals.has(raw)) {
         seenLiterals.add(raw);
         literals.push(raw);
-        if (literals.length >= 6) break;
       }
     }
   }
 
+  const kind: MethodSummary['kind'] = method.name === '<init>' ? 'constructor' : method.name === '<clinit>' ? 'static-init' : 'method';
+  const returnType = javaType(method.proto.returnType);
+  const callFacts: SummaryCallFact[] = [];
+  for (const [ref, call] of callMap) {
+    const fact = summaryCallFact(ref, call.label, call.count);
+    if (fact) callFacts.push(fact);
+  }
+  const mnemonics = new Set<string>();
+  if (code) {
+    for (const insn of code.insns) if (!insn.isPayload) mnemonics.add(insn.mnemonic);
+  }
+  const behaviorContext: BehaviorContext = {
+    kind, methodName: method.name, className: shortClass(method.classType), isStatic: method.isStatic,
+    returnType, params: params.map((param) => param.type), calls: callFacts,
+    fields: [...fieldFactMap.values()], strings: stringPool, encodedStrings: findEncodedStrings(stringPool),
+    loops, branches, handlers, mnemonics,
+  };
+  const signals: MethodSignal[] = evaluateRules(behaviorContext).map(({ rule, evidence }) => ({
+    id: rule.id, severity: rule.severity, title: rule.title, detail: rule.detail,
+    covers: rule.covers ? [...rule.covers] : [], evidence,
+  }));
+
   return {
-    kind: method.name === '<init>' ? 'constructor' : method.name === '<clinit>' ? 'static-init' : 'method',
+    kind,
     className: shortClass(method.classType),
     categories,
+    signals,
     apiCalls,
     projectCalls,
     fields,
     params,
     literals,
-    returnType: javaType(method.proto.returnType),
+    returnType,
     returnPoints,
     returnValues,
     branches,

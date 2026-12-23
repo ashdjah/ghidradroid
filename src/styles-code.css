@@ -102,6 +102,32 @@
 .method-summary-facts dd { margin: 0; min-width: 0; color: var(--text-2); overflow-wrap: anywhere; }
 .method-summary-facts dd.mono { font-family: var(--font-mono); font-size: 11px; color: #cfd6e2; }
 .method-summary-note { margin: 6px 0 0; font-size: 10.5px; line-height: 1.35; color: var(--dim); }
+.method-summary-risk {
+  flex: none;
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.method-summary-risk.sev-high,
+.method-signal-badge.sev-high { color: var(--red); background: var(--red-soft); border-color: rgba(255, 93, 87, 0.35); }
+.method-summary-risk.sev-suspicious,
+.method-signal-badge.sev-suspicious { color: #ff8a85; background: rgba(255, 93, 87, 0.08); border-color: rgba(255, 93, 87, 0.22); }
+.method-summary-risk.sev-caution,
+.method-signal-badge.sev-caution { color: var(--accent-strong); background: rgba(39, 122, 247, 0.1); border-color: var(--accent-border); }
+.method-signals { list-style: none; display: grid; gap: 6px; margin: 6px 0 8px; padding: 0; }
+.method-signal { padding: 6px 8px 7px; background: var(--panel-2); border: 1px solid var(--border-soft); border-left: 2px solid var(--border); border-radius: 8px; }
+.method-signal.sev-high { border-left-color: var(--red); }
+.method-signal.sev-suspicious { border-left-color: rgba(255, 93, 87, 0.55); }
+.method-signal.sev-caution { border-left-color: var(--accent); }
+.method-signal-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.method-signal-badge { flex: none; padding: 1px 5px; font-size: 9px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid transparent; border-radius: 4px; }
+.method-signal-title { font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--text); }
+.method-signal-detail { margin: 3px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-2); }
+.method-signal-evidence { margin-top: 4px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.4; color: #9fb0c8; overflow-wrap: anywhere; }
 
 .code-block { display: table; min-width: 100%; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.62; }
 .code-line { display: flex; align-items: baseline; min-width: max-content; padding-right: 18px; }
