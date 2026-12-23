@@ -464,8 +464,8 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Version `0.9.0-alpha`, versionCode 21; no new dependency, permission or network destination
 - [x] Unit tests (25 files, 161 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; preview-browser smoke (settings, report download, compare identical/diff, split panel, decompiler output)
-- [ ] Pushed through the GitHub integration (CI result pending)
-- [ ] Published `v0.9.0-alpha` release with `SmaliAtlas-debug.apk` (pending)
+- [x] Pushed through the GitHub integration (synced main `b962af4c`); CI run `51358352698` (commit `3cd2e766`, same tree) passed `web` (161 tests in 25 files, build) and `android` (APK build, `apksigner verify`). Artifacts: `smaliatlas-web` zip 1,878,446 bytes, digest `sha256:5780d7da…3bd0` (`index.html` 5,981,360 bytes, SHA-256 `4275036c…47f2`) and `smaliatlas-debug-apk` zip 3,385,633 bytes, digest `sha256:684378da…5cbd` (APK 3,439,939 bytes, SHA-256 `0223525d…0261`, embedded web matches, versionCode 21 / `0.9.0-alpha`, signer `dcc2a148…0a24`, `loadSettings`/`saveSettings`/`startTextExport`/`touchFeedback` in `classes3.dex`)
+- [x] Published `v0.9.0-alpha` as a full release (release id `494736924`, `prerelease: false`, marked latest); `Release APK` run `51359339664` attached `SmaliAtlas-debug.apk` (asset id `928583667`, 3,439,939 bytes, SHA-256 `0223525d…0261`, GitHub asset digest `sha256:0223525d…0261`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
 ## Later
