@@ -54,6 +54,10 @@ describe('touch feedback bridge', () => {
     expect(mainActivity).toContain('Settings.System.HAPTIC_FEEDBACK_ENABLED');
     expect(mainActivity).toContain('R.raw.touch_drop');
     expect(mainActivity).toContain('touchSoundPool?.release()');
+    expect(mainActivity).toContain('root.setOnApplyWindowInsetsListener');
+    expect(mainActivity).toContain('WindowInsets.Type.displayCutout()');
+    expect(mainActivity).toContain('maxOf(bars.top, cutout.top)');
+    expect(mainActivity).toContain('safeInsetTop');
   });
 
   it('adds no new Android permissions', () => {

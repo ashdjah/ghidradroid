@@ -4,17 +4,13 @@
  * manifests, DEX files, native libraries and ZIP entry lists into one ApkInfo.
  */
 
-import { unzipSync } from 'fflate';
-import { inspectApk, type ApkInfo, type SplitApkInfo, type SplitApkRole } from './apk';
-import { ANDROID_NS, parseAxml } from './axml';
+import { inspectApkStreaming, type ApkInfo, type SplitApkInfo, type SplitApkRole } from './apk';
 import { parseApkSigningFromSource, type ApkSigningInfo } from './certificate';
 import { parseResourceTable, type ResourceTableReport } from './resource-table';
 import type { DexFile } from './dex';
-import type { ZipArchive, ZipEntry } from './zip';
+import { openZip, type ZipArchive, type ZipEntry } from './zip';
+import type { ByteSource } from './source';
 
-export const MAX_INNER_APK_BYTES = 128 * 1024 * 1024;
-export const MAX_TOTAL_INNER_APK_BYTES = 512 * 1024 * 1024;
-const MAX_INNER_MANIFEST_BYTES = 16 * 1024 * 1024;
 const MAX_INNER_RESOURCES_BYTES = 64 * 1024 * 1024;
 
 export interface SplitInspectHooks {
@@ -33,27 +29,10 @@ interface ParsedInner {
   name: string;
   entry: ZipEntry;
   info: ApkInfo;
-  bytes: Uint8Array;
 }
 
 function baseFileName(entryName: string): string {
   return entryName.replace(/^.*[\\/]/, '');
-}
-
-/** True when the inner manifest declares a split name (attribute `split` on <manifest>). */
-function manifestHasSplit(apkBytes: Uint8Array): boolean {
-  try {
-    const files = unzipSync(apkBytes, {
-      filter: (file) => file.name === 'AndroidManifest.xml' && file.originalSize <= MAX_INNER_MANIFEST_BYTES,
-    });
-    const manifest = files['AndroidManifest.xml'];
-    if (!manifest) return false;
-    const axml = parseAxml(manifest);
-    const attr = axml.root?.attrs.find((a) => a.name === 'split' && (a.ns === '' || a.ns === ANDROID_NS));
-    return Boolean(attr && attr.value !== '');
-  } catch {
-    return false;
-  }
 }
 
 function splitRole(name: string): SplitApkRole {
@@ -74,7 +53,7 @@ function splitWarnings(inner: ParsedInner, isBase: boolean, prefixed: boolean): 
 function pickBaseInner(inners: ParsedInner[]): number {
   const byName = inners.findIndex((inner) => /^base(?:-master)?\.apk$/i.test(baseFileName(inner.name)));
   if (byName >= 0) return byName;
-  const byManifest = inners.findIndex((inner) => Boolean(inner.info.manifest?.packageName) && !manifestHasSplit(inner.bytes));
+  const byManifest = inners.findIndex((inner) => Boolean(inner.info.manifest?.packageName) && !inner.info.manifest?.splitName);
   if (byManifest >= 0) return byManifest;
   const withPackage = inners.findIndex((inner) => Boolean(inner.info.manifest?.packageName));
   if (withPackage >= 0) return withPackage;
@@ -82,9 +61,11 @@ function pickBaseInner(inners: ParsedInner[]): number {
 }
 
 /**
- * Reads every inner APK of a split container and merges them into one ApkInfo.
- * The base APK is preferred by the name `base.apk`, then by having a manifest
- * without a split attribute. Oversized or invalid splits are skipped with warnings.
+ * Reads every inner APK of a split container lazily and merges them into one ApkInfo.
+ * Inner APKs are opened through nested ByteSources, so large config/asset splits
+ * are not loaded into memory as a whole. The base APK is preferred by the name
+ * `base.apk`, then by having a manifest without a split attribute. Invalid or
+ * encrypted splits are skipped with warnings.
  */
 export async function inspectSplitApkArchive(
   archive: ZipArchive,
@@ -99,7 +80,6 @@ export async function inspectSplitApkArchive(
   const splitApkEntries = allApkEntries.filter((e) => !/(^|\/)standalones\//i.test(e.name));
   const apkEntries = splitApkEntries.length > 0 ? splitApkEntries : allApkEntries;
   const inners: ParsedInner[] = [];
-  let totalBytes = 0;
   let done = 0;
 
   for (const entry of apkEntries) {
@@ -109,25 +89,18 @@ export async function inspectSplitApkArchive(
       warnings.push(`Skipped encrypted split: ${entry.name}`);
       continue;
     }
-    if (entry.originalSize > MAX_INNER_APK_BYTES) {
-      warnings.push(`Skipped oversized split: ${entry.name} (${entry.originalSize} bytes)`);
-      continue;
-    }
-    if (totalBytes + entry.originalSize > MAX_TOTAL_INNER_APK_BYTES) {
-      warnings.push(`Skipped split (total size limit): ${entry.name} (${entry.originalSize} bytes)`);
-      continue;
-    }
-    totalBytes += entry.originalSize;
-    let bytes: Uint8Array;
+    let source: ByteSource;
+    let innerArchive: ZipArchive;
     try {
-      bytes = await archive.readEntry(entry, { maxBytes: MAX_INNER_APK_BYTES });
+      source = await archive.entrySource(entry);
+      innerArchive = await openZip(source);
     } catch (e) {
       warnings.push(`${entry.name}: ${(e as Error).message}`);
       continue;
     }
     let info: ApkInfo;
     try {
-      info = inspectApk(bytes, baseFileName(entry.name));
+      info = await inspectApkStreaming(source, baseFileName(entry.name), { archive: innerArchive });
     } catch (e) {
       warnings.push(`${entry.name}: ${(e as Error).message}`);
       continue;
@@ -136,7 +109,7 @@ export async function inspectSplitApkArchive(
       warnings.push(`${entry.name}: not a ZIP APK archive`);
       continue;
     }
-    inners.push({ name: entry.name, entry, info, bytes });
+    inners.push({ name: entry.name, entry, info });
   }
   hooks.onProgress?.(apkEntries.length, apkEntries.length, '');
 
@@ -204,16 +177,12 @@ export async function inspectSplitApkArchive(
   return { apk, baseEntry: contentInner.entry, baseName: contentInner.name, warnings };
 }
 
-/** Loads the signing certificates from the base APK inside a split container. */
+/** Loads the signing certificates from the base APK inside a split container without loading the whole APK. */
 export async function loadSplitBaseSigning(archive: ZipArchive, baseEntry: ZipEntry): Promise<ApkSigningInfo> {
-  const bytes = await archive.readEntry(baseEntry, { maxBytes: MAX_INNER_APK_BYTES });
+  const source = await archive.entrySource(baseEntry);
   return parseApkSigningFromSource({
-    size: bytes.length,
-    read: async (offset: number, length: number): Promise<Uint8Array> => {
-      const start = Math.max(0, Math.min(bytes.length, Math.floor(offset)));
-      const end = Math.min(bytes.length, start + Math.max(0, Math.floor(length)));
-      return bytes.subarray(start, end);
-    },
+    size: source.size,
+    read: (offset: number, length: number): Promise<Uint8Array> => source.read(offset, length),
   });
 }
 
@@ -222,25 +191,20 @@ export async function loadSplitBaseResources(archive: ZipArchive, baseEntry: Zip
   const empty = (warning: string): ResourceTableReport => ({
     packages: [], entries: [], totalEntries: 0, truncated: false, warnings: [warning],
   });
-  let bytes: Uint8Array;
+  let source: ByteSource;
+  let inner: ZipArchive;
   try {
-    bytes = await archive.readEntry(baseEntry, { maxBytes: MAX_INNER_APK_BYTES });
+    source = await archive.entrySource(baseEntry);
+    inner = await openZip(source);
   } catch (e) {
     return empty((e as Error).message);
   }
-  let resBytes: Uint8Array | undefined;
-  try {
-    const files = unzipSync(bytes, {
-      filter: (file) => file.name === 'resources.arsc' && file.originalSize <= MAX_INNER_RESOURCES_BYTES,
-    });
-    resBytes = files['resources.arsc'];
-  } catch (e) {
-    return empty((e as Error).message);
-  }
-  if (!resBytes) {
+  const resEntry = inner.entry('resources.arsc');
+  if (!resEntry) {
     return { packages: [], entries: [], totalEntries: 0, truncated: false, warnings: ['resources.arsc is missing'] };
   }
   try {
+    const resBytes = await inner.readEntry(resEntry, { maxBytes: MAX_INNER_RESOURCES_BYTES });
     return parseResourceTable(resBytes);
   } catch (e) {
     return empty((e as Error).message);

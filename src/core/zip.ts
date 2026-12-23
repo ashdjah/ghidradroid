@@ -4,7 +4,7 @@
  * requested entries are read; entries are inflated one at a time.
  */
 
-import { inflateSync } from 'fflate';
+import { Inflate, inflateSync } from 'fflate';
 import { READ_CHUNK, readExactAt, type ByteSource } from './source';
 
 const SIG_EOCD = 0x06054b50;
@@ -16,6 +16,8 @@ const MAX_TAIL = 65_557;
 const MAX_ENTRY_BYTES = 128 * 1024 * 1024;
 const MAX_COMPRESSED_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_DIR_BYTES = 64 * 1024 * 1024;
+const INFLATE_INPUT_CHUNK = 16 * 1024;
+const ENTRY_CACHE_BYTES = 4 * 1024 * 1024;
 
 export class ZipError extends Error {
   constructor(message: string) {
@@ -173,6 +175,50 @@ export class ZipArchive {
     return this.byName.get(name);
   }
 
+  private async entryDataStart(entry: ZipEntry): Promise<number> {
+    const localOffset = entry.localHeaderOffset;
+    if (localOffset < 0 || localOffset + 30 > this.source.size) {
+      throw new ZipError(`Local header is outside the file: ${entry.name}`);
+    }
+    const lh = await readExactAt(this.source, localOffset, 30);
+    if (lh.length !== 30 || u32(lh, 0) !== SIG_LOCAL) {
+      throw new ZipError(`Invalid local file header: ${entry.name}`);
+    }
+    const nameLen = u16(lh, 26);
+    const extraLen = u16(lh, 28);
+    return localOffset + 30 + nameLen + extraLen;
+  }
+
+  /**
+   * Opens a random-access ByteSource for an entry's uncompressed bytes without
+   * loading the whole entry into memory. Stored entries map reads directly to
+   * the underlying source; deflated entries are inflated lazily in chunks.
+   */
+  async entrySource(entry: ZipEntry): Promise<ByteSource> {
+    if (entry.isDirectory) throw new ZipError(`Cannot read directory entry: ${entry.name}`);
+    if (entry.encrypted) throw new ZipError(`Encrypted ZIP entry is not supported: ${entry.name}`);
+    if (entry.method !== 0 && entry.method !== 8) {
+      throw new ZipError(`Unsupported ZIP compression method ${entry.method}: ${entry.name}`);
+    }
+    if (entry.originalSize < 0 || entry.compressedSize < 0) {
+      throw new ZipError(`ZIP entry sizes are out of range: ${entry.name}`);
+    }
+    const dataStart = await this.entryDataStart(entry);
+    if (entry.method === 0) {
+      if (dataStart + entry.originalSize > this.source.size) {
+        throw new ZipError(`Entry data is outside the file: ${entry.name}`);
+      }
+      return new EntryByteSource(this.source, entry.name, dataStart, entry.originalSize, entry.originalSize, false);
+    }
+    if (entry.compressedSize === 0 && entry.originalSize > 0) {
+      throw new ZipError(`Empty compressed stream for ${entry.name}`);
+    }
+    if (dataStart + entry.compressedSize > this.source.size) {
+      throw new ZipError(`Entry data is outside the file: ${entry.name}`);
+    }
+    return new EntryByteSource(this.source, entry.name, dataStart, entry.compressedSize, entry.originalSize, true);
+  }
+
   async readEntry(entry: ZipEntry, opts?: ReadEntryOptions): Promise<Uint8Array> {
     if (entry.isDirectory) return new Uint8Array(0);
     if (entry.encrypted) throw new ZipError(`Encrypted ZIP entry is not supported: ${entry.name}`);
@@ -186,17 +232,7 @@ export class ZipArchive {
     if (entry.compressedSize < 0 || entry.compressedSize > MAX_COMPRESSED_BYTES) {
       throw new ZipError(`Compressed entry is too large: ${entry.name} (${entry.compressedSize} bytes)`);
     }
-    const localOffset = entry.localHeaderOffset;
-    if (localOffset < 0 || localOffset + 30 > this.source.size) {
-      throw new ZipError(`Local header is outside the file: ${entry.name}`);
-    }
-    const lh = await readExactAt(this.source, localOffset, 30);
-    if (lh.length !== 30 || u32(lh, 0) !== SIG_LOCAL) {
-      throw new ZipError(`Invalid local file header: ${entry.name}`);
-    }
-    const nameLen = u16(lh, 26);
-    const extraLen = u16(lh, 28);
-    const dataStart = localOffset + 30 + nameLen + extraLen;
+    const dataStart = await this.entryDataStart(entry);
     if (dataStart + entry.compressedSize > this.source.size
       || (entry.method === 0 && dataStart + entry.originalSize > this.source.size)) {
       throw new ZipError(`Entry data is outside the file: ${entry.name}`);
@@ -231,6 +267,152 @@ export class ZipArchive {
     } catch (e) {
       throw new ZipError(`ZIP inflate failed for ${entry.name}: ${(e as Error).message}`);
     }
+  }
+}
+
+class EntryByteSource implements ByteSource {
+  readonly name: string;
+  readonly size: number;
+  private readonly outer: ByteSource;
+  private readonly dataStart: number;
+  private readonly compressedSize: number;
+  private readonly deflated: boolean;
+  private readonly cache: Uint8Array;
+  private cacheStart = 0;
+  private cacheLen = 0;
+  private inflater: Inflate | null = null;
+  private compressedPos = 0;
+  private produced = 0;
+  private ended = false;
+  private failure: ZipError | null = null;
+  private collectOut: Uint8Array | null = null;
+  private collectBase = 0;
+  private collectStart = 0;
+  private collectEnd = 0;
+
+  constructor(
+    outer: ByteSource,
+    name: string,
+    dataStart: number,
+    compressedSize: number,
+    size: number,
+    deflated: boolean,
+  ) {
+    this.outer = outer;
+    this.name = name;
+    this.dataStart = dataStart;
+    this.compressedSize = compressedSize;
+    this.size = size;
+    this.deflated = deflated;
+    this.cache = deflated && size > 0 ? new Uint8Array(Math.min(ENTRY_CACHE_BYTES, size)) : new Uint8Array(0);
+  }
+
+  async read(offset: number, length: number): Promise<Uint8Array> {
+    const start = Math.max(0, Math.min(this.size, Math.floor(offset)));
+    const want = Math.max(0, Math.min(Math.floor(length), this.size - start));
+    if (want === 0) return new Uint8Array(0);
+    if (!this.deflated) {
+      const data = await readExactAt(this.outer, this.dataStart + start, want);
+      if (data.length !== want) throw new ZipError(`Unexpected end of ZIP data: ${this.name}`);
+      return data;
+    }
+    if (this.failure) throw this.failure;
+    const end = start + want;
+    const out = new Uint8Array(want);
+    let filled = 0;
+    if (this.cacheLen > 0 && start >= this.cacheStart && start < this.cacheStart + this.cacheLen) {
+      const avail = Math.min(want, this.cacheStart + this.cacheLen - start);
+      out.set(this.cache.subarray(start - this.cacheStart, start - this.cacheStart + avail), 0);
+      filled = avail;
+      if (filled === want) return out;
+    }
+    if (this.inflater === null || this.ended || start + filled < this.produced) {
+      this.resetDeflate();
+    }
+    this.collectOut = out;
+    this.collectBase = start;
+    this.collectStart = start + filled;
+    this.collectEnd = end;
+    try {
+      await this.advanceTo(end);
+    } finally {
+      this.collectOut = null;
+    }
+    if (this.failure) throw this.failure;
+    if (this.produced < end) throw new ZipError(`Unexpected end of ZIP data: ${this.name}`);
+    return out;
+  }
+
+  private resetDeflate(): void {
+    this.inflater = new Inflate((chunk: Uint8Array) => this.handleOutput(chunk));
+    this.compressedPos = 0;
+    this.produced = 0;
+    this.ended = false;
+    this.cacheStart = 0;
+    this.cacheLen = 0;
+  }
+
+  private async advanceTo(targetEnd: number): Promise<void> {
+    while (!this.ended && this.produced < targetEnd) {
+      const remaining = this.compressedSize - this.compressedPos;
+      if (remaining <= 0) {
+        this.ended = true;
+        break;
+      }
+      const readSize = Math.min(READ_CHUNK, remaining);
+      const part = await readExactAt(this.outer, this.dataStart + this.compressedPos, readSize);
+      if (part.length !== readSize) throw new ZipError(`Unexpected end of ZIP data: ${this.name}`);
+      this.compressedPos += readSize;
+      const atStreamEnd = this.compressedPos >= this.compressedSize;
+      for (let off = 0; off < part.length; off += INFLATE_INPUT_CHUNK) {
+        const piece = part.subarray(off, Math.min(part.length, off + INFLATE_INPUT_CHUNK));
+        const final = atStreamEnd && off + INFLATE_INPUT_CHUNK >= part.length;
+        try {
+          this.inflater!.push(piece, final);
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          const error = e instanceof ZipError ? e : new ZipError(`ZIP inflate failed for ${this.name}: ${message}`);
+          this.failure = error;
+          throw error;
+        }
+        if (final) this.ended = true;
+      }
+    }
+  }
+
+  private handleOutput(chunk: Uint8Array): void {
+    if (chunk.length === 0) return;
+    const absStart = this.produced;
+    const absEnd = absStart + chunk.length;
+    if (absEnd > this.size) throw new ZipError(`Entry data is larger than declared: ${this.name}`);
+    this.produced = absEnd;
+    this.appendCache(absStart, chunk);
+    const out = this.collectOut;
+    if (out) {
+      const from = Math.max(absStart, this.collectStart);
+      const to = Math.min(absEnd, this.collectEnd);
+      if (to > from) out.set(chunk.subarray(from - absStart, to - absStart), from - this.collectBase);
+    }
+  }
+
+  private appendCache(absStart: number, chunk: Uint8Array): void {
+    const capacity = this.cache.length;
+    if (capacity === 0) return;
+    if (chunk.length >= capacity) {
+      this.cache.set(chunk.subarray(chunk.length - capacity));
+      this.cacheStart = absStart + chunk.length - capacity;
+      this.cacheLen = capacity;
+      return;
+    }
+    const overflow = this.cacheLen + chunk.length - capacity;
+    if (overflow > 0) {
+      this.cache.copyWithin(0, overflow, this.cacheLen);
+      this.cacheLen -= overflow;
+      this.cacheStart += overflow;
+    }
+    if (this.cacheLen === 0) this.cacheStart = absStart;
+    this.cache.set(chunk, this.cacheLen);
+    this.cacheLen += chunk.length;
   }
 }
 

@@ -468,6 +468,23 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.0-alpha` as a full release (release id `494736924`, `prerelease: false`, marked latest); `Release APK` run `51359339664` attached `SmaliAtlas-debug.apk` (asset id `928583667`, 3,439,939 bytes, SHA-256 `0223525d…0261`, GitHub asset digest `sha256:0223525d…0261`, byte-identical to the CI APK) and no other asset
 - [ ] Install and test on a physical device
 
+## v0.9.5-alpha — Manifest satır analizi, tembel split okuma ve çentik uyumu
+
+### Analysis
+- [x] Manifest line audit (`src/core/manifest-audit.ts`, `src/core/axml.ts`, `src/ui/Overview.tsx`, `src/i18n/messages/overview.ts`, `src/styles-views.css`): decoded manifest XML with line numbers; serious lines marked in place with line number, severity and localized explanation — high-risk permission rules (`PERMISSION_RULES` critical/high), `android:debuggable="true"`, `android:sharedUserId`, exported component without component-level permission (explicit `android:exported="true"` or implicit intent-filter; launcher and disabled components excluded), AccessibilityService, DeviceAdminReceiver and NotificationListenerService declarations; comments ignored and single-line tags handled; `ManifestInfo.lineFindings`; `tests/manifest-audit.test.ts` (5 tests)
+- [x] Lazy split APK reading (`src/core/zip.ts` `ZipArchive.entrySource`, `src/core/split-apk.ts`): stored splits map ranges directly to the outer source, deflated splits inflate in 16 KiB pushes with a 4 MiB rolling cache and declared-size checks; removed the 128 MiB per-inner / 512 MiB total skip limits and `Skipped oversized split` warnings; manifest/resources/signing read from nested sources; manifest `splitName` used for base selection; `tests/split-apk.test.ts` 5 MiB stored/deflated lazy split test
+
+### Android shell
+- [x] Display-cutout safe insets (`MainActivity.applyContentInsets`): root view pads every side by the maximum of system bars, IME and `displayCutout` insets (API 30+ typed insets; API 28–29 `safeInset*`), keeping content out of notches and rounded/cutout areas with the status bar hidden; `tests/motion-feedback.test.ts` assertions
+
+### Repository
+- [x] Version `0.9.5-alpha`, versionCode 22; no new dependency, permission or network destination
+- [x] Unit tests (26 files, 167 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; local `dist/index.html` 5,991,259 bytes (SHA-256 `fabc5fab…47de`), local APK 3,443,967 bytes (SHA-256 `2db3e40a…e9c7`, default debug key, versionCode 22 / `0.9.5-alpha`, embedded web matches); split test also reads the large inner asset through nested `entrySource` at the end, start and middle
+- [ ] Preview-browser smoke for the manifest warning UI (not run: preview browser blocked by administrator)
+- [ ] Pushed through the GitHub integration (CI result pending)
+- [ ] Published `v0.9.5-alpha` release with `SmaliAtlas-debug.apk` (pending)
+- [ ] Install and test on a physical device
+
 ## Later
 - Richer decompiler structuring and type recovery
 - More split metadata (feature delivery modules, density/language filters, split selection)

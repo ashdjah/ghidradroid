@@ -4,6 +4,7 @@
  */
 
 import { Reader } from './bytes';
+import { analyzeManifestLines, type ManifestAuditFinding } from './manifest-audit';
 
 const RES_STRING_POOL_TYPE = 0x0001;
 const RES_TABLE_TYPE = 0x0002;
@@ -59,7 +60,11 @@ export interface ManifestInfo {
   components: ManifestComponent[];
   mainActivity?: string;
   usesLibraries: string[];
+  /** Manifest `split` attribute value when this APK is a split APK. */
+  splitName?: string;
   rawXml: string;
+  /** Serious security-relevant declarations located by line in rawXml. */
+  lineFindings?: ManifestAuditFinding[];
   warnings: string[];
 }
 
@@ -374,6 +379,9 @@ export function extractManifest(root: AxmlNode | null, resources: Map<number, st
   if (!manifest) { info.warnings.push('No <manifest> element in binary XML'); return info; }
   const pkg = findAttr(manifest, 'package');
   info.packageName = pkg?.value;
+  const split = findAttr(manifest, 'split');
+  if (split?.value) info.splitName = split.value;
+  info.lineFindings = analyzeManifestLines(rawXml);
   info.versionName = resolveValue(findAttr(manifest, 'versionName')?.value, resources);
   info.versionCode = intOf(findAttr(manifest, 'versionCode')?.value);
   info.compileSdk = resolveValue(findAttr(manifest, 'compileSdkVersion')?.value, resources) ?? findAttr(manifest, 'platformBuildVersionCode')?.value;

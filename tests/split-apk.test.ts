@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { analyzeBytes } from '../src/core/analyze';
+import { openZip } from '../src/core/zip';
+import { memorySource } from '../src/core/source';
 
 const demoBytes = new Uint8Array(fs.readFileSync('samples/demo.apk'));
 const demoZip = unzipSync(demoBytes);
@@ -115,5 +117,41 @@ describe('split APK containers', () => {
       ['app.apk', 'base'],
       ['split_arm64.apk', 'feature'],
     ]);
+  });
+
+  it('reads large splits lazily for stored and deflated outer entries without size warnings', async () => {
+    const asset = new Uint8Array(5 * 1024 * 1024);
+    for (let i = 0; i < asset.length; i++) asset[i] = (i * 31 + 7) & 0xff;
+    const largeSplit = zipSync({
+      'AndroidManifest.xml': demoZip['AndroidManifest.xml'],
+      'assets/pack.bin': asset,
+    }, { level: 0 });
+    for (const level of [0, 6] as const) {
+      const outer = zipSync({
+        'base.apk': demoBytes,
+        'config.arm64_v8a.apk': largeSplit,
+      }, { level });
+      const project = await analyzeBytes(`large-${level}.apks`, outer);
+      expect(project.formatLabel).toBe('Split APK · 2');
+      expect(project.apk?.splits?.map((s) => [s.name, s.role])).toEqual([
+        ['base.apk', 'base'],
+        ['config.arm64_v8a.apk', 'config'],
+      ]);
+      const entry = project.apk?.entries.find((e) => e.name === 'config.arm64_v8a.apk!/assets/pack.bin');
+      expect(entry?.originalSize).toBe(asset.length);
+      expect(project.warnings.some((w) => w.includes('oversized split') || w.includes('total size limit'))).toBe(false);
+      const outerArchive = await openZip(memorySource(`outer-${level}.apks`, outer));
+      const innerEntry = outerArchive.entry('config.arm64_v8a.apk');
+      if (!innerEntry) throw new Error('inner split entry missing');
+      const innerArchive = await openZip(await outerArchive.entrySource(innerEntry));
+      const assetEntry = innerArchive.entry('assets/pack.bin');
+      if (!assetEntry) throw new Error('inner asset entry missing');
+      const assetSource = await innerArchive.entrySource(assetEntry);
+      expect(assetSource.size).toBe(asset.length);
+      for (const offset of [asset.length - 1024, 0, Math.floor(asset.length / 2)]) {
+        const slice = await assetSource.read(offset, 512);
+        expect(slice).toEqual(asset.slice(offset, offset + 512));
+      }
+    }
   });
 });

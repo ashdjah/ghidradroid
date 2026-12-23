@@ -1,8 +1,11 @@
+import { Fragment } from 'react';
 import {
   AlertTriangle, Binary, Boxes, Check, Cpu, FileText, Info, Layers, Minus, Shield,
   Smartphone, SquareFunction, X,
 } from 'lucide-react';
 import { formatBytes, type Project, type SectionItem, type SectionKind } from '../core/analyze';
+import { analyzeManifestLines, type ManifestAuditFinding, type ManifestAuditRule } from '../core/manifest-audit';
+import { PERMISSION_RULES, pickText } from '../core/scan-rules';
 import type { FileAnnotation } from '../core/annotations';
 import { useI18n, type MessageKey } from '../i18n';
 import VirusTotalLinks, { type VirusTotalLinkState } from './VirusTotalLinks';
@@ -74,6 +77,78 @@ function SectionPanels({ sections, elf }: { sections: SectionItem[]; elf: boolea
             ))}
           </tbody>
         </table>
+      </div>
+    </Panel>
+  );
+}
+
+const MANIFEST_RULE_KEYS: Record<Exclude<ManifestAuditRule, 'permission'>, string> = {
+  debuggable: 'debuggable',
+  sharedUserId: 'sharedUserId',
+  exported: 'exported',
+  accessibility: 'accessibility',
+  deviceAdmin: 'deviceAdmin',
+  notificationListener: 'notificationListener',
+};
+
+function ManifestPanel({ rawXml, findings }: { rawXml: string; findings: ManifestAuditFinding[] }) {
+  const { t, n, locale } = useI18n();
+  const lines = rawXml.split('\n');
+  const byLine = new Map<number, ManifestAuditFinding[]>();
+  for (const f of findings) {
+    const list = byLine.get(f.line);
+    if (list) list.push(f);
+    else byLine.set(f.line, [f]);
+  }
+  const describe = (f: ManifestAuditFinding): { title: string; detail: string } => {
+    if (f.rule !== 'permission') {
+      const key = MANIFEST_RULE_KEYS[f.rule];
+      return {
+        title: t(`overview.manifest.warn.${key}.title` as MessageKey, { component: f.subject }),
+        detail: t(`overview.manifest.warn.${key}.detail` as MessageKey, { component: f.subject }),
+      };
+    }
+    const rule = PERMISSION_RULES[f.subject];
+    if (!rule) return { title: f.subject, detail: '' };
+    return { title: pickText(rule.title, locale), detail: pickText(rule.detail, locale) };
+  };
+  return (
+    <Panel title={t('overview.manifest.title')} icon={<FileText size={15} />} count={findings.length > 0 ? n(findings.length) : undefined} wide>
+      {findings.length > 0 && (
+        <div className="manifest-audit-summary" role="status">
+          <AlertTriangle size={15} />
+          <span>{t('overview.manifest.summary', { count: n(findings.length) })}</span>
+        </div>
+      )}
+      <div className="xml-scroll">
+        <div className="xml-code" role="region" aria-label={t('overview.manifest.title')}>
+          {lines.map((text, idx) => {
+            const lineNo = idx + 1;
+            const warns = byLine.get(lineNo) ?? [];
+            const severity = warns.some((w) => w.severity === 'critical') ? 'critical' : warns.length > 0 ? 'high' : '';
+            return (
+              <Fragment key={lineNo}>
+                <div className={`xml-line${severity ? ` xml-line-warn-${severity}` : ''}`}>
+                  <span className="xml-ln" aria-hidden="true">{n(lineNo)}</span>
+                  <span className="xml-marker" aria-hidden="true">{warns.length > 0 ? <AlertTriangle size={12} /> : null}</span>
+                  <code className="xml-text">{text || ' '}</code>
+                </div>
+                {warns.map((w) => {
+                  const info = describe(w);
+                  return (
+                    <div key={w.id} className={`xml-line-alert sev-${w.severity}`} role="note">
+                      <AlertTriangle size={13} />
+                      <div>
+                        <strong>{t('overview.manifest.line', { line: n(w.line) })} · {t(`scan.sev.${w.severity}` as MessageKey)} · {info.title}</strong>
+                        {info.detail && <span>{info.detail}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </Fragment>
+            );
+          })}
+        </div>
       </div>
     </Panel>
   );
@@ -442,11 +517,7 @@ export default function Overview({ project, onSelectKey, vt, annotation, onSaveA
                   )}
                 </Panel>
               )}
-              {m && (
-                <Panel title={t('overview.manifest.title')} icon={<FileText size={15} />} wide>
-                  <pre className="xml-pre">{m.rawXml}</pre>
-                </Panel>
-              )}
+              {m && <ManifestPanel rawXml={m.rawXml} findings={m.lineFindings ?? analyzeManifestLines(m.rawXml)} />}
             </>
           )}
 

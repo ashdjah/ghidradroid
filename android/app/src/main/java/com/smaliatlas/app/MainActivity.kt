@@ -71,17 +71,9 @@ ViewGroup.LayoutParams.MATCH_PARENT,
 ViewGroup.LayoutParams.MATCH_PARENT
 )
 }
-if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
 // On Android 15+ (targetSdk 35) edge-to-edge is enforced; keep content
-// clear of the navigation bar and the keyboard.
-root.setOnApplyWindowInsetsListener { v, insets ->
-val bars = insets.getInsets(
-WindowInsets.Type.systemBars() or WindowInsets.Type.ime()
-)
-v.setPadding(bars.left, 0, bars.right, bars.bottom)
-insets
-}
-}
+// clear of system bars, the keyboard and display cutouts on every side.
+root.setOnApplyWindowInsetsListener { v, insets -> applyContentInsets(v, insets) }
 val assetLoader = WebViewAssetLoader.Builder()
 .setDomain("appassets.androidplatform.net")
 .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -105,6 +97,40 @@ hideStatusBar()
 initTouchSound()
 created?.loadUrl(START_URL)
 }
+private fun applyContentInsets(view: View, insets: WindowInsets): WindowInsets {
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
+view.setPadding(
+maxOf(bars.left, cutout.left),
+maxOf(bars.top, cutout.top),
+maxOf(bars.right, cutout.right),
+maxOf(bars.bottom, cutout.bottom)
+)
+} else {
+var cutLeft = 0
+var cutTop = 0
+var cutRight = 0
+var cutBottom = 0
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+insets.displayCutout?.let {
+cutLeft = it.safeInsetLeft
+cutTop = it.safeInsetTop
+cutRight = it.safeInsetRight
+cutBottom = it.safeInsetBottom
+}
+}
+@Suppress("DEPRECATION")
+view.setPadding(
+maxOf(insets.systemWindowInsetLeft, cutLeft),
+maxOf(insets.systemWindowInsetTop, cutTop),
+maxOf(insets.systemWindowInsetRight, cutRight),
+maxOf(insets.systemWindowInsetBottom, cutBottom)
+)
+}
+return insets
+}
+
 private fun createWebViewWithRetry(): WebView? {
 var lastError: Throwable? = null
 for (attempt in 1..WEBVIEW_ATTEMPTS) {
