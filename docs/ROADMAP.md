@@ -485,6 +485,28 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.16.3-beta — Kod sekmesi yapay zekâ görüşü
+
+### Code tab
+- [x] `src/ui/CodeAiInsight.tsx` (`useCodeAiInsight`, `CodeAiInsightPanel`): "Yapay zekâ görüşü" card for the selected DEX method or ELF function, shown in the `Çözümlenmiş Kod` and `Disassembly` tabs (ELF: `extras` next to the ELF summary); state kept in `MethodCode`/`ElfCode` across tab switches and reset with a React key when the method changes
+- [x] User-triggered only: nothing is sent until "Kodu analiz et" / "Analyze code"; uses the BYOK OpenRouter key, `runAiAgent` with read-only tools and a 96,000-character context (`AI_CODE_INSIGHT_MAX_CHARS`); analyze/reanalyze/stop, status line, shared localized error messages (`src/ui/ai-errors.ts`), open-settings button without a key; safe Markdown answer via `AiMarkdown`; TR/EN strings `ai.code.*`
+- [x] Larger selected-code context in `src/core/ai-context.ts`: DEX pseudo-Java 20,000 / Smali 10,000 characters, ELF disassembly 12,000 / pseudo-code 6,000 characters; AI chat budget stays 64,000; system prompt in `src/core/ai-client.ts` now points to `Selected method (Code tab)` / `Selected ELF function (Code tab)` and says the model must not claim it cannot see the code
+- [x] `src/ui/CodeView.tsx` gets `onOpenSettings`, `src/App.tsx` passes it; `src/styles-ai.css` `.code-ai*` styles with 48 px mobile targets; `src/ui/ChatView.tsx` uses the shared `aiErrorKey`
+
+### Tests and checks
+- [x] `tests/ai-tools.test.ts` grows from 14 to 15 tests with the `Code tab AI insight` SSR test (empty, loading, error, Markdown answer, no-key TR/EN); `tests/batch.test.ts` version
+- [x] Unit tests (40 files, 308 tests), `tsc`, `npm run build`, local `./android/build-apk.sh`; local `dist/index.html` 6,362,148 bytes (SHA-256 `5f007948…883c`), local APK 3,570,711 bytes (SHA-256 `f1b1d8a4…36d2`, versionCode 28, `0.16.3-beta`, embedded web hash matches, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES` only; local debug APK size differs slightly from the CI APK, which is the released artifact)
+- [x] No new Android permission, Kotlin bridge method, dependency or network destination; CSP `connect-src` remains `https://api.github.com` + `https://openrouter.ai`
+- [ ] Preview-browser smoke for the code-tab insight card, loading/error/Markdown/no-key states and phone-width layout (not run: preview browser blocked by administrator)
+- [ ] Install and test on a physical device, including a live OpenRouter request from the card (no device/emulator and no real user key available)
+
+### Repository
+- [x] Version `0.16.3-beta`, versionCode 28
+- [x] Pushed through the GitHub integration: payload commits `ade08b24`, `32b5cdf2`, `142d8652`, `605940ce`; "Sync code insight" workflow run `51612722248` applied the patch in bot commit `991eee7d`; cleanup commit `3aa35e4e`; remote tree compared identical to local for all 216 tracked files; temporary sync files removed
+- [x] CI run `51612857311` (head `3aa35e4e`) passed `web` (308 tests, build) + `android`; artifacts verified (web `index.html` 6,359,815 bytes, SHA-256 `5b6e20c6…5952`; APK 3,570,555 bytes, SHA-256 `a7468754…ca1d`, update cert `dcc2a148…0a24`, embedded web hash matches the web artifact)
+- [x] Released `v0.16.3-beta` as a full release ([v0.16.3-beta](https://github.com/ashdjah/smaliatlas/releases/tag/v0.16.3-beta), release id `496280121`, tag commit `3aa35e4e`, marked latest); `Release APK` run `51613591038` attached `SmaliAtlas-debug.apk` (asset id `935253052`, 3,570,555 bytes, SHA-256 `a7468754…ca1d`, GitHub asset digest `sha256:a7468754…ca1d`), byte-identical to the CI APK; the first attempt failed in "Build debug APK" and the failed job was re-run successfully (attempt 2); no other asset
+- [x] Release docs updated with CI and release facts
+
 ## v0.16.2-beta — AI chat code inspection, larger context and Markdown answers
 
 ### AI chat
