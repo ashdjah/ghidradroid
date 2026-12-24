@@ -1,0 +1,26 @@
+name: Apply release payload
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply v0.16.1-beta payload
+        run: |
+          set -euo pipefail
+          cat .sync/release.patch.gz.b64.0* | tr -d '\n' | base64 -d | gunzip > /tmp/release.patch
+          git apply --check /tmp/release.patch
+          git apply /tmp/release.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release v0.16.1-beta: BYOK OpenRouter chat and fixes"
+          git push origin HEAD:main
+          git rev-parse HEAD
