@@ -39,9 +39,32 @@ export interface ScanStats {
   total: number;
 }
 
+export interface ScoreBreakdownItem {
+  findingId: string;
+  title: string;
+  severity: ScanSeverity;
+  /** Weight of the finding from its severity. */
+  points: number;
+  /** Effective points added to the capped score (0 after the cap is reached). */
+  counted: number;
+}
+
+export interface RiskScoreExplanation {
+  /** Sum of all finding weights before the cap. */
+  raw: number;
+  /** Maximum score after capping (100). */
+  cap: number;
+  /** Effective score shown as riskScore (min(raw, cap)). */
+  capped: number;
+  breakdown: ScoreBreakdownItem[];
+  verdictThresholds: { suspicious: number; dangerous: number; critical: boolean };
+}
+
 export interface ScanReport {
   verdict: ScanVerdict;
   riskScore: number;
+  /** Explains how riskScore was formed from the findings. */
+  score: RiskScoreExplanation;
   findings: ScanFinding[];
   stats: ScanStats;
   scanned: { dexes: number; methodRefs: number; strings: number; nativeLibs: number };
@@ -108,7 +131,10 @@ export interface ScanInput {
 }
 
 const SEVERITY_ORDER: Record<ScanSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
-const SEVERITY_WEIGHT: Record<ScanSeverity, number> = { critical: 40, high: 20, medium: 8, low: 3, info: 0 };
+export const SEVERITY_WEIGHT: Record<ScanSeverity, number> = { critical: 40, high: 20, medium: 8, low: 3, info: 0 };
+export const SCORE_CAP = 100;
+export const SUSPICIOUS_THRESHOLD = 16;
+export const DANGEROUS_THRESHOLD = 50;
 const MAX_EVIDENCE = 12;
 const MAX_LABELS = 10;
 const MAX_SCAN_STRINGS = 1_000_000;
@@ -653,19 +679,36 @@ export function scanFile(input: ScanInput, locale: Locale = getLocale()): ScanRe
 
   findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.title.localeCompare(b.title, locale === 'tr' ? 'tr' : 'en'));
   const stats: ScanStats = { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: findings.length };
-  let riskScore = 0;
+  // Build the score explanation in the same sorted finding order used for display. Each finding
+  // contributes its severity weight until the running total reaches the cap of 100; later findings
+  // count as 0. The effective score is always min(raw sum, cap).
+  let rawScore = 0;
+  const breakdown: ScoreBreakdownItem[] = [];
+  let remaining = SCORE_CAP;
   for (const f of findings) {
     stats[f.severity]++;
-    riskScore += SEVERITY_WEIGHT[f.severity];
+    const points = SEVERITY_WEIGHT[f.severity];
+    rawScore += points;
+    const counted = Math.min(points, remaining);
+    remaining -= counted;
+    breakdown.push({ findingId: f.id, title: f.title, severity: f.severity, points, counted });
   }
-  riskScore = Math.min(100, riskScore);
-  const verdict: ScanVerdict = stats.critical > 0 || riskScore >= 50
+  const riskScore = Math.min(SCORE_CAP, rawScore);
+  const verdict: ScanVerdict = stats.critical > 0 || riskScore >= DANGEROUS_THRESHOLD
     ? 'dangerous'
-    : riskScore >= 16 ? 'suspicious' : riskScore > 0 ? 'low' : 'clean';
+    : riskScore >= SUSPICIOUS_THRESHOLD ? 'suspicious' : riskScore > 0 ? 'low' : 'clean';
+  const score: RiskScoreExplanation = {
+    raw: rawScore,
+    cap: SCORE_CAP,
+    capped: riskScore,
+    breakdown,
+    verdictThresholds: { suspicious: SUSPICIOUS_THRESHOLD, dangerous: DANGEROUS_THRESHOLD, critical: stats.critical > 0 },
+  };
 
   return {
     verdict,
     riskScore,
+    score,
     findings,
     stats,
     scanned: {

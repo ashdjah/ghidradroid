@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useMemo } from 'react';
 import {
   AlertTriangle, Binary, Boxes, Check, Cpu, FileText, Info, Layers, Minus, Shield,
   Smartphone, SquareFunction, X,
@@ -6,6 +6,7 @@ import {
 import { formatBytes, type Project, type SectionItem, type SectionKind } from '../core/analyze';
 import { analyzeManifestLines, type ManifestAuditFinding, type ManifestAuditRule } from '../core/manifest-audit';
 import { PERMISSION_RULES, pickText } from '../core/scan-rules';
+import { buildPermissionEvidence } from '../core/permission-evidence';
 import type { FileAnnotation } from '../core/annotations';
 import { useI18n, type MessageKey } from '../i18n';
 import VirusTotalLinks, { type VirusTotalLinkState } from './VirusTotalLinks';
@@ -218,23 +219,80 @@ function AppIdentity({ project }: { project: Project }) {
   );
 }
 
-function PermissionsPanel({ project }: { project: Project }) {
-  const { t, n } = useI18n();
+const PERMISSION_STATUS_KEYS: Record<string, MessageKey> = {
+  found: 'overview.perms.found',
+  'not-found': 'overview.perms.notFound',
+  'manifest-only': 'overview.perms.manifestOnly',
+};
+
+function PermissionsPanel({ project, onSelectKey }: { project: Project; onSelectKey: (key: string) => void }) {
+  const { t, n, locale } = useI18n();
   const m = project.manifest;
+  const evidenceList = useMemo(
+    () => (m ? buildPermissionEvidence(m.permissions, project.xrefs) : []),
+    [m, project.xrefs],
+  );
   if (!m) return null;
+  const evidenceByPerm = new Map(evidenceList.map((e) => [e.permission, e]));
   return (
     <Panel title={t('overview.perms.title')} icon={<Shield size={15} />} count={n(m.permissions.length)}>
       {m.permissions.length === 0 ? (
         <p className="muted-note">{t('overview.perms.none')}</p>
       ) : (
-        <ul className="perm-list">
-          {m.permissions.map((p) => (
-            <li key={p} className="perm-row">
-              <Shield size={13} />
-              <span className="mono">{p}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="perm-list">
+            {m.permissions.map((p) => {
+              const ev = evidenceByPerm.get(p);
+              return (
+                <li key={p} className="perm-row">
+                  <div className="perm-line">
+                    <Shield size={13} />
+                    <span className="mono perm-name">{p}</span>
+                    {ev && (
+                      <span className={`perm-status status-${ev.status}`}>{t(PERMISSION_STATUS_KEYS[ev.status] ?? 'overview.perms.notFound')}</span>
+                    )}
+                  </div>
+                  {ev && ev.hits.length > 0 && (
+                    <details className="perm-evidence">
+                      <summary>
+                        {t('overview.perms.evidenceTitle')}
+                        <span className="perm-evidence-count">{t('overview.perms.callers', { count: n(ev.totalCallers) })}</span>
+                      </summary>
+                      <ul className="perm-evidence-list">
+                        {ev.hits.map((hit, i) => (
+                          <li key={i}>
+                            <span className="perm-evidence-api">{hit.api[locale]}</span>
+                            <span className="perm-evidence-callers mono">
+                              {hit.callers.map((caller, k) => {
+                                const clickable = project.methods.has(caller.key);
+                                return (
+                                  <Fragment key={caller.key}>
+                                    {k > 0 && <span className="evidence-sep"> · </span>}
+                                    {clickable ? (
+                                      <button type="button" className="perm-caller-link mono" onClick={() => onSelectKey(caller.key)}>
+                                        {caller.label}
+                                      </button>
+                                    ) : (
+                                      <span>{caller.label}</span>
+                                    )}
+                                  </Fragment>
+                                );
+                              })}
+                              {ev.totalCallers > hit.callers.length && (
+                                <span> {t('overview.perms.moreCallers', { count: n(ev.totalCallers - hit.callers.length) })}</span>
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="muted-note perm-evidence-note">{t('overview.perms.note')}</p>
+        </>
       )}
       {m.features.length > 0 && (
         <div className="sub-block">
@@ -468,7 +526,7 @@ export default function Overview({ project, onSelectKey, vt, annotation, onSaveA
             <>
               <AppIdentity project={project} />
               {project.apk?.splits && project.apk.splits.length > 0 && <SplitsPanel project={project} />}
-              <PermissionsPanel project={project} />
+              <PermissionsPanel project={project} onSelectKey={onSelectKey} />
               <ComponentsPanel project={project} />
               <SigningPanel project={project} />
               {project.apk && project.apk.nativeLibs.length > 0 && (

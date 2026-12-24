@@ -5,6 +5,7 @@
  */
 
 import { formatBytes, type Project } from './analyze';
+import { PERMISSION_RULES } from './scan-rules';
 import type { ThreatReason } from './decoder';
 import { formatNumber, getLocale, translate, type Locale, type MessageKey, type MessageVars } from '../i18n/locale';
 import { decoderChain, decoderLabel, decoderNote, decoderReason } from '../i18n/decoder-text';
@@ -28,6 +29,9 @@ const MAX_NATIVE_LIBS = 400;
 const MAX_WARNINGS = 100;
 const MAX_VALUE_CHARS = 1500;
 const MAX_NOTE_CHARS = 8000;
+const MAX_SUMMARY_FINDINGS = 5;
+const MAX_SUMMARY_EVIDENCE = 3;
+const SUMMARY_SEVERITY_WEIGHT: Record<string, number> = { critical: 40, high: 20, medium: 8, low: 3, info: 0 };
 
 interface ReportSplit {
   name: string;
@@ -71,6 +75,49 @@ interface ReportDecoderItem {
   indicators: string[];
 }
 
+interface ReportSummaryFinding {
+  severity: string;
+  title: string;
+  category: string;
+  evidence: string[];
+  evidenceTotal: number;
+}
+
+interface ReportSummaryScoreItem {
+  findingId: string;
+  title: string;
+  severity: string;
+  points: number;
+  counted: number;
+}
+
+interface ReportSummary {
+  verdict: string;
+  riskScore: number;
+  score: {
+    raw: number;
+    cap: number;
+    capped: boolean;
+    breakdown: ReportSummaryScoreItem[];
+  };
+  counts: { critical: number; high: number; medium: number; low: number; info: number; findingsTotal: number };
+  topFindings: ReportSummaryFinding[];
+  decoder: { threatCount: number; decodedCount: number; unresolvedCount: number; suspiciousItems: number } | null;
+  manifest: {
+    debuggable: boolean | null;
+    allowBackup: boolean | null;
+    cleartext: boolean | null;
+    exportedComponents: number;
+    dangerousPermissions: number;
+    accessibilityComponents: number;
+    deviceAdminComponents: number;
+    notificationListeners: number;
+  } | null;
+  splits: number;
+  nativeLibs: number;
+  warnings: number;
+}
+
 interface ReportData {
   schema: 'smaliatlas-report/1';
   meta: {
@@ -81,6 +128,7 @@ interface ReportData {
     appVersion: string;
     locale: Locale;
   };
+  summary: ReportSummary;
   file: {
     name: string;
     formatLabel: string;
@@ -191,6 +239,104 @@ function isoTime(ms: number): string {
   return Number.isNaN(date.getTime()) ? new Date(0).toISOString() : date.toISOString();
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Reads the scanner's optional score explanation without trusting its shape. */
+function readSummaryScore(scan: Project['scan']): ReportSummary['score'] {
+  const candidate = (scan as { score?: unknown }).score;
+  if (isRecord(candidate)) {
+    const rawBreakdown = Array.isArray(candidate.breakdown) ? candidate.breakdown : [];
+    const breakdown: ReportSummaryScoreItem[] = rawBreakdown.filter(isRecord).map((item, index) => ({
+      findingId: typeof item.findingId === 'string' ? item.findingId : `item-${index}`,
+      title: typeof item.title === 'string' ? item.title : '',
+      severity: typeof item.severity === 'string' ? item.severity : 'info',
+      points: finiteNumber(item.points) ?? 0,
+      counted: finiteNumber(item.counted) ?? 0,
+    }));
+    const fallbackRaw = breakdown.reduce((sum, item) => sum + item.points, 0);
+    const raw = finiteNumber(candidate.raw) ?? fallbackRaw;
+    const capValue = finiteNumber(candidate.cap);
+    const cap = capValue !== null && capValue > 0 ? capValue : 100;
+    return { raw, cap, capped: raw > cap, breakdown };
+  }
+  // Older or synthetic scan objects may lack `score`; derive the same capped weights from findings.
+  let raw = 0;
+  let remaining = 100;
+  const breakdown: ReportSummaryScoreItem[] = scan.findings.map((f) => {
+    const points = SUMMARY_SEVERITY_WEIGHT[f.severity] ?? 0;
+    raw += points;
+    const counted = Math.min(points, remaining);
+    remaining -= counted;
+    return { findingId: f.id, title: f.title, severity: f.severity, points, counted };
+  });
+  return { raw, cap: 100, capped: raw > 100, breakdown };
+}
+
+function buildSummary(project: Project): ReportSummary {
+  const scan = project.scan;
+  const stats = scan.stats;
+  const findingsTotal = Number.isFinite(stats.total) ? stats.total : scan.findings.length;
+  const topFindings: ReportSummaryFinding[] = scan.findings.slice(0, MAX_SUMMARY_FINDINGS).map((f) => ({
+    severity: f.severity,
+    title: f.title,
+    category: f.category,
+    evidence: f.evidence.slice(0, MAX_SUMMARY_EVIDENCE),
+    evidenceTotal: f.evidenceTotal ?? f.evidence.length,
+  }));
+  const decoder = project.decode ? {
+    threatCount: project.decode.threatCount,
+    decodedCount: project.decode.decodedCount,
+    unresolvedCount: project.decode.unresolvedCount,
+    suspiciousItems: project.decode.items.filter((item) => item.suspicious).length,
+  } : null;
+  const manifest = project.manifest ? (() => {
+    const m = project.manifest;
+    const permissions = m.permissions ?? [];
+    const components = m.components ?? [];
+    const countComponents = (action: string): number => components.filter((c) => c.intentActions.includes(action)).length;
+    let dangerousPermissions = 0;
+    for (const permission of permissions) {
+      const rule = PERMISSION_RULES[permission];
+      if (rule && rule.severity !== 'info') dangerousPermissions++;
+    }
+    return {
+      debuggable: m.debuggable ?? null,
+      allowBackup: m.allowBackup ?? null,
+      cleartext: m.usesCleartextTraffic ?? null,
+      exportedComponents: components.filter((c) => c.exported === true && !c.isLauncher).length,
+      dangerousPermissions,
+      accessibilityComponents: countComponents('android.accessibilityservice.AccessibilityService'),
+      deviceAdminComponents: countComponents('android.app.action.DEVICE_ADMIN_ENABLED'),
+      notificationListeners: countComponents('android.service.notification.NotificationListenerService'),
+    };
+  })() : null;
+  return {
+    verdict: scan.verdict,
+    riskScore: scan.riskScore,
+    score: readSummaryScore(scan),
+    counts: {
+      critical: stats.critical,
+      high: stats.high,
+      medium: stats.medium,
+      low: stats.low,
+      info: stats.info,
+      findingsTotal,
+    },
+    topFindings,
+    decoder,
+    manifest,
+    splits: project.apk?.splits?.length ?? 0,
+    nativeLibs: project.apk?.nativeLibs.length ?? 0,
+    warnings: project.warnings.length,
+  };
+}
+
 function buildReportData(project: Project, options: ReportOptions, locale: Locale, generatedAt: number, appVersion: string): ReportData {
   const manifest = project.manifest;
   const permissionsAll = manifest?.permissions ?? [];
@@ -235,6 +381,7 @@ function buildReportData(project: Project, options: ReportOptions, locale: Local
       appVersion,
       locale,
     },
+    summary: buildSummary(project),
     file: {
       name: project.name,
       formatLabel: project.formatLabel,
@@ -365,6 +512,76 @@ function buildMarkdown(data: ReportData): string {
   line();
   bullet(L('report.field.generatedAt'), data.meta.generatedAt);
   bullet(L('report.field.appVersion'), data.meta.appVersion);
+
+  const summary = data.summary;
+  section('report.sec.summary');
+  bullet(`${L('report.field.verdict')} · ${L('report.field.riskScore')}`, `${summary.verdict} · ${n(summary.riskScore)}/${n(summary.score.cap)}`);
+  bullet(L('report.field.findings'), `${n(summary.counts.findingsTotal)} · ${L('report.scan.stats', {
+    critical: n(summary.counts.critical),
+    high: n(summary.counts.high),
+    medium: n(summary.counts.medium),
+    low: n(summary.counts.low),
+    info: n(summary.counts.info),
+  })}`);
+  const scoreText = L('report.summary.score', {
+    raw: n(summary.score.raw),
+    cap: n(summary.score.cap),
+    effective: n(summary.riskScore),
+  });
+  bullet(L('report.summary.scoreBreakdown'), summary.score.capped ? `${scoreText} (${L('report.summary.scoreCapApplied')})` : scoreText);
+  const scoredItems = summary.score.breakdown.filter((item) => item.points > 0);
+  if (scoredItems.length > 0) {
+    const shownItems = scoredItems.slice(0, 5).map((item) => L('report.summary.scoreItem', {
+      title: markdownCell(item.title),
+      severity: item.severity,
+      points: n(item.points),
+      counted: n(item.counted),
+    }));
+    const extra = scoredItems.length > 5 ? ` +${n(scoredItems.length - 5)}` : '';
+    line(`  - ${shownItems.join(' · ')}${extra}`);
+  }
+  if (summary.decoder) {
+    line(`- ${L('report.summary.decoderLine', {
+      threats: n(summary.decoder.threatCount),
+      decoded: n(summary.decoder.decodedCount),
+      unresolved: n(summary.decoder.unresolvedCount),
+      suspicious: n(summary.decoder.suspiciousItems),
+    })}`);
+  }
+  if (summary.manifest) {
+    const m = summary.manifest;
+    line(`- ${L('report.summary.manifestLine', {
+      debuggable: tri(m.debuggable, L),
+      exported: n(m.exportedComponents),
+      permissions: n(m.dangerousPermissions),
+      accessibility: n(m.accessibilityComponents),
+      admin: n(m.deviceAdminComponents),
+      notification: n(m.notificationListeners),
+    })}`);
+  } else {
+    line(`- ${L('report.summary.manifestNone')}`);
+  }
+  line(`- ${L('report.summary.otherLine', {
+    splits: n(summary.splits),
+    nativeLibs: n(summary.nativeLibs),
+    warnings: n(summary.warnings),
+  })}`);
+  blank();
+  line(`### ${L('report.summary.topFindings')}`);
+  line();
+  if (summary.topFindings.length === 0) {
+    line(L('report.scan.noFindings'));
+  } else {
+    summary.topFindings.forEach((f, index) => {
+      line(`${index + 1}. **[${f.severity.toUpperCase()}] ${markdownCell(f.title)}** — ${markdownCell(f.category)}`);
+      if (f.evidence.length > 0) {
+        line(`   - ${L('report.summary.findingEvidence', {
+          count: n(f.evidenceTotal),
+          list: f.evidence.map(markdownCode).join(', '),
+        })}`);
+      }
+    });
+  }
 
   section('report.sec.overview');
   bullet(L('report.field.fileName'), markdownCode(data.file.name));
@@ -609,6 +826,84 @@ function buildHtml(data: ReportData): string {
   );
 
   const sections: string[] = [];
+  const summary = data.summary;
+  const sscore = summary.score;
+  const summaryScoreText = L('report.summary.score', {
+    raw: n(sscore.raw),
+    cap: n(sscore.cap),
+    effective: n(summary.riskScore),
+  });
+  const scoredItems = sscore.breakdown.filter((item) => item.points > 0);
+  const breakdownHtml = scoredItems.length === 0
+    ? ''
+    : `<ul class="summary-breakdown">${scoredItems.slice(0, 5).map((item) => `<li>${esc(L('report.summary.scoreItem', {
+      title: item.title,
+      severity: item.severity,
+      points: n(item.points),
+      counted: n(item.counted),
+    }))}</li>`).join('')}${scoredItems.length > 5 ? `<li>+${esc(n(scoredItems.length - 5))}</li>` : ''}</ul>`;
+  const statCells: { label: string; value: string; sev: string }[] = [
+    { label: L('scan.sev.critical'), value: n(summary.counts.critical), sev: 'critical' },
+    { label: L('scan.sev.high'), value: n(summary.counts.high), sev: 'high' },
+    { label: L('scan.sev.medium'), value: n(summary.counts.medium), sev: 'medium' },
+    { label: L('scan.sev.low'), value: n(summary.counts.low), sev: 'low' },
+    { label: L('scan.sev.info'), value: n(summary.counts.info), sev: 'info' },
+  ];
+  const topHtml = summary.topFindings.length === 0
+    ? `<p class="muted">${esc(L('report.scan.noFindings'))}</p>`
+    : `<ol class="summary-top-list">${summary.topFindings.map((f) => {
+      const evidence = f.evidence.length > 0
+        ? ` · ${L('report.summary.findingEvidence', { count: n(f.evidenceTotal), list: f.evidence.join(', ') })}`
+        : '';
+      return `<li class="summary-top sev-${esc(f.severity)}"><span class="badge">${esc(f.severity.toUpperCase())}</span> <strong>${esc(f.title)}</strong><div class="sub">${esc(f.category)}${esc(evidence)}</div></li>`;
+    }).join('')}</ol>`;
+  const manifestSummary = summary.manifest
+    ? L('report.summary.manifestLine', {
+      debuggable: tri(summary.manifest.debuggable, L),
+      exported: n(summary.manifest.exportedComponents),
+      permissions: n(summary.manifest.dangerousPermissions),
+      accessibility: n(summary.manifest.accessibilityComponents),
+      admin: n(summary.manifest.deviceAdminComponents),
+      notification: n(summary.manifest.notificationListeners),
+    })
+    : L('report.summary.manifestNone');
+  const summaryRows = [
+    tr(L('report.field.findings'), `${esc(n(summary.counts.findingsTotal))} · ${esc(L('report.scan.stats', {
+      critical: n(summary.counts.critical),
+      high: n(summary.counts.high),
+      medium: n(summary.counts.medium),
+      low: n(summary.counts.low),
+      info: n(summary.counts.info),
+    }))}`),
+    tr(L('report.summary.scoreBreakdown'), `${esc(summaryScoreText)}${sscore.capped ? ` · ${esc(L('report.summary.scoreCapApplied'))}` : ''}${breakdownHtml}`),
+    ...(summary.decoder ? [tr(L('report.sec.decoder'), esc(L('report.summary.decoderLine', {
+      threats: n(summary.decoder.threatCount),
+      decoded: n(summary.decoder.decodedCount),
+      unresolved: n(summary.decoder.unresolvedCount),
+      suspicious: n(summary.decoder.suspiciousItems),
+    })))] : []),
+    tr(L('report.sec.manifest'), esc(manifestSummary)),
+    tr(L('report.summary.other'), esc(L('report.summary.otherLine', {
+      splits: n(summary.splits),
+      nativeLibs: n(summary.nativeLibs),
+      warnings: n(summary.warnings),
+    }))),
+  ];
+  const summaryCard = `<section class="summary-card verdict-${esc(summary.verdict)}">
+    <div class="summary-head">
+      <div>
+        <div class="summary-kicker">${esc(L('report.sec.summary'))}</div>
+        <h2>${esc(L('report.field.verdict'))}: ${esc(summary.verdict)}</h2>
+        <p class="summary-score-line">${esc(L('report.field.riskScore'))}: ${esc(n(summary.riskScore))} / ${esc(n(sscore.cap))}</p>
+      </div>
+      <div class="summary-score"><strong>${esc(n(summary.riskScore))}</strong><span>/ ${esc(n(sscore.cap))}</span></div>
+    </div>
+    <div class="summary-stats">${statCells.map((cell) => `<div class="summary-stat sev-${esc(cell.sev)}"><b>${esc(cell.value)}</b><span>${esc(cell.label)}</span></div>`).join('')}</div>
+    ${facts(summaryRows)}
+    <h3>${esc(L('report.summary.topFindings'))}</h3>
+    ${topHtml}
+  </section>`;
+  sections.push(summaryCard);
 
   sections.push(card(L('report.sec.overview'), facts([
     tr(L('report.field.fileName'), code(data.file.name)),
@@ -802,6 +1097,30 @@ summary { cursor: pointer; color: #a9a9a9; font-size: 12px; }
 .item:first-of-type { border-top: none; }
 .sub { margin-top: 2px; color: #a9a9a9; font-size: 11.5px; }
 pre.note { margin: 6px 0 0; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: #141414; border: 1px solid #2d2d2d; border-radius: 9px; }
+.summary-card { margin: 0 0 14px; padding: 18px; background: #192131; border: 1px solid #3a4a63; border-radius: 16px; }
+.summary-card.verdict-dangerous { border-color: #ff5d57; }
+.summary-card.verdict-suspicious { border-color: #e8c25a; }
+.summary-card.verdict-low { border-color: #5daaff; }
+.summary-card.verdict-clean { border-color: #4caf7a; }
+.summary-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 12px; }
+.summary-kicker { margin-bottom: 4px; color: #8f8f8f; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+.summary-head h2 { margin: 0 0 4px; font-size: 20px; color: #f0f0f0; }
+.summary-score-line { margin: 0; color: #a9a9a9; font-size: 12.5px; }
+.summary-score { min-width: 92px; padding: 8px 12px; text-align: center; background: #10151d; border: 1px solid #2d3a4f; border-radius: 14px; }
+.summary-score strong { display: block; font-size: 30px; line-height: 1.05; color: #fff; }
+.summary-score span { color: #9a9a9a; font-size: 11px; }
+.summary-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.summary-stat { padding: 8px; text-align: center; background: #141414; border: 1px solid #2d2d2d; border-radius: 10px; }
+.summary-stat b { display: block; font-size: 17px; }
+.summary-stat span { color: #a9a9a9; font-size: 10.5px; }
+.summary-stat.sev-critical b { color: #ff5d57; }
+.summary-stat.sev-high b { color: #ff8a5c; }
+.summary-stat.sev-medium b { color: #e8c25a; }
+.summary-stat.sev-low b { color: #5daaff; }
+.summary-breakdown { margin: 4px 0 0; padding-left: 18px; }
+.summary-top-list { margin: 8px 0 0; padding-left: 22px; }
+.summary-top { margin: 6px 0; overflow-wrap: anywhere; }
+.summary-card h3 { margin: 14px 0 0; }
 footer { margin-top: 18px; color: #777; font-size: 11px; text-align: center; }
 @media print {
   body { background: #fff; color: #111; padding: 0; }
@@ -810,6 +1129,13 @@ footer { margin-top: 18px; color: #777; font-size: 11px; text-align: center; }
   code { background: #f0f0f0; color: #111; }
   .muted, .subtitle, .meta, .facts th, .sub, footer { color: #444; }
   .notice { color: #111; background: #eef4ff; }
+  .summary-card, .summary-stat, .summary-score { background: #fff; border-color: #ccc; color: #111; }
+  .summary-head h2, .summary-score strong { color: #111; }
+  .summary-kicker, .summary-score-line, .summary-score span, .summary-stat span { color: #444; }
+}
+@media (max-width: 640px) {
+  .summary-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .summary-head { align-items: flex-start; }
 }
 `;
 

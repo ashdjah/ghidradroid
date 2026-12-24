@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ACCENTS, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, applyAppearance, loadSettings, parseSettings,
-  resolveLocale, saveSettings, serializeSettings,
+  resolveLocale, resolveTheme, saveSettings, serializeSettings, systemPrefersLight,
 } from '../src/core/settings';
+
+function makeRoot(): { root: HTMLElement; props: Map<string, string> } {
+  const props = new Map<string, string>();
+  const root = {
+    dataset: {} as DOMStringMap,
+    style: { setProperty: (name: string, value: string) => { props.set(name, value); } },
+  } as unknown as HTMLElement;
+  return { root, props };
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -14,19 +23,42 @@ describe('settings parsing', () => {
     expect(parseSettings('')).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('not json')).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('[]')).toEqual(DEFAULT_SETTINGS);
-    expect(parseSettings('{"sound":"yes","accent":"pink","locale":"de"}')).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings('{"sound":"yes","accent":"pink","locale":"de","theme":"neon"}')).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('defaults the theme to dark for settings saved before the theme field existed', () => {
+    const old = JSON.stringify({ sound: false, haptics: true, motion: false, accent: 'teal', locale: 'en' });
+    const parsed = parseSettings(old);
+    expect(parsed.theme).toBe('dark');
+    expect(parsed.sound).toBe(false);
+    expect(parsed.accent).toBe('teal');
+    expect(parsed.locale).toBe('en');
+  });
+
+  it('accepts each valid theme value and rejects unknown ones', () => {
+    expect(parseSettings('{"theme":"light"}').theme).toBe('light');
+    expect(parseSettings('{"theme":"system"}').theme).toBe('system');
+    expect(parseSettings('{"theme":"dark"}').theme).toBe('dark');
+    expect(parseSettings('{"theme":"LIGHT"}').theme).toBe('dark');
+    expect(parseSettings('{"theme":2}').theme).toBe('dark');
   });
 
   it('keeps valid fields and ignores unknown keys while parsing partial JSON', () => {
-    const parsed = parseSettings(JSON.stringify({ sound: false, accent: 'violet', locale: 'en', extra: 1 }));
-    expect(parsed).toEqual({ ...DEFAULT_SETTINGS, sound: false, accent: 'violet', locale: 'en' });
+    const parsed = parseSettings(JSON.stringify({ sound: false, accent: 'violet', locale: 'en', theme: 'light', extra: 1 }));
+    expect(parsed).toEqual({ ...DEFAULT_SETTINGS, sound: false, accent: 'violet', locale: 'en', theme: 'light' });
     expect('extra' in parsed).toBe(false);
   });
 
   it('round-trips through serializeSettings', () => {
-    const settings = { sound: false, haptics: false, motion: false, accent: 'green', locale: 'tr' } as const;
+    const settings = { sound: false, haptics: false, motion: false, accent: 'green', locale: 'tr', theme: 'system' } as const;
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
     expect(JSON.parse(serializeSettings(settings))).toEqual(settings);
+  });
+
+  it('serializes unknown theme values as the dark default', () => {
+    const dirty = { ...DEFAULT_SETTINGS, theme: 'sepia' as never };
+    expect(JSON.parse(serializeSettings(dirty)).theme).toBe('dark');
+    expect(DEFAULT_SETTINGS.theme).toBe('dark');
   });
 
   it('resolves explicit languages and falls back to device detection for auto', () => {
@@ -36,15 +68,36 @@ describe('settings parsing', () => {
   });
 });
 
+describe('theme resolution', () => {
+  it('treats missing matchMedia as dark and reads the light preference when present', () => {
+    expect(systemPrefersLight()).toBe(false);
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+    expect(systemPrefersLight()).toBe(true);
+    expect(resolveTheme('system')).toBe('light');
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+    expect(systemPrefersLight()).toBe(false);
+    expect(resolveTheme('system')).toBe('dark');
+  });
+
+  it('keeps explicit dark and light independent of the system preference', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+    expect(resolveTheme('dark')).toBe('dark');
+    expect(resolveTheme('light')).toBe('light');
+  });
+
+  it('falls back to dark when matchMedia throws', () => {
+    vi.stubGlobal('window', { matchMedia: () => { throw new Error('unsupported'); } });
+    expect(systemPrefersLight()).toBe(false);
+    expect(resolveTheme('system')).toBe('dark');
+  });
+});
+
 describe('appearance', () => {
-  it('sets the motion flag and accent CSS variables on the root element', () => {
-    const props = new Map<string, string>();
-    const root = {
-      dataset: {} as DOMStringMap,
-      style: { setProperty: (name: string, value: string) => { props.set(name, value); } },
-    } as unknown as HTMLElement;
-    applyAppearance({ ...DEFAULT_SETTINGS, motion: false, accent: 'teal' }, root);
+  it('sets the motion flag, theme and accent CSS variables on the root element', () => {
+    const { root, props } = makeRoot();
+    applyAppearance({ ...DEFAULT_SETTINGS, motion: false, accent: 'teal', theme: 'dark' }, root);
     expect(root.dataset.motion).toBe('off');
+    expect(root.dataset.theme).toBe('dark');
     expect(root.dataset.accent).toBeUndefined();
     expect(props.get('--accent')).toBe(ACCENTS.teal.accent);
     expect(props.get('--accent-hover')).toBe(ACCENTS.teal.hover);
@@ -54,15 +107,37 @@ describe('appearance', () => {
     expect(props.get('--on-accent')).toBe(ACCENTS.teal.onAccent);
   });
 
+  it('uses the light accent tone and data-theme for the light theme', () => {
+    const { root, props } = makeRoot();
+    applyAppearance({ ...DEFAULT_SETTINGS, accent: 'blue', theme: 'light' }, root);
+    expect(root.dataset.theme).toBe('light');
+    expect(props.get('--accent-strong')).toBe(ACCENTS.blue.strongLight);
+    expect(props.get('--accent')).toBe(ACCENTS.blue.accent);
+  });
+
+  it('resolves the system theme from matchMedia', () => {
+    vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query === '(prefers-color-scheme: light)' }) });
+    const { root, props } = makeRoot();
+    applyAppearance({ ...DEFAULT_SETTINGS, accent: 'violet', theme: 'system' }, root);
+    expect(root.dataset.theme).toBe('light');
+    expect(props.get('--accent-strong')).toBe(ACCENTS.violet.strongLight);
+    vi.stubGlobal('window', undefined);
+    applyAppearance({ ...DEFAULT_SETTINGS, theme: 'system' }, root);
+    expect(root.dataset.theme).toBe('dark');
+  });
+
   it('falls back to the default blue palette for an unknown accent', () => {
-    const props = new Map<string, string>();
-    const root = {
-      dataset: {} as DOMStringMap,
-      style: { setProperty: (name: string, value: string) => { props.set(name, value); } },
-    } as unknown as HTMLElement;
+    const { root, props } = makeRoot();
     applyAppearance({ ...DEFAULT_SETTINGS, accent: 'brown' as never }, root);
     expect(root.dataset.motion).toBe('on');
+    expect(root.dataset.theme).toBe('dark');
     expect(props.get('--accent')).toBe(ACCENTS.blue.accent);
+  });
+
+  it('falls back to the dark theme for an unknown theme value', () => {
+    const { root } = makeRoot();
+    applyAppearance({ ...DEFAULT_SETTINGS, theme: 'sepia' as never }, root);
+    expect(root.dataset.theme).toBe('dark');
   });
 });
 
@@ -74,7 +149,7 @@ describe('storage', () => {
       saveSettings: (json: string) => { stored.set('settings', json); return true; },
     };
     vi.stubGlobal('window', { AndroidBridge: bridge });
-    const next = { ...DEFAULT_SETTINGS, sound: false, accent: 'green' as const };
+    const next = { ...DEFAULT_SETTINGS, sound: false, accent: 'green' as const, theme: 'light' as const };
     expect(saveSettings(next)).toBe(true);
     expect(stored.get('settings')).toBe(serializeSettings(next));
     expect(loadSettings()).toEqual(next);
@@ -87,14 +162,20 @@ describe('storage', () => {
       setItem: (key: string, value: string) => { storage.set(key, value); },
     };
     vi.stubGlobal('window', { localStorage });
-    const next = { ...DEFAULT_SETTINGS, haptics: false, locale: 'tr' as const };
+    const next = { ...DEFAULT_SETTINGS, haptics: false, locale: 'tr' as const, theme: 'system' as const };
     expect(saveSettings(next)).toBe(true);
     expect(storage.get(SETTINGS_STORAGE_KEY)).toBe(serializeSettings(next));
     expect(loadSettings()).toEqual(next);
   });
 
+  it('loads old stored JSON without a theme field as dark', () => {
+    const storage = new Map<string, string>([[SETTINGS_STORAGE_KEY, JSON.stringify({ motion: false, accent: 'teal' })]]);
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: () => undefined } });
+    expect(loadSettings()).toEqual({ ...DEFAULT_SETTINGS, motion: false, accent: 'teal' });
+  });
+
   it('falls through to localStorage when the bridge throws and reports failure when no store works', () => {
-    const storage = new Map<string, string>([[SETTINGS_STORAGE_KEY, JSON.stringify({ motion: false })]]);
+    const storage = new Map<string, string>([[SETTINGS_STORAGE_KEY, JSON.stringify({ motion: false, theme: 'light' })]]);
     const localStorage = {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: () => { throw new Error('quota'); },
@@ -106,7 +187,7 @@ describe('storage', () => {
       },
       localStorage,
     });
-    expect(loadSettings()).toEqual({ ...DEFAULT_SETTINGS, motion: false });
+    expect(loadSettings()).toEqual({ ...DEFAULT_SETTINGS, motion: false, theme: 'light' });
     expect(saveSettings(DEFAULT_SETTINGS)).toBe(false);
   });
 });

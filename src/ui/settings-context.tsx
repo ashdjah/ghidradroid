@@ -12,7 +12,7 @@ interface SettingsContextValue {
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
 
-/** Owns the in-app preferences, persists them and drives the locale, accent and motion state. */
+/** Owns the in-app preferences, persists them and drives the locale, accent, theme and motion state. */
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<AppSettings>(() => {
     const initial = loadSettings();
@@ -29,6 +29,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       return;
     }
     saveSettings(settings);
+  }, [settings]);
+
+  // "System" theme follows device colour-scheme changes while the app is open.
+  useEffect(() => {
+    if (settings.theme !== 'system') return undefined;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia('(prefers-color-scheme: light)');
+    const apply = () => applyAppearance(settings);
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', apply);
+      return () => query.removeEventListener('change', apply);
+    }
+    if (typeof query.addListener === 'function') {
+      query.addListener(apply);
+      return () => query.removeListener(apply);
+    }
+    return undefined;
   }, [settings]);
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {

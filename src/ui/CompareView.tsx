@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowLeftRight, Boxes, Braces, Check, Layers, Library, ListTree, Shield, Type, Upload, X,
+  ArrowLeftRight, Boxes, Braces, Check, ChevronDown, FileCode, Layers, Library, ListTree, Shield, Type, Upload, X,
 } from 'lucide-react';
 import { formatBytes, type Project } from '../core/analyze';
 import {
   diffProjects, type ChangedClass, type ComponentDiffItem, type DiffTruncatedList,
-  type MethodDiffItem, type ProjectDiff,
+  type MethodBodyChange, type MethodDiffItem, type ProjectDiff,
 } from '../core/diff';
 import { useI18n, type MessageKey } from '../i18n';
 
@@ -24,6 +24,7 @@ const DISPLAY_LIMITS = {
   strings: 200,
   nativeLibs: 200,
   changedClasses: 100,
+  bodyChanges: 100,
 } as const;
 
 const KIND_KEYS: Record<string, MessageKey> = {
@@ -152,6 +153,79 @@ function ChangedClassCard({ item }: { item: ChangedClass }) {
         </div>
       )}
     </li>
+  );
+}
+
+function MethodBodyRow({ change }: { change: MethodBodyChange }) {
+  const { t, n } = useI18n();
+  return (
+    <li className="compare-body-item">
+      <details className="compare-body-details">
+        <summary className="compare-body-summary" title={t('compare.bodies.expand')}>
+          <span className="compare-mark compare-mark-changed" aria-hidden="true">~</span>
+          <span className="compare-body-id">
+            <span className="mono compare-code compare-body-name">{change.label}</span>
+            <span className="mono compare-body-class">{change.className}</span>
+          </span>
+          <span className="compare-body-stats">
+            <span className="compare-body-stat">{t('compare.bodies.insnCounts', { before: n(change.beforeInstructions), after: n(change.afterInstructions) })}</span>
+            <span className="compare-body-stat compare-stat-added">+{n(change.addedLines)}</span>
+            <span className="compare-body-stat compare-stat-removed">−{n(change.removedLines)}</span>
+          </span>
+          <ChevronDown size={14} className="compare-body-chev" />
+        </summary>
+        {change.diff.length === 0 ? (
+          <p className="compare-none compare-body-empty">{t('compare.bodies.noLineDiff')}</p>
+        ) : (
+          <div className="compare-body-diff mono" role="group" aria-label={t('compare.bodies.diffAria', { label: change.label })}>
+            {change.diff.map((line, index) => (
+              <div className={`compare-diff-line compare-diff-${line.kind}`} key={index}>
+                <span className="compare-diff-mark" aria-hidden="true">{line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ' '}</span>
+                <span className="compare-diff-text">{line.text || ' '}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {change.diffTruncated && (
+          <p className="compare-more">
+            {t('compare.bodies.diffTruncated', { shown: n(change.diff.length), total: n(change.totalDiffLines) })}
+          </p>
+        )}
+      </details>
+    </li>
+  );
+}
+
+function MethodBodiesSection({ list }: { list: DiffTruncatedList<MethodBodyChange> }) {
+  const { t, n } = useI18n();
+  const shown = list.items.slice(0, DISPLAY_LIMITS.bodyChanges);
+  return (
+    <details className="panel compare-section compare-bodies" open>
+      <summary className="panel-head compare-bodies-head">
+        <h3>
+          <FileCode size={15} />
+          {t('compare.section.bodies')}
+          <span className="panel-count">{n(list.total)}</span>
+        </h3>
+        <ChevronDown size={15} className="compare-bodies-chev" />
+      </summary>
+      <div className="panel-body">
+        {list.total === 0 ? (
+          <p className="compare-none compare-none-section">{t('compare.bodies.none')}</p>
+        ) : (
+          <>
+            <ul className="compare-body-list">
+              {shown.map((change) => <MethodBodyRow key={change.key} change={change} />)}
+            </ul>
+            {list.total > shown.length && (
+              <p className="compare-more">
+                {t('compare.truncated', { shown: n(shown.length), total: n(list.total) })}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -332,6 +406,8 @@ export default function CompareView({ project, other, onPickOther, onClose }: Pr
               limit={DISPLAY_LIMITS.methods}
               render={renderMethod}
             />
+
+            <MethodBodiesSection list={diff.bodyChanges} />
 
             <DiffSection
               icon={<Type size={15} />}

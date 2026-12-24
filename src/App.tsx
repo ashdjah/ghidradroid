@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  ArrowLeftRight, Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, FileText, KeyRound,
+  Archive, ArrowLeftRight, Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, FileText, KeyRound,
   LayoutDashboard, Lock, MoreHorizontal, PanelLeft, Palette, RefreshCw, Search, Settings as SettingsIcon,
   ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
@@ -39,12 +39,15 @@ import IconDialog from './ui/IconDialog';
 import ReportDialog from './ui/ReportDialog';
 import SettingsDialog from './ui/SettingsDialog';
 import CompareView from './ui/CompareView';
+import ArchiveView from './ui/ArchiveView';
+import BatchDialog from './ui/BatchDialog';
+import RuleDictionaryDialog from './ui/RuleDictionaryDialog';
 import { useSettings } from './ui/settings-context';
 import {
   installPressFeedback, installTouchFeedback, morphIn, setMotionEnabled, setTouchFeedbackOptions,
 } from './ui/motion';
 
-type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex' | 'compare';
+type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex' | 'compare' | 'archive';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
@@ -145,6 +148,8 @@ export default function App() {
   const otaAutoInstallRef = useRef(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -757,6 +762,13 @@ export default function App() {
                     <Cpu size={15} /> {t('app.menu.demoElf')}
                   </button>
                   <div className="menu-sep" />
+                  <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setRulesOpen(true); }}>
+                    <BookOpen size={15} /> {t('app.menu.rules')}
+                  </button>
+                  <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setBatchOpen(true); }}>
+                    <ShieldAlert size={15} /> {t('app.menu.batch')}
+                  </button>
+                  <div className="menu-sep" />
                   <button type="button" className="menu-item" role="menuitem" onClick={recheckUpdate} disabled={updateChecking}>
                     <RefreshCw size={15} className={updateChecking ? 'spin' : undefined} />
                     {updateChecking ? t('app.menu.checkingUpdate') : t('app.menu.checkUpdate')}
@@ -887,6 +899,15 @@ export default function App() {
                 onClick={() => setView('compare')}
               />
             )}
+            {project.archive && (
+              <IconTab
+                icon={<Archive size={14} />}
+                label={t('app.tab.archive')}
+                count={n(project.archive.entries.length)}
+                active={view === 'archive'}
+                onClick={() => setView('archive')}
+              />
+            )}
             <IconTab
               icon={<Code2 size={14} />}
               label={t('app.tab.code')}
@@ -946,6 +967,7 @@ export default function App() {
               />
             )}
             {view === 'hex' && <HexView key={project.id} project={project} target={hexTarget} />}
+            {view === 'archive' && project.archive && <ArchiveView project={project} />}
             {view === 'compare' && compareProject && (
               <CompareView
                 key={`${project.id}:${compareProject.id}`}
@@ -1064,6 +1086,12 @@ export default function App() {
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <IconDialog open={iconOpen} onClose={() => setIconOpen(false)} current={iconStyle} onSelect={chooseIcon} />
       <SettingsDialog open={settingsOpen} onClose={closeSettings} />
+      <RuleDictionaryDialog open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <BatchDialog
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        onDone={(message) => setToast({ msg: message, kind: 'ok' })}
+      />
       {project && (
         <ReportDialog
           open={reportOpen}

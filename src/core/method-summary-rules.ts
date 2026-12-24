@@ -345,6 +345,59 @@ function stringDecodeCalls(ctx: BehaviorContext): { calls: SummaryCallFact[]; xo
   return { calls, xor };
 }
 
+const BUILD_FINGERPRINT_FIELDS = [
+  'MODEL', 'MANUFACTURER', 'BRAND', 'DEVICE', 'PRODUCT', 'HARDWARE', 'FINGERPRINT', 'BOARD',
+  'BOOTLOADER', 'DISPLAY', 'HOST', 'ID', 'TAGS', 'TYPE', 'USER', 'SERIAL', 'RADIO', 'SDK_INT',
+  'RELEASE', 'INCREMENTAL', 'CPU_ABI', 'CPU_ABI2',
+];
+
+function writerCalls(ctx: BehaviorContext): SummaryCallFact[] {
+  return [
+    ...findCalls(ctx, ['java.io.FileOutputStream', 'java.io.FileWriter', 'java.io.BufferedOutputStream',
+      'java.io.BufferedWriter', 'java.io.PrintWriter', 'java.io.RandomAccessFile'], ['<init>', 'write', 'append']),
+    ...findCalls(ctx, ['android.content.Context', 'android.content.ContextWrapper'], ['openFileOutput']),
+    ...findCalls(ctx, 'java.nio.file.Files', ['write', 'newOutputStream', 'newBufferedWriter', 'copy']),
+  ];
+}
+
+function installEvidence(ctx: BehaviorContext): string[] {
+  const installer = findCallsBy(ctx, (call) => call.cls.startsWith('android.content.pm.PackageInstaller')
+    || (classMatches(call.cls, 'android.content.pm.PackageManager') && call.name === 'getPackageArchiveInfo'));
+  const strings = matchingStrings(ctx, /REQUEST_INSTALL_PACKAGES|application\/vnd\.android\.package-archive|ACTION_INSTALL_PACKAGE|android\.content\.pm\.install/);
+  return mergeEvidence(labels(installer, 3), quoteStrings(strings, 2));
+}
+
+function cameraCalls(ctx: BehaviorContext): SummaryCallFact[] {
+  return findCallsBy(ctx, (call) => call.cls.startsWith('android.hardware.camera2.')
+    || call.cls.startsWith('androidx.camera.')
+    || (call.cls === 'android.hardware.Camera' && ['open', '<init>'].includes(call.name))
+    || call.cls === 'com.google.android.gms.vision.CameraSource');
+}
+
+function microphoneCalls(ctx: BehaviorContext): SummaryCallFact[] {
+  return findCallsBy(ctx, (call) => (call.cls === 'android.media.MediaRecorder' && ['setAudioSource', 'start', 'prepare', '<init>'].includes(call.name))
+    || (call.cls === 'android.media.AudioRecord' && ['startRecording', 'read', '<init>'].includes(call.name)));
+}
+
+function locationCalls(ctx: BehaviorContext): SummaryCallFact[] {
+  return findCallsBy(ctx, (call) => ['android.location.', 'com.google.android.gms.location.', 'androidx.core.location.'].some((prefix) => call.cls.startsWith(prefix))
+    || ['getLastKnownLocation', 'requestLocationUpdates', 'requestSingleUpdate', 'getCurrentLocation'].includes(call.name));
+}
+
+function buildFieldFacts(ctx: BehaviorContext): SummaryFieldFact[] {
+  return findFields(ctx, 'android.os.Build', BUILD_FINGERPRINT_FIELDS);
+}
+
+function settingsPutCalls(ctx: BehaviorContext): SummaryCallFact[] {
+  return findCalls(ctx, ['android.provider.Settings.Global', 'android.provider.Settings.Secure', 'android.provider.Settings.System'],
+    ['putInt', 'putString', 'putLong', 'putFloat']);
+}
+
+function receiverContext(ctx: BehaviorContext): boolean {
+  return ctx.methodName === 'onReceive'
+    || findCallsBy(ctx, (call) => call.name === 'onReceive' || call.name === 'registerReceiver').length > 0;
+}
+
 // @@RULE_LIST@@
 export const BEHAVIOR_RULES: readonly BehaviorRule[] = [
   // ---- Code loading, injection and hooks ----
@@ -1240,6 +1293,827 @@ export const BEHAVIOR_RULES: readonly BehaviorRule[] = [
       return uniqueEvidence([ctx.methodName, ctx.className], 2);
     },
   },
+  // ---- Additional behavior rules (v0.15.0-beta knowledge base) ----
+  {
+    id: 'native-load-path',
+    severity: 'suspicious',
+    title: { tr: 'Yerel kütüphaneyi dosya yolundan yükler', en: 'Loads a native library from a file path' },
+    detail: {
+      tr: 'System.load veya loadLibrary çağrısı bir dosya yolu ya da .so adıyla birlikte görünür. Kütüphane gömülü varlıktan çıkarılıp yazılabilir bir klasörden yüklenebilir.',
+      en: 'A System.load or loadLibrary call appears together with a file path or .so name. The library can be dropped from an asset and loaded from a writable folder.',
+    },
+    covers: ['native'],
+    match: (ctx) => {
+      const native = findCalls(ctx, ['java.lang.System', 'java.lang.Runtime'], ['loadLibrary', 'load']);
+      if (native.length === 0) return [];
+      const paths = matchingStrings(ctx, /^(?:\/|\.\/|\.\.\/)|\/data\/|\/sdcard\/|\/tmp\/|\.so\b/i);
+      if (paths.length === 0) return [];
+      return mergeEvidence(labels(native, 2), quoteStrings(paths, 3));
+    },
+  },
+  {
+    id: 'jniregister-native',
+    severity: 'suspicious',
+    title: { tr: 'JNI ile yerel metotları çalışma anında bağlar', en: 'Binds native methods at runtime through JNI' },
+    detail: {
+      tr: 'RegisterNatives veya JNI_OnLoad izleri yerel kütüphane yüklemesiyle birlikte görünür. Metot adları DEX’te görünmeden yerel koda yönlendirilebilir.',
+      en: 'RegisterNatives or JNI_OnLoad traces appear together with native library loading. Methods can be routed to native code without their names showing in the DEX.',
+    },
+    covers: ['native'],
+    match: (ctx) => {
+      const strings = matchingStrings(ctx, /RegisterNatives|JNI_OnLoad|Java_[A-Za-z0-9]+_[A-Za-z0-9]+_/);
+      const native = findCalls(ctx, ['java.lang.System', 'java.lang.Runtime'], ['loadLibrary', 'load']);
+      const calls = findCallsBy(ctx, (call) => /RegisterNatives|JNI_OnLoad/i.test(call.name) || call.name.startsWith('Java_'));
+      if (strings.length === 0 && calls.length === 0) return [];
+      if (native.length === 0 && calls.length === 0) return [];
+      return mergeEvidence(quoteStrings(strings, 3), labels(calls, 2), labels(native, 2));
+    },
+  },
+  {
+    id: 'reflection-set-accessible',
+    severity: 'caution',
+    title: { tr: 'Yansıma erişim kısıtlarını kaldırır (setAccessible)', en: 'Lifts reflection access checks (setAccessible)' },
+    detail: {
+      tr: 'Gizli veya özel alan/metotlara erişmek için setAccessible çağırır. Bazı kütüphaneler de kullanır; gizli API ve dinamik çağrılarla birleşince şüphelidir.',
+      en: 'Calls setAccessible to reach private fields or methods. Some libraries use it too; it is suspicious when combined with hidden APIs and dynamic calls.',
+    },
+    covers: ['reflection'],
+    match: (ctx) => {
+      const calls = findCallsBy(ctx, (call) => call.name === 'setAccessible' || call.name === 'trySetAccessible');
+      if (calls.length === 0) return [];
+      const targets = findCalls(ctx, 'java.lang.reflect.', ['getDeclaredField', 'getDeclaredMethod', 'getDeclaredConstructor']);
+      return mergeEvidence(labels(calls, 2), labels(targets, 2));
+    },
+  },
+  {
+    id: 'shell-privileged-command',
+    severity: 'suspicious',
+    title: { tr: 'Kabukta ayrıcalıklı sistem komutu çalıştırır', en: 'Runs a privileged system command in the shell' },
+    detail: {
+      tr: 'pm grant/install, appops set, settings put veya mount komutları kabuk çağrısıyla birlikte görünür. İzin verme, ayar değiştirme ve kurulum işlemlerini kullanıcı arayüzü olmadan yapmayı dener.',
+      en: 'Commands such as pm grant/install, appops set, settings put or mount appear with a shell call. Tries to grant permissions, change settings and install without the user interface.',
+    },
+    covers: ['shell'],
+    match: (ctx) => {
+      const shell = shellCalls(ctx);
+      if (shell.length === 0) return [];
+      const commands = matchingStrings(ctx, /\b(?:pm\s+(?:install|grant|revoke|uninstall|disable|enable|clear)|cmd\s+package\s+|appops\s+set|settings\s+put|mount\s+-o\s+rw|chmod\s+(?:777|666)|setenforce\s+0|iptables)\b/i);
+      if (commands.length === 0) return [];
+      return mergeEvidence(labels(shell, 2), quoteStrings(commands, 3));
+    },
+  },
+  {
+    id: 'shell-recon',
+    severity: 'caution',
+    title: { tr: 'Kabukta cihaz keşif komutları çalıştırır', en: 'Runs device reconnaissance commands in the shell' },
+    detail: {
+      tr: 'getprop, dumpsys, uname, whoami, ps veya /proc okuma gibi komutlar kabuk çağrısıyla kullanılır. Cihazın yapılandırmasını ve çalışan süreçleri toplamak için kullanılır.',
+      en: 'Commands such as getprop, dumpsys, uname, whoami, ps or reading /proc are used with a shell call. Used to collect device configuration and running processes.',
+    },
+    covers: ['shell'],
+    match: (ctx) => {
+      const shell = shellCalls(ctx);
+      if (shell.length === 0) return [];
+      const commands = matchingStrings(ctx, /(?:^|[\s;|&])(?:getprop|dumpsys|uname|whoami|id|ps|netstat|ifconfig|ip\s+addr|cat\s+\/proc|ls\s+\/|find\s+\/|logcat)(?=$|[\s;|&])/i);
+      if (commands.length === 0) return [];
+      return mergeEvidence(labels(shell, 2), quoteStrings(commands, 3));
+    },
+  },
+  {
+    id: 'payload-file-drop',
+    severity: 'suspicious',
+    title: { tr: 'Çalıştırılabilir dosya (APK/DEX/SO) yazabilir', en: 'Can write an executable file (APK/DEX/SO)' },
+    detail: {
+      tr: 'Dosya yazma çağrıları .apk, .dex, .jar veya .so uzantılı yollarla birlikte görünür. İndirilen veya gömülü bir yükü diske bırakıp sonra çalıştırma zincirinin parçasıdır.',
+      en: 'File write calls appear together with paths ending in .apk, .dex, .jar or .so. Part of a chain that drops a downloaded or embedded payload onto disk and runs it later.',
+    },
+    covers: ['fileWrite'],
+    match: (ctx) => {
+      const writers = writerCalls(ctx);
+      if (writers.length === 0) return [];
+      const paths = matchingStrings(ctx, /\.(?:apk|dex|jar|so)\b/i);
+      if (paths.length === 0) return [];
+      return mergeEvidence(labels(writers, 3), quoteStrings(paths, 3));
+    },
+  },
+  {
+    id: 'archive-extraction',
+    severity: 'caution',
+    title: { tr: 'Arşivden dosya çıkarıp yazabilir', en: 'Can extract archive entries to files' },
+    detail: {
+      tr: 'ZipInputStream, ZipFile veya ZipEntry çağrıları dosya yazmayla birlikte kullanılır. Gömülü APK/DEX/SO yüklerini arşivden çıkarıp diske yazmak için kullanılır.',
+      en: 'ZipInputStream, ZipFile or ZipEntry calls are used together with file writes. Used to unpack embedded APK/DEX/SO payloads from an archive onto disk.',
+    },
+    covers: ['fileWrite', 'fileRead'],
+    match: (ctx) => {
+      const zip = findCallsBy(ctx, (call) => ['java.util.zip.ZipInputStream', 'java.util.zip.ZipFile', 'java.util.zip.ZipEntry', 'java.util.jar.JarFile'].includes(call.cls)
+        || call.cls.startsWith('net.lingala.zip4j.') || call.cls.startsWith('org.apache.commons.compress.archivers.'));
+      const writers = writerCalls(ctx);
+      if (zip.length === 0 || writers.length === 0) return [];
+      return mergeEvidence(labels(zip, 2), labels(writers, 2));
+    },
+  },
+  {
+    id: 'packer-artifact',
+    severity: 'suspicious',
+    title: { tr: 'Paketleyici (packer) kütüphane adları içerir', en: 'Contains packer library names' },
+    detail: {
+      tr: 'Yaygın Android paketleyici ve koruma kütüphanelerinin adları geçer. Kodun gerçek içeriği sıkıştırılmış veya şifrelenmiş olabilir; bu durumda davranış yalnızca çalışma anında görünür.',
+      en: 'Names of common Android packers and protection libraries appear. The real code may be compressed or encrypted, so behavior is visible only at runtime.',
+    },
+    covers: ['native', 'fileRead'],
+    match: (ctx) => quoteStrings(matchingStrings(ctx, /libjiagu|libshell|libprotectclass|libsecshell|libdexhelper|libmobisec|libnqshield|libbaiduprotect|libegis|libtersafe|libtup|libnesec|libkwscmm|libexec\.so|com\.tencent\.StubShell|com\.baidu\.protect|com\.qihoo\.util\.protect|com\.netease\.nmmp/i), 3),
+  },
+  {
+    id: 'webview-file-access',
+    severity: 'suspicious',
+    title: { tr: 'WebView’de dosya ve içerik erişimini açar', en: 'Enables file and content access in the WebView' },
+    detail: {
+      tr: 'WebView ayarlarında dosya erişimi veya dosya URL’lerinden evrensel erişim açılır. Yüklenen yerel bir HTML dosyası cihazdaki verilere erişebilir; kimlik avı ve yükleme kalıplarında kullanılır.',
+      en: 'File access or universal access from file URLs is enabled in WebView settings. A loaded local HTML file can reach data on the device; used in phishing and loader patterns.',
+    },
+    covers: ['webview'],
+    match: (ctx) => {
+      const calls = findCallsBy(ctx, (call) => ['setAllowFileAccess', 'setAllowFileAccessFromFileURLs', 'setAllowUniversalAccessFromFileURLs', 'setAllowContentAccess'].includes(call.name));
+      if (calls.length === 0) return [];
+      const strings = matchingStrings(ctx, /^file:\/\/|^content:\/\/|file:\/\/\/|content:\/\//i);
+      return mergeEvidence(labels(calls, 3), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'webview-remote-bridge',
+    severity: 'suspicious',
+    title: { tr: 'Uzak sayfayı JavaScript köprüsüyle yükler', en: 'Loads a remote page with a JavaScript bridge' },
+    detail: {
+      tr: 'WebView’de JavaScript açıkken veya yerel köprü varken uzak bir HTTP/HTTPS adresi yüklenir. Uzak sayfa yerel API’lere erişebilir; sahte giriş ekranı ve uzaktan kontrol için kullanılır.',
+      en: 'Loads a remote HTTP/HTTPS address while JavaScript or a native bridge is enabled in the WebView. The remote page can reach local APIs; used for fake login screens and remote control.',
+    },
+    covers: ['webview', 'network'],
+    match: (ctx) => {
+      const bridge = findCallsBy(ctx, (call) => ['addJavascriptInterface', 'evaluateJavascript'].includes(call.name));
+      const js = findCalls(ctx, 'android.webkit.', ['setJavaScriptEnabled']);
+      const urls = matchingStrings(ctx, /^https?:\/\//i);
+      if (urls.length === 0 || (bridge.length === 0 && js.length === 0)) return [];
+      return mergeEvidence(labels(bridge.length > 0 ? bridge : js, 2), quoteStrings(urls, 2));
+    },
+  },
+  {
+    id: 'webview-phishing-input',
+    severity: 'suspicious',
+    title: { tr: 'WebView içinde giriş/ödeme bilgisi toplayabilir (kimlik avı)', en: 'Can collect login/payment data in a WebView (phishing)' },
+    detail: {
+      tr: 'WebView yükleme veya JavaScript çağrıları parola, giriş, kart, IBAN ve doğrulama kodu gibi alanlarla birlikte görünür. Sahte giriş ekranıyla kimlik bilgisi toplamak için kullanılan bir kalıptır.',
+      en: 'WebView load or JavaScript calls appear together with fields such as password, login, card, IBAN and verification code. A pattern used to collect credentials through a fake login screen.',
+    },
+    covers: ['webview'],
+    match: (ctx) => {
+      const web = webviewCalls(ctx);
+      if (web.length === 0) return [];
+      const strings = matchingStrings(ctx, /password|passwd|login|signin|sign in|username|credit card|card number|iban|cvv|otp|one[- ]time|şifre|parola|kullanıcı adı|giriş|kart numarası|doğrulama kodu/i);
+      if (strings.length === 0) return [];
+      return mergeEvidence(labels(web, 2), quoteStrings(strings, 3));
+    },
+  },
+  {
+    id: 'ssl-error-bypass',
+    severity: 'suspicious',
+    title: { tr: 'SSL sertifika hatalarını yok sayar', en: 'Ignores SSL certificate errors' },
+    detail: {
+      tr: 'WebView’in SslErrorHandler.proceed çağrısıyla geçersiz sertifika uyarısı kapatılır. Araya giren (MITM) saldırılarında trafiğin okunmasını kolaylaştırır.',
+      en: 'Dismisses the invalid certificate warning through WebView SslErrorHandler.proceed. Makes it easier to read traffic in man-in-the-middle (MITM) attacks.',
+    },
+    covers: ['webview', 'network'],
+    match: (ctx) => {
+      const calls = findCallsBy(ctx, (call) => call.cls === 'android.webkit.SslErrorHandler' && call.name === 'proceed');
+      const handler = ctx.methodName === 'onReceivedSslError' && (calls.length > 0 || matchingStrings(ctx, /SslErrorHandler|proceed\(\)/).length > 0);
+      if (calls.length === 0 && !handler) return [];
+      return mergeEvidence(labels(calls, 2), handler ? [ctx.methodName] : []);
+    },
+  },
+  {
+    id: 'tls-trust-bypass',
+    severity: 'caution',
+    title: { tr: 'TLS güven doğrulamasını özelleştirir (trust manager / hostname verifier)', en: 'Customizes TLS trust checks (trust manager / hostname verifier)' },
+    detail: {
+      tr: 'X509TrustManager veya HostnameVerifier, SSLContext ile birlikte kullanılır. Özel ağ kütüphaneleri de yapar; doğrulamayı gevşetirse sertifika denetimi atlanabilir.',
+      en: 'Uses X509TrustManager or HostnameVerifier together with SSLContext. Custom networking libraries do this too; if verification is relaxed, certificate checks can be skipped.',
+    },
+    covers: ['network'],
+    match: (ctx) => {
+      const trust = findCallsBy(ctx, (call) => call.cls.includes('X509TrustManager') || call.cls === 'javax.net.ssl.TrustManager'
+        || call.name === 'checkServerTrusted' || call.name === 'getAcceptedIssuers');
+      const other = findCallsBy(ctx, (call) => call.name === 'setDefaultHostnameVerifier' || call.name === 'setHostnameVerifier'
+        || call.cls.includes('HostnameVerifier') || call.name === 'setSSLSocketFactory' || call.cls === 'javax.net.ssl.SSLContext');
+      const trustStrings = matchingStrings(ctx, /X509TrustManager|checkServerTrusted|getAcceptedIssuers|HostnameVerifier/);
+      const sslStrings = matchingStrings(ctx, /SSLContext|setDefaultHostnameVerifier|setHostnameVerifier|setSSLSocketFactory/);
+      if ((trust.length === 0 && trustStrings.length === 0) || (other.length === 0 && sslStrings.length === 0)) return [];
+      return mergeEvidence(labels([...trust, ...other], 4), quoteStrings([...trustStrings, ...sslStrings], 3));
+    },
+  },
+  {
+    id: 'intent-deeplink-redirect',
+    severity: 'caution',
+    title: { tr: 'Intent verisini doğrulamadan başka hedefe yönlendirebilir', en: 'Can redirect intent data to another target without validation' },
+    detail: {
+      tr: 'Intent veya URI parametrelerini okuyup başka bir bileşen, servis veya URL başlatır. Derin bağlantı (deep link) yönlendirmesiyle kullanıcı sahte ekrana veya dışarıya gönderilebilir.',
+      en: 'Reads Intent or URI parameters and starts another component, service or URL. Deep-link redirection can send the user to a fake screen or outside.',
+    },
+    covers: ['intent'],
+    match: (ctx) => {
+      const sources = findCallsBy(ctx, (call) => (call.cls === 'android.net.Uri' && ['getQueryParameter', 'getQuery', 'parse'].includes(call.name))
+        || (call.name === 'getData' || call.name === 'getDataString' || call.name === 'getIntent' || call.name === 'getExtras'));
+      const sinks = findCallsBy(ctx, (call) => ['startActivity', 'startActivityForResult', 'startService', 'setClassName', 'setComponent', 'loadUrl', 'parse'].includes(call.name));
+      const values = matchingStrings(ctx, /^(?:intent:)?\/\/|redirect=|url=|next=|returnUrl=|continue=|intent:\/\//i);
+      if (sources.length === 0 || sinks.length === 0 || values.length === 0) return [];
+      return mergeEvidence(labels(sources, 2), labels(sinks, 2), quoteStrings(values, 2));
+    },
+  },
+  {
+    id: 'accessibility-event-monitor',
+    severity: 'suspicious',
+    title: { tr: 'Pencere ve metin değişim olaylarını izler (ekran gözetleme)', en: 'Watches window and text change events (screen monitoring)' },
+    detail: {
+      tr: 'Erişilebilirlik olay türlerini (pencere durumu, içerik, metin değişimi) dinler. Hangi ekranın açıldığını izlemek ve hedef uygulamada tetiklenmek için kullanılır.',
+      en: 'Listens to accessibility event types (window state, content, text change). Used to watch which screen opens and trigger on a target app.',
+    },
+    covers: ['ui'],
+    match: (ctx) => {
+      const a11y = accessibilityCalls(ctx);
+      if (a11y.length === 0) return [];
+      const events = matchingStrings(ctx, /TYPE_WINDOW_STATE_CHANGED|TYPE_WINDOW_CONTENT_CHANGED|TYPE_VIEW_TEXT_CHANGED|TYPE_VIEW_SCROLLED|TYPE_NOTIFICATION_STATE_CHANGED/);
+      const method = ctx.methodName === 'onAccessibilityEvent' ? ['onAccessibilityEvent'] : [];
+      if (events.length === 0 && method.length === 0) return [];
+      return mergeEvidence(method, quoteStrings(events, 3), labels(a11y, 2));
+    },
+  },
+  {
+    id: 'ime-key-capture',
+    severity: 'suspicious',
+    title: { tr: 'Klavye girişlerini yakalayıp bir yere gönderebilir (keylogger)', en: 'Can capture keyboard input and send it on (keylogger)' },
+    detail: {
+      tr: 'Giriş yöntemi (IME) tuş olayları ağ, dosya veya tercih kaydıyla aynı metotta bulunur. Yazılan parola ve mesajları kaydetmek için kullanılan keylogger kalıbıdır.',
+      en: 'Input method (IME) key events appear in the same method with network, file or preference writes. A keylogger pattern used to record typed passwords and messages.',
+    },
+    covers: ['ui', 'text'],
+    match: (ctx) => {
+      const keyMethods = ['onKeyDown', 'onKeyUp', 'onUpdateSelection', 'onFinishInputView'];
+      const calls = findCallsBy(ctx, (call) => keyMethods.includes(call.name));
+      if (calls.length === 0 && !keyMethods.includes(ctx.methodName)) return [];
+      const sink = [
+        ...networkCalls(ctx), ...writerCalls(ctx),
+        ...findCalls(ctx, ['android.content.SharedPreferences$Editor', 'android.content.SharedPreferences'], ['putString', 'edit', 'commit', 'apply']),
+      ];
+      if (sink.length === 0) return [];
+      return mergeEvidence(keyMethods.includes(ctx.methodName) ? [ctx.methodName] : labels(calls, 2), labels(sink, 3));
+    },
+  },
+  {
+    id: 'screen-capture-upload',
+    severity: 'suspicious',
+    title: { tr: 'Ekran görüntüsünü kaydedip dışarı gönderebilir', en: 'Can record the screen and send it out' },
+    detail: {
+      tr: 'MediaProjection ekran yakalama çağrıları ağ veya dosya yazma ile birlikte görünür. Bankacılık ekranlarını kaydedip uzak sunucuya iletmek için kullanılır.',
+      en: 'MediaProjection screen capture calls appear together with network or file writes. Used to record banking screens and send them to a remote server.',
+    },
+    covers: ['ui', 'network', 'fileWrite'],
+    match: (ctx) => {
+      const capture = findCallsBy(ctx, (call) => call.cls.startsWith('android.media.projection.')
+        || ['createScreenCaptureIntent', 'getMediaProjection', 'createVirtualDisplay'].includes(call.name));
+      if (capture.length === 0) return [];
+      const sink = [...networkCalls(ctx), ...writerCalls(ctx)];
+      if (sink.length === 0) return [];
+      return mergeEvidence(labels(capture, 2), labels(sink, 3));
+    },
+  },
+  {
+    id: 'camera-exfil',
+    severity: 'suspicious',
+    title: { tr: 'Kamera görüntüsünü ağa veya dosyaya aktarabilir', en: 'Can send camera images to the network or a file' },
+    detail: {
+      tr: 'Kamera API’leri ağ bağlantısı veya dosya yazma ile aynı metotta bulunur. Fotoğraf çekip dışarı sızdıran casus yazılım kalıbıdır; meşru kamera uygulamaları da dosyaya yazar.',
+      en: 'Camera APIs appear in the same method with network access or file writes. A spyware pattern that takes photos and leaks them; legitimate camera apps also write files.',
+    },
+    covers: ['network', 'fileWrite'],
+    match: (ctx) => {
+      const camera = cameraCalls(ctx);
+      if (camera.length === 0) return [];
+      const sink = [...networkCalls(ctx), ...writerCalls(ctx)];
+      if (sink.length === 0) return [];
+      return mergeEvidence(labels(camera, 2), labels(sink, 3));
+    },
+  },
+  {
+    id: 'microphone-call-recording',
+    severity: 'suspicious',
+    title: { tr: 'Çağrı veya ortam sesini kaydedebilir', en: 'Can record calls or ambient audio' },
+    detail: {
+      tr: 'Mikrofon kaydı VOICE_CALL, VOICE_COMMUNICATION veya telefon durumu çağrılarıyla birlikte kullanılır. Görüşmeleri dinlemek ve ortam sesi toplamak için kullanılan casus yazılım kalıbıdır.',
+      en: 'Microphone recording is used together with VOICE_CALL, VOICE_COMMUNICATION or phone state calls. A spyware pattern used to listen to calls and collect ambient audio.',
+    },
+    covers: ['ui'],
+    match: (ctx) => {
+      const mic = microphoneCalls(ctx);
+      if (mic.length === 0) return [];
+      const phone = [
+        ...findCallsBy(ctx, (call) => call.cls.startsWith('android.telephony.') && ['listen', 'onCallStateChanged', 'getCallState'].includes(call.name)),
+        ...findCalls(ctx, 'android.media.MediaRecorder', ['setAudioSource']),
+      ];
+      const strings = matchingStrings(ctx, /VOICE_CALL|VOICE_COMMUNICATION|AudioSource\.VOICE|CALL_STATE|PhoneStateListener/);
+      if (phone.length === 0 && strings.length === 0) return [];
+      return mergeEvidence(labels(mic, 2), labels(phone, 2), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'location-upload',
+    severity: 'suspicious',
+    title: { tr: 'Konum verisini ağa veya dosyaya aktarabilir', en: 'Can send location data to the network or a file' },
+    detail: {
+      tr: 'Konum API’leri ağ çağrıları veya dosya yazmayla aynı metotta bulunur. Kullanıcının konumunu izleyip dışarı gönderen casus yazılım kalıbıdır.',
+      en: 'Location APIs appear in the same method with network calls or file writes. A spyware pattern that tracks the user’s location and sends it out.',
+    },
+    covers: ['location', 'network', 'fileWrite'],
+    match: (ctx) => {
+      const location = locationCalls(ctx);
+      if (location.length === 0) return [];
+      const sink = [...networkCalls(ctx), ...writerCalls(ctx)];
+      if (sink.length === 0) return [];
+      return mergeEvidence(labels(location, 2), labels(sink, 3));
+    },
+  },
+  {
+    id: 'foreground-surveillance',
+    severity: 'suspicious',
+    title: { tr: 'Kalıcı ön plan servisiyle kamera/mikrofon/konum kullanabilir', en: 'Can use camera/microphone/location with a persistent foreground service' },
+    detail: {
+      tr: 'startForeground çağrısı kamera, mikrofon veya konum API’leriyle aynı metotta görünür. Kullanıcıdan gizli, sürekli çalışan gözetleme servisi kurmak için kullanılır.',
+      en: 'A startForeground call appears in the same method with camera, microphone or location APIs. Used to set up a persistent surveillance service hidden from the user.',
+    },
+    covers: ['ui', 'location'],
+    match: (ctx) => {
+      const fg = findCallsBy(ctx, (call) => call.name === 'startForeground');
+      if (fg.length === 0) return [];
+      const sensors = [...cameraCalls(ctx), ...microphoneCalls(ctx), ...locationCalls(ctx)];
+      if (sensors.length === 0) return [];
+      return mergeEvidence(labels(fg, 1), labels(sensors, 4));
+    },
+  },
+  {
+    id: 'contacts-bulk',
+    severity: 'suspicious',
+    title: { tr: 'Kişileri döngüyle toplu okuyabilir', en: 'Can read contacts in bulk in a loop' },
+    detail: {
+      tr: 'Kişi sağlayıcısına sorgu bir döngü içinde yapılır. Rehberdeki tüm kayıtları topluca kopyalamak için kullanılan kişi hasadı kalıbıdır.',
+      en: 'Queries the contacts provider inside a loop. A contact-harvesting pattern used to copy all records from the address book in bulk.',
+    },
+    covers: ['database', 'collection'],
+    match: (ctx) => {
+      if (ctx.loops === 0) return [];
+      const query = findCalls(ctx, 'android.content.ContentResolver', ['query']);
+      if (query.length === 0) return [];
+      const contacts = findCalls(ctx, 'android.provider.ContactsContract');
+      const strings = matchingStrings(ctx, /content:\/\/com\.android\.contacts|content:\/\/contacts/);
+      if (contacts.length === 0 && strings.length === 0) return [];
+      return mergeEvidence(labels(query, 2), labels(contacts, 3), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'sms-bulk',
+    severity: 'suspicious',
+    title: { tr: 'SMS kutusunu döngüyle toplu okuyabilir', en: 'Can read the SMS inbox in bulk in a loop' },
+    detail: {
+      tr: 'SMS içerik sağlayıcısına sorgu bir döngü içinde yapılır. Gelen kutusundaki tüm mesajları ve doğrulama kodlarını topluca kopyalamak için kullanılır.',
+      en: 'Queries the SMS content provider inside a loop. Used to copy all inbox messages and verification codes in bulk.',
+    },
+    covers: ['database', 'collection'],
+    match: (ctx) => {
+      if (ctx.loops === 0) return [];
+      const query = findCalls(ctx, 'android.content.ContentResolver', ['query', 'registerContentObserver']);
+      const strings = smsContentStrings(ctx);
+      if (query.length === 0 || strings.length === 0) return [];
+      return mergeEvidence(labels(query, 2), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'device-fingerprint',
+    severity: 'caution',
+    title: { tr: 'Cihaz parmak izi için Build alanlarını toplar', en: 'Collects Build fields for a device fingerprint' },
+    detail: {
+      tr: 'Model, üretici, parmak izi veya seri numarası gibi birden çok Build alanı okunur. Cihazı uygulamalar arasında tanımak ve kalıcı iz oluşturmak için kullanılır.',
+      en: 'Reads multiple Build fields such as model, manufacturer, fingerprint or serial. Used to recognize a device across apps and build a persistent identifier.',
+    },
+    covers: ['deviceId'],
+    match: (ctx) => {
+      const fields = buildFieldFacts(ctx);
+      const advertising = findCalls(ctx, 'com.google.android.gms.ads.identifier.AdvertisingIdClient');
+      if (fields.length < 2 && !(fields.length >= 1 && advertising.length > 0)) return [];
+      return mergeEvidence(labels(fields, 5), labels(advertising, 1));
+    },
+  },
+  {
+    id: 'device-fingerprint-upload',
+    severity: 'suspicious',
+    title: { tr: 'Cihaz parmak izini ağ üzerinden gönderebilir', en: 'Can send the device fingerprint over the network' },
+    detail: {
+      tr: 'Build alanları ağ çağrılarıyla aynı metotta okunur. Cihaz kimliğini uzak sunucuya bildirmek ve kullanıcıyı izlemek için kullanılır.',
+      en: 'Build fields are read in the same method as network calls. Used to report a device identity to a remote server and track the user.',
+    },
+    covers: ['deviceId', 'network'],
+    match: (ctx) => {
+      const fields = buildFieldFacts(ctx);
+      if (fields.length === 0) return [];
+      const network = networkCalls(ctx);
+      if (network.length === 0) return [];
+      return mergeEvidence(labels(fields, 3), labels(network, 2));
+    },
+  },
+  {
+    id: 'call-log-bulk',
+    severity: 'suspicious',
+    title: { tr: 'Arama kayıtlarını döngüyle toplu okuyabilir', en: 'Can read call logs in bulk in a loop' },
+    detail: {
+      tr: 'Arama kaydı sağlayıcısına sorgu bir döngü içinde yapılır. Kimlerle ne zaman görüşüldüğünü topluca çıkarmak için kullanılır.',
+      en: 'Queries the call log provider inside a loop. Used to extract who was called and when in bulk.',
+    },
+    covers: ['database', 'collection'],
+    match: (ctx) => {
+      if (ctx.loops === 0) return [];
+      const query = findCalls(ctx, 'android.content.ContentResolver', ['query']);
+      if (query.length === 0) return [];
+      const calls = findCalls(ctx, 'android.provider.CallLog');
+      const strings = matchingStrings(ctx, /content:\/\/call_log/);
+      if (calls.length === 0 && strings.length === 0) return [];
+      return mergeEvidence(labels(query, 2), labels(calls, 3), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'contacts-sms-chain',
+    severity: 'suspicious',
+    title: { tr: 'Kişileri okuyup SMS ile yayılabilir', en: 'Can read contacts and spread through SMS' },
+    detail: {
+      tr: 'Aynı metotta hem kişi okuma hem SMS gönderme vardır. Rehberdeki kişilere kendini yayan truva atı (self-spreading) kalıbıdır.',
+      en: 'The same method both reads contacts and sends SMS. A self-spreading Trojan pattern that sends itself to people in the address book.',
+    },
+    covers: ['database'],
+    match: (ctx) => {
+      const sms = smsSendCalls(ctx);
+      if (sms.length === 0) return [];
+      const contacts = findCalls(ctx, 'android.provider.ContactsContract');
+      const strings = matchingStrings(ctx, /content:\/\/com\.android\.contacts|content:\/\/contacts/);
+      if (contacts.length === 0 && strings.length === 0) return [];
+      return mergeEvidence(labels(sms, 2), labels(contacts, 2), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'embedded-private-key',
+    severity: 'high',
+    title: { tr: 'Gömülü özel anahtar (private key) içerir', en: 'Contains an embedded private key' },
+    detail: {
+      tr: 'PEM biçiminde özel anahtar bloğu bir sabit olarak uygulamada durur. Anahtar herkesin çıkarabileceği DEX içinde olduğu için şifreleme ve imza güvenliği çöker.',
+      en: 'A PEM private key block sits as a constant in the app. Because the key is in the DEX that anyone can extract, encryption and signature security collapse.',
+    },
+    covers: ['crypto', 'text'],
+    match: (ctx) => {
+      const keys = matchingStrings(ctx, /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|PRIVATE KEY-----/);
+      if (keys.length === 0) return [];
+      return quoteStrings(keys, 2).map((value) => value.replace(/[A-Za-z0-9+/=]{16,}/g, '…'));
+    },
+  },
+  {
+    id: 'weak-cipher',
+    severity: 'caution',
+    title: { tr: 'Zayıf veya eski şifreleme algoritması kullanır', en: 'Uses a weak or legacy cipher algorithm' },
+    detail: {
+      tr: 'Cipher.getInstance çağrısı AES/ECB, DES, RC4 veya Blowfish gibi zayıf bir algoritma adıyla görünür. Veri gizleme (obfuscation) veya eski protokoller için kullanılır; güvenlik sağlamaz.',
+      en: 'A Cipher.getInstance call appears with a weak algorithm name such as AES/ECB, DES, RC4 or Blowfish. Used for data hiding (obfuscation) or legacy protocols; it does not provide security.',
+    },
+    covers: ['crypto'],
+    match: (ctx) => {
+      const cipher = findCalls(ctx, 'javax.crypto.Cipher', ['getInstance']);
+      if (cipher.length === 0) return [];
+      const weak = matchingStrings(ctx, /\b(?:AES\/ECB|DES|DESede|3DES|RC4|ARCFOUR|Blowfish)\b/i);
+      if (weak.length === 0) return [];
+      return mergeEvidence(labels(cipher, 2), quoteStrings(weak, 3));
+    },
+  },
+  {
+    id: 'java-deserialization',
+    severity: 'suspicious',
+    title: { tr: 'Java nesne akışını (ObjectInputStream) çözer', en: 'Deserializes a Java object stream (ObjectInputStream)' },
+    detail: {
+      tr: 'ObjectInputStream.readObject ile dışarıdan gelen baytlar nesneye dönüştürülür. Güvenilmeyen veride uzaktan kod çalıştırmaya (deserialization) yol açabilir.',
+      en: 'Converts external bytes into objects with ObjectInputStream.readObject. With untrusted data this can lead to remote code execution (deserialization).',
+    },
+    covers: ['fileRead', 'serialization'],
+    match: (ctx) => labels(findCalls(ctx, 'java.io.ObjectInputStream', ['readObject', 'readUnshared']), 3),
+  },
+  {
+    id: 'proxy-hosts-tamper',
+    severity: 'suspicious',
+    title: { tr: 'Sistem proxy veya hosts ayarlarını değiştirmeye çalışır', en: 'Tries to change system proxy or hosts settings' },
+    detail: {
+      tr: 'hosts dosyası, http.proxyHost özelliği veya ProxySelector.setDefault ile ağ trafiği başka bir adrese yönlendirilebilir. Trafiği izlemek veya reklam engellemek için kullanılır.',
+      en: 'Through the hosts file, http.proxyHost property or ProxySelector.setDefault, network traffic can be routed to another address. Used to inspect traffic or block ads.',
+    },
+    covers: ['network'],
+    match: (ctx) => {
+      const calls = findCallsBy(ctx, (call) => (call.cls === 'java.net.ProxySelector' && call.name === 'setDefault')
+        || (call.cls === 'java.net.Proxy' && call.name === '<init>'));
+      const strings = matchingStrings(ctx, /\/system\/etc\/hosts|http\.proxyHost|https\.proxyHost|global_http_proxy|setHttpProxy|ProxySelector\.setDefault|java\.net\.ProxySelector/);
+      if (strings.length === 0 && calls.length === 0) return [];
+      return mergeEvidence(quoteStrings(strings, 3), labels(calls, 2));
+    },
+  },
+  {
+    id: 'emulator-fingerprint',
+    severity: 'suspicious',
+    title: { tr: 'Build alanlarıyla emülatör ortamını karşılaştırır', en: 'Compares Build fields to detect an emulator' },
+    detail: {
+      tr: 'Build alanları goldfish, ranchu, test-keys veya generic_x86 gibi emülatör adlarıyla aynı metotta okunur. Zararlı yazılım gerçek cihazı seçmek için emülatör denetimi yapar.',
+      en: 'Build fields are read in the same method as emulator names such as goldfish, ranchu, test-keys or generic_x86. Malware checks for an emulator to pick out real devices.',
+    },
+    covers: ['deviceId'],
+    match: (ctx) => {
+      const fields = buildFieldFacts(ctx);
+      if (fields.length === 0) return [];
+      const markers = matchingStrings(ctx, /goldfish|ranchu|vbox86|genymotion|test-keys|ro\.kernel\.qemu|qemu\.prop|bluestacks|nox_player|generic_x86|sdk_gphone|google_sdk/i);
+      if (markers.length === 0) return [];
+      return mergeEvidence(labels(fields, 3), quoteStrings(markers, 3));
+    },
+  },
+  {
+    id: 'security-settings-disable',
+    severity: 'suspicious',
+    title: { tr: 'Güvenlik ayarlarını değiştirmeye çalışır (ADB, bilinmeyen uygulamalar)', en: 'Tries to change security settings (ADB, unknown apps)' },
+    detail: {
+      tr: 'Settings.Global/Secure yazma çağrıları adb_enabled, development_settings_enabled veya install_non_market_apps gibi anahtarlarla birlikte görünür. Cihazın güvenlik korumalarını kapatmak için kullanılır.',
+      en: 'Settings.Global/Secure write calls appear with keys such as adb_enabled, development_settings_enabled or install_non_market_apps. Used to turn off device security protections.',
+    },
+    covers: ['prefs'],
+    match: (ctx) => {
+      const puts = settingsPutCalls(ctx);
+      if (puts.length === 0) return [];
+      const keys = matchingStrings(ctx, /\b(?:adb_enabled|development_settings_enabled|install_non_market_apps|package_verifier_user_consent|verifier_verify_adb_installs|wifi_verbose_logging_enabled)\b/);
+      if (keys.length === 0) return [];
+      return mergeEvidence(labels(puts, 2), quoteStrings(keys, 3));
+    },
+  },
+  {
+    id: 'permission-grant-api',
+    severity: 'suspicious',
+    title: { tr: 'Çalışma anında izin verir veya geri alır', en: 'Grants or revokes permissions at runtime' },
+    detail: {
+      tr: 'PackageManager.grantRuntimePermission veya pm grant komutu kullanılır. Kullanıcı onayı olmadan izin verme ve diğer uygulamaların izinlerini değiştirme girişimidir.',
+      en: 'Uses PackageManager.grantRuntimePermission or a pm grant command. An attempt to grant permissions without user consent or to change other apps’ permissions.',
+    },
+    covers: ['shell'],
+    match: (ctx) => {
+      const calls = findCallsBy(ctx, (call) => classMatches(call.cls, 'android.content.pm.PackageManager')
+        && ['grantRuntimePermission', 'revokeRuntimePermission', 'setPermissionFlags'].includes(call.name));
+      const strings = matchingStrings(ctx, /\bpm\s+(?:grant|revoke)\b/i);
+      if (calls.length === 0 && strings.length === 0) return [];
+      return mergeEvidence(labels(calls, 3), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'appops-modify',
+    severity: 'suspicious',
+    title: { tr: 'Uygulama izinlerini (AppOps) değiştirmeye çalışır', en: 'Tries to change app operations (AppOps) permissions' },
+    detail: {
+      tr: 'AppOpsManager.setMode çağrısı veya appops set komutu görünür. Kamera, mikrofon ve konum gibi çalışma anı izinlerini kullanıcı dışında değiştirmek için kullanılır.',
+      en: 'An AppOpsManager.setMode call or an appops set command appears. Used to change runtime permissions such as camera, microphone and location outside the user’s control.',
+    },
+    covers: ['shell', 'reflection'],
+    match: (ctx) => {
+      const calls = findCallsBy(ctx, (call) => call.cls === 'android.app.AppOpsManager' && call.name === 'setMode');
+      const strings = matchingStrings(ctx, /\bappops\s+set\b/i);
+      if (calls.length === 0 && strings.length === 0) return [];
+      return mergeEvidence(labels(calls, 2), quoteStrings(strings, 2));
+    },
+  },
+  {
+    id: 'encoded-code-load',
+    severity: 'suspicious',
+    title: { tr: 'Kodlanmış veya şifreli veriyi kod olarak yükler', en: 'Loads encoded or encrypted data as code' },
+    detail: {
+      tr: 'Sınıf yükleyici veya DexFile çağrıları Base64/hex sabitler ya da şifre çözme çağrılarıyla aynı metotta bulunur. Şifreli bir DEX/APK yükünü çözüp çalıştırma (dropper) kalıbıdır.',
+      en: 'Class loader or DexFile calls appear in the same method with Base64/hex constants or decryption calls. A loader pattern that decrypts a DEX/APK payload and runs it.',
+    },
+    covers: ['reflection', 'crypto'],
+    match: (ctx) => {
+      const loaders = dexLoaderCalls(ctx);
+      if (loaders.length === 0) return [];
+      const decode = findCalls(ctx, ['android.util.Base64', 'java.util.Base64'], ['decode', 'decodeToString']);
+      const cipher = findCalls(ctx, 'javax.crypto.Cipher', ['doFinal']);
+      if (ctx.encodedStrings.length === 0 && decode.length === 0 && cipher.length === 0) return [];
+      return mergeEvidence(labels(loaders, 2), quoteStrings(ctx.encodedStrings, 2), labels(decode, 1), labels(cipher, 1));
+    },
+  },
+  {
+    id: 'c2-webhook',
+    severity: 'suspicious',
+    title: { tr: 'Webhook veya dosya paylaşım servisi üzerinden komuta-kontrol işareti', en: 'Command-and-control sign through a webhook or file-sharing service' },
+    detail: {
+      tr: 'Discord webhook, Slack webhook, Pastebin, Transfer.sh veya tünel adresleri görülür. Zararlı yazılımlar komut almak ve çalınan veriyi bırakmak için bu servisleri kullanır.',
+      en: 'Discord webhook, Slack webhook, Pastebin, Transfer.sh or tunnel addresses appear. Malware uses these services to receive commands and drop stolen data.',
+    },
+    covers: ['network'],
+    match: (ctx) => {
+      const strings = matchingStrings(ctx, /discord(?:app)?\.com\/api\/webhooks|discord\.gg\/|hooks\.slack\.com|webhook\.site|pastebin\.com\/raw|transfer\.sh|anonfiles\.com|hooks\.zapier\.com/i);
+      if (strings.length === 0) return [];
+      return mergeEvidence(quoteStrings(strings, 3), labels(networkCalls(ctx), 2));
+    },
+  },
+  {
+    id: 'telegram-bot-token',
+    severity: 'suspicious',
+    title: { tr: 'Telegram bot token’ı içerir', en: 'Contains a Telegram bot token' },
+    detail: {
+      tr: 'Telegram bot API token biçimine uyan bir sabit bulunur. Bot token’ı komut almak ve veri göndermek için doğrudan hesabı ele geçirmeye izin verir.',
+      en: 'A constant matching the Telegram bot API token format is present. The bot token allows direct control to receive commands and send data.',
+    },
+    covers: ['network', 'crypto'],
+    match: (ctx) => {
+      const tokens = matchingStrings(ctx, /(?:bot)?\d{6,}:[A-Za-z0-9_-]{30,}/);
+      if (tokens.length === 0) return [];
+      return tokens.slice(0, 2).map((value) => value.length > 18 ? `${value.slice(0, 12)}…` : value);
+    },
+  },
+  {
+    id: 'shortened-url',
+    severity: 'caution',
+    title: { tr: 'Kısaltılmış URL kullanır', en: 'Uses a shortened URL' },
+    detail: {
+      tr: 'bit.ly, tinyurl ve benzeri kısaltma servisleri görülür. Gerçek hedef gizlendiği için indirme ve kimlik avı bağlantılarında sık kullanılır.',
+      en: 'Shortening services such as bit.ly and tinyurl appear. The real target is hidden, so they are common in download and phishing links.',
+    },
+    covers: ['network'],
+    match: (ctx) => quoteStrings(matchingStrings(ctx, /\b(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|is\.gd|cutt\.ly|rebrand\.ly|shorturl\.at|ow\.ly|rb\.gy|tiny\.cc)\//i), 3),
+  },
+  {
+    id: 'dynamic-dns',
+    severity: 'caution',
+    title: { tr: 'Dinamik DNS veya tünel adresi kullanır', en: 'Uses a dynamic DNS or tunnel address' },
+    detail: {
+      tr: 'DuckDNS, No-IP, ngrok veya benzeri dinamik adresler görülür. Sabit alan adı olmadan komuta-kontrol sunucusunu değiştirmek ve izi gizlemek için kullanılır.',
+      en: 'Dynamic addresses such as DuckDNS, No-IP or ngrok appear. Used to change the command-and-control server without a fixed domain and hide the trail.',
+    },
+    covers: ['network'],
+    match: (ctx) => quoteStrings(matchingStrings(ctx, /\b(?:duckdns\.org|no-ip\.(?:org|com|biz)|ddns\.net|dyndns\.(?:org|com)|hopto\.org|zapto\.org|serveo\.net|ngrok(?:-free)?\.(?:io|app)|trycloudflare\.com|localtunnel\.me|pagekite\.me)\b/i), 3),
+  },
+  {
+    id: 'raw-socket-endpoint',
+    severity: 'caution',
+    title: { tr: 'Ham soket üzerinden sabit adrese bağlanabilir', en: 'Can connect to a fixed endpoint over a raw socket' },
+    detail: {
+      tr: 'Socket veya DatagramSocket çağrıları ham veri akışları ya da sabit IP:port sabitleriyle birlikte görünür. HTTP dışı özel bir komuta-kontrol protokolü kullanılıyor olabilir.',
+      en: 'Socket or DatagramSocket calls appear together with raw data streams or fixed IP:port constants. A custom command-and-control protocol outside HTTP may be in use.',
+    },
+    covers: ['network'],
+    match: (ctx) => {
+      const sockets = findCallsBy(ctx, (call) => call.cls === 'java.net.Socket' || call.cls === 'java.net.DatagramSocket');
+      if (sockets.length === 0) return [];
+      const streams = findCalls(ctx, ['java.io.DataInputStream', 'java.io.DataOutputStream', 'java.io.BufferedInputStream', 'java.io.BufferedOutputStream'], ['<init>', 'read', 'write']);
+      const endpoints = matchingStrings(ctx, /^(?:\d{1,3}\.){3}\d{1,3}:\d{2,5}$|^[a-z0-9.-]+:\d{4,5}$/i);
+      if (streams.length === 0 && endpoints.length === 0) return [];
+      return mergeEvidence(labels(sockets, 2), labels(streams, 2), quoteStrings(endpoints, 2));
+    },
+  },
+  {
+    id: 'download-manager-drop',
+    severity: 'suspicious',
+    title: { tr: 'İndirme yöneticisiyle APK indirebilir', en: 'Can download an APK with the download manager' },
+    detail: {
+      tr: 'DownloadManager çağrıları .apk uzantısı veya APK MIME türüyle birlikte görünür. Uygulama dışından ikinci aşama kurulum dosyası indirmek için kullanılır.',
+      en: 'DownloadManager calls appear with an .apk extension or the APK MIME type. Used to download a second-stage installer from outside the app.',
+    },
+    covers: ['network', 'fileWrite'],
+    match: (ctx) => {
+      const dm = findCallsBy(ctx, (call) => call.cls.startsWith('android.app.DownloadManager'));
+      if (dm.length === 0) return [];
+      const apk = matchingStrings(ctx, /\.apk\b|application\/vnd\.android\.package-archive/i);
+      const dest = findCallsBy(ctx, (call) => ['setDestinationInExternalFilesDir', 'setDestinationInExternalPublicDir', 'setDestinationUri'].includes(call.name));
+      if (apk.length === 0 && dest.length === 0) return [];
+      return mergeEvidence(labels(dm, 2), labels(dest, 2), quoteStrings(apk, 2));
+    },
+  },
+  {
+    id: 'dropper-download-install',
+    severity: 'suspicious',
+    title: { tr: 'Ağdan indirip dosyaya yazıp kurabilir (dropper zinciri)', en: 'Can download, write to a file and install (dropper chain)' },
+    detail: {
+      tr: 'Aynı metotta ağ bağlantısı, dosya yazma ve APK kurulum işaretleri birlikte bulunur. Uzaktan yükleyici indirip kuran (dropper) ailelerin temel zinciridir.',
+      en: 'Network access, file writes and APK install signs appear together in the same method. The core chain of dropper families that download and install a remote loader.',
+    },
+    covers: ['network', 'fileWrite'],
+    match: (ctx) => {
+      const network = networkCalls(ctx);
+      if (network.length === 0) return [];
+      const dm = findCallsBy(ctx, (call) => call.cls.startsWith('android.app.DownloadManager'));
+      const writers = [...writerCalls(ctx), ...dm];
+      if (writers.length === 0) return [];
+      const install = installEvidence(ctx);
+      if (install.length === 0) return [];
+      return mergeEvidence(labels(network, 2), labels(writers, 2), install);
+    },
+  },
+  {
+    id: 'cleartext-credential-url',
+    severity: 'suspicious',
+    title: { tr: 'Kimlik bilgisi gönderilen şifresiz (HTTP) adres kullanır', en: 'Uses a cleartext (HTTP) URL that carries credentials' },
+    detail: {
+      tr: 'http:// adresi login, auth, token, otp veya bankacılık sözcükleriyle birlikte görünür. Parola ve oturum bilgisi şifresiz ağda okunabilir.',
+      en: 'An http:// URL appears together with login, auth, token, otp or banking words. Passwords and session data can be read on an unencrypted network.',
+    },
+    covers: ['network'],
+    match: (ctx) => {
+      const urls = matchingStrings(ctx, /http:\/\/[^\s"']*(?:login|signin|auth|token|otp|password|passwd|pay|bank|card|api)/i);
+      if (urls.length === 0) return [];
+      return quoteStrings(urls, 3);
+    },
+  },
+  {
+    id: 'url-credentials',
+    severity: 'suspicious',
+    title: { tr: 'URL içine gömülmüş kullanıcı adı ve parola içerir', en: 'Contains a username and password embedded in a URL' },
+    detail: {
+      tr: 'http://kullanici:parola@adres biçiminde bir sabit görülür. Giriş bilgileri kaynak kodda açık durur ve ağ loglarına sızabilir.',
+      en: 'A constant in http://user:password@host form appears. Credentials sit in plain sight in the code and can leak into network logs.',
+    },
+    covers: ['network', 'text'],
+    match: (ctx) => {
+      const urls = matchingStrings(ctx, /https?:\/\/[^/\s:@]+:[^/\s@]+@/i);
+      if (urls.length === 0) return [];
+      return urls.slice(0, 3).map((value) => value.replace(/:\/\/[^:@/]+:[^@/]+@/, '://…:***@'));
+    },
+  },
+  {
+    id: 'location-sms-exfil',
+    severity: 'suspicious',
+    title: { tr: 'Konumu SMS ile dışarı gönderebilir', en: 'Can send location out through SMS' },
+    detail: {
+      tr: 'Konum API’leri SMS gönderme çağrılarıyla aynı metotta bulunur. Kullanıcının konumunu gizlice başka bir numaraya ileten casus yazılım kalıbıdır.',
+      en: 'Location APIs appear in the same method with SMS send calls. A spyware pattern that quietly forwards the user’s location to another number.',
+    },
+    covers: ['location'],
+    match: (ctx) => {
+      const location = locationCalls(ctx);
+      const sms = smsSendCalls(ctx);
+      if (location.length === 0 || sms.length === 0) return [];
+      return mergeEvidence(labels(location, 2), labels(sms, 2));
+    },
+  },
+  {
+    id: 'key-event-hook',
+    severity: 'caution',
+    title: { tr: 'Erişilebilirlikte tuş olaylarını yakalayabilir', en: 'Can capture key events through accessibility' },
+    detail: {
+      tr: 'onKeyEvent veya erişilebilirlik tuş işleyicisi ekran okuma, ağ veya dosya çağrılarıyla birlikte görülür. Donanım tuşlarını ve girişleri izlemek için kullanılabilir.',
+      en: 'onKeyEvent or an accessibility key handler appears with screen reads, network or file calls. Can be used to watch hardware keys and input.',
+    },
+    covers: ['ui'],
+    match: (ctx) => {
+      const calls = findCallsBy(ctx, (call) => call.name === 'onKeyEvent');
+      if (calls.length === 0 && ctx.methodName !== 'onKeyEvent') return [];
+      const sink = [
+        ...networkCalls(ctx), ...writerCalls(ctx),
+        ...findCallsBy(ctx, (call) => ['getText', 'getRootInActiveWindow', 'dispatchGesture', 'getWindows'].includes(call.name)),
+      ];
+      if (sink.length === 0) return [];
+      return mergeEvidence(ctx.methodName === 'onKeyEvent' ? [ctx.methodName] : labels(calls, 2), labels(sink, 3));
+    },
+  },
+  {
+    id: 'package-event-monitor',
+    severity: 'caution',
+    title: { tr: 'Paket kurulum/kaldırma olaylarını dinler', en: 'Listens to package install/remove events' },
+    detail: {
+      tr: 'PACKAGE_ADDED, PACKAGE_REMOVED veya PACKAGE_REPLACED yayınları bir alıcı içinde dinlenir. Cihaza hangi uygulamaların kurulduğunu izlemek ve tetiklenmek için kullanılır.',
+      en: 'PACKAGE_ADDED, PACKAGE_REMOVED or PACKAGE_REPLACED broadcasts are listened to inside a receiver. Used to watch which apps get installed and to trigger on them.',
+    },
+    covers: ['intent'],
+    match: (ctx) => {
+      if (!receiverContext(ctx)) return [];
+      const strings = matchingStrings(ctx, /\bPACKAGE_(?:ADDED|REMOVED|REPLACED|FULLY_REMOVED|INSTALL)\b/);
+      if (strings.length === 0) return [];
+      return quoteStrings(strings, 3);
+    },
+  },
+  {
+    id: 'screen-event-monitor',
+    severity: 'caution',
+    title: { tr: 'Ekran açma/kilit açma olaylarını dinler', en: 'Listens to screen-on/unlock events' },
+    detail: {
+      tr: 'USER_PRESENT, SCREEN_ON veya SCREEN_OFF yayınları bir alıcı içinde dinlenir. Kullanıcı cihazı açtığında gizli işlem başlatmak için kullanılır.',
+      en: 'USER_PRESENT, SCREEN_ON or SCREEN_OFF broadcasts are listened to inside a receiver. Used to start hidden work when the user turns the device on.',
+    },
+    covers: ['intent'],
+    match: (ctx) => {
+      if (!receiverContext(ctx)) return [];
+      const strings = matchingStrings(ctx, /\b(?:ACTION_USER_PRESENT|USER_PRESENT|ACTION_SCREEN_ON|ACTION_SCREEN_OFF|SCREEN_ON|SCREEN_OFF)\b/);
+      if (strings.length === 0) return [];
+      return quoteStrings(strings, 3);
+    },
+  },
 ];
 
 /** Runs the knowledge base over one method context and sorts hits by severity. */
@@ -1258,6 +2132,18 @@ export function evaluateRules(ctx: BehaviorContext): BehaviorRuleHit[] {
     ['proxy-hook', ['reflection-api']],
     ['hidden-api', ['reflection-api']],
     ['clipboard-hijack', ['clipboard']],
+    ['webview-file-access', ['webview-config']],
+    ['webview-remote-bridge', ['webview-config']],
+    ['camera-exfil', ['camera-access']],
+    ['microphone-call-recording', ['microphone-access']],
+    ['location-upload', ['location-tracking']],
+    ['screen-capture-upload', ['screen-capture']],
+    ['emulator-fingerprint', ['emulator-check']],
+    ['device-fingerprint-upload', ['device-fingerprint']],
+    ['contacts-bulk', ['contacts-read']],
+    ['sms-bulk', ['sms-read']],
+    ['call-log-bulk', ['call-log-read']],
+    ['dropper-download-install', ['install-apk', 'download-manager-drop']],
   ];
   for (const [specific, generic] of genericUnder) {
     if (!present.has(specific)) continue;

@@ -4,7 +4,8 @@ import { unzipSync } from 'fflate';
 import { parseDex } from '../src/core/dex';
 import { decompileMethod } from '../src/core/decompiler';
 import {
-  foldStringBuilders, inlineSingleUse, recoverBooleanLiterals, type PostLine,
+  flattenElseIfChains, foldAugmentedAssignments, foldStringBuilders, inlineSingleUse, mergeGotoGuards,
+  recoverBooleanLiterals, simplifyDecompiledLines, type PostLine,
 } from '../src/core/decompiler-post';
 
 const zip = unzipSync(new Uint8Array(fs.readFileSync('samples/demo.apk')));
@@ -86,6 +87,22 @@ describe('decompiler on the demo APK', () => {
     expect(strong).toContain('return v0;');
     // Integer locals in int methods are untouched (checksum has arithmetic only).
     expect(text('checksum')).toContain('v0 = 0;');
+  });
+
+  it('folds self-assignments into augmented operators and increments', () => {
+    expect(text('deposit')).toContain('this.balance += (p1 + Vault.secretSeed);');
+    expect(text('withdraw')).toContain('this.balance -= p1;');
+    const factorial = text('factorial');
+    expect(factorial).toContain('v0 *= v1;');
+    expect(factorial).toContain('v1++;');
+    expect(text('checksum')).toContain('v0++;');
+  });
+
+  it('merges consecutive guarded gotos and drops noisy ternary parentheses', () => {
+    const strong = text('isStrong');
+    expect(strong).toContain('if (v4 < 48 || v4 > 57) goto L004c;');
+    expect(strong).toContain('v1 = v0 ? 1 : 0;');
+    expect(strong).not.toContain('v1 = (v0 ? 1 : 0);');
   });
 });
 
@@ -182,6 +199,93 @@ describe('decompiler post-passes', () => {
     const raw = `v1 = \u0001Lfoo;->v0()V\u0002call\u0003();`;
     const out = inlineSingleUse([postLine('v0 = foo();'), postLine(raw)]);
     expect(out.map((l) => l.text)).toEqual(['v0 = foo();', raw]);
+  });
+
+  it('folds x = x op y into augmented assignments, increments and decrements', () => {
+    const out = foldAugmentedAssignments([
+      postLine('v0 = v0 + 1;'),
+      postLine('this.balance = this.balance - p1;'),
+      postLine('v1 = v1 * 31 + v2;'),
+      postLine('v2 = v2 + (a + b);'),
+      postLine('v3 = v3 - 1L;'),
+      postLine('x = y + 1;'),
+    ]);
+    expect(out.map((l) => l.text)).toEqual([
+      'v0++;',
+      'this.balance -= p1;',
+      'v1 = v1 * 31 + v2;',
+      'v2 += (a + b);',
+      'v3--;',
+      'x = y + 1;',
+    ]);
+  });
+
+  it('flattens a single-if else block into else if', () => {
+    const input = [
+      postLine('if (a > 0) {'),
+      postLine('foo();', 1),
+      postLine('} else {'),
+      postLine('if (b > 0) {', 1),
+      postLine('bar();', 2),
+      postLine('}', 1),
+      postLine('}'),
+      postLine('baz();'),
+    ];
+    expect(flattenElseIfChains(input).map((l) => `${l.depth}:${l.text}`)).toEqual([
+      '0:if (a > 0) {',
+      '1:foo();',
+      '0:} else if (b > 0) {',
+      '1:bar();',
+      '0:}',
+      '0:baz();',
+    ]);
+    // An else block with another statement after the nested if is not flattened.
+    const notSingle = [
+      postLine('} else {'),
+      postLine('if (b > 0) {', 1),
+      postLine('bar();', 2),
+      postLine('}', 1),
+      postLine('qux();', 1),
+      postLine('}'),
+    ];
+    expect(flattenElseIfChains(notSingle).map((l) => l.text)).toEqual(notSingle.map((l) => l.text));
+  });
+
+  it('merges consecutive conditional gotos to the same label', () => {
+    const out = mergeGotoGuards([
+      postLine('if (v4 < 48) goto L004c;'),
+      postLine('if (v4 > 57) goto L004c;'),
+      postLine('if (v4 < 65) goto L005e;'),
+      postLine('if (v4 > 90) goto L005e;'),
+      postLine('if (a && b) goto L0010;'),
+      postLine('if (c) goto L0010;'),
+      postLine('return;'),
+    ]);
+    expect(out.map((l) => l.text)).toEqual([
+      'if (v4 < 48 || v4 > 57) goto L004c;',
+      'if (v4 < 65 || v4 > 90) goto L005e;',
+      'if ((a && b) || c) goto L0010;',
+      'return;',
+    ]);
+    const different = [postLine('if (a) goto L0010;'), postLine('if (b) goto L0020;')];
+    expect(mergeGotoGuards(different).map((l) => l.text)).toEqual(different.map((l) => l.text));
+  });
+
+  it('applies the new post-passes in simplifyDecompiledLines', () => {
+    const out = simplifyDecompiledLines([
+      postLine('if (a) {'),
+      postLine('} else {'),
+      postLine('if (b) {', 1),
+      postLine('v0 = v0 + 1;', 2),
+      postLine('}', 1),
+      postLine('}'),
+    ], 'V');
+    expect(out.map((l) => `${l.depth}:${l.text}`)).toEqual([
+      '0:if (a) {',
+      '0:} else if (b) {',
+      '1:v0++;',
+      '0:}',
+    ]);
   });
 
   it('only recovers booleans for methods returning Z', () => {

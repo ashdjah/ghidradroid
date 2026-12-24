@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import {
-  aesDecrypt, aesEncryptBlock, base64ToBytes, bytesToHex, hexToBytes, md5, pkcs7Unpad, rc4,
+  aesDecrypt, aesEncryptBlock, base64ToBytes, bytesToHex, chacha20, hexToBytes, md5, pkcs7Unpad, rc4,
   sha1, sha256, shannonEntropy, textQuality, xorBytes,
 } from '../src/core/decoder-crypto';
 import {
@@ -371,4 +371,73 @@ describe('decodeDexSecrets', () => {
     // Unrelated high-entropy strings are not falsely decoded as threats.
     expect(project.decode?.threatCount).toBe(0);
   });
+
+  it('recovers multi-byte XOR, ChaCha20 and AES-GCM payloads', async () => {
+    const xorPlain = 'http://203.0.113.88/multi/panel.php?x=1';
+    const xorCipher = xorBytes(te(xorPlain), te('K3y!'));
+
+    const chachaText = 'http://203.0.113.70/chacha';
+    const chachaKey = 'chachakey';
+    const chachaCipher = chacha20(sha256(te(chachaKey)), new Uint8Array(12), te(chachaText));
+    expect(chachaCipher).not.toBeNull();
+
+    const gcmText = 'http://203.0.113.90/gcm';
+    const gcmKeyText = 'aeskey0123456789';
+    const gcmKey = te(gcmKeyText);
+    const gcmNonce = new Uint8Array(12);
+    const gcm = crypto.createCipheriv('aes-128-gcm', Buffer.from(gcmKey), Buffer.from(gcmNonce));
+    const gcmCipher = new Uint8Array(Buffer.concat([
+      gcm.update(Buffer.from(gcmText, 'utf8')), gcm.final(), gcm.getAuthTag(),
+    ]));
+
+    const report = await decodeDexSecrets(input({
+      strings: [
+        { text: Buffer.from(xorCipher).toString('base64') },
+        { text: bytesToHex(chachaCipher!) }, { text: chachaKey },
+        { text: Buffer.from(gcmCipher).toString('base64') }, { text: gcmKeyText },
+      ],
+    }));
+    const find = (needle: string) => report.items.find((i) => (i.value ?? '').includes(needle));
+    const xorItem = find(xorPlain);
+    expect(xorItem, JSON.stringify(report.items.slice(0, 8))).toMatchObject({
+      suspicious: true, reason: 'url', algorithm: 'xor-multi',
+    });
+    expect(xorItem?.chain).toEqual(['base64', 'xor-multi']);
+    expect(xorItem?.key).toContain('K3y!');
+
+    const chachaItem = find(chachaText);
+    expect(chachaItem, JSON.stringify(report.items.slice(0, 8))).toMatchObject({
+      suspicious: true, reason: 'url', algorithm: 'chacha20',
+    });
+    expect(chachaItem?.chain).toEqual(['hex', 'chacha20']);
+    expect(chachaItem?.key).toContain(chachaKey);
+
+    const gcmItem = find(gcmText);
+    expect(gcmItem, JSON.stringify(report.items.slice(0, 8))).toMatchObject({
+      suspicious: true, reason: 'url', algorithm: 'aes-128-gcm',
+    });
+    expect(gcmItem?.chain).toEqual(['base64', 'aes-128-gcm']);
+    expect(gcmItem?.key).toContain(gcmKeyText);
+    expect(gcmItem?.key).toContain('nonce=zero');
+    expect(report.detected).toEqual(expect.arrayContaining(['xor-multi', 'chacha20', 'aes-128-gcm']));
+  }, 30_000);
+
+  it('decodes Base64 values that use a custom 64-character alphabet', async () => {
+    const alphabet = 'ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrqponmlkjihgfedcba9876543210+/';
+    const standard = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    const plain = 'http://203.0.113.55/custom';
+    const encoded = Buffer.from(plain, 'utf8').toString('base64');
+    const custom = [...encoded].map((ch) => {
+      const idx = standard.indexOf(ch);
+      return idx < 0 ? ch : alphabet[idx];
+    }).join('');
+    const report = await decodeDexSecrets(input({
+      strings: [{ text: alphabet }, { text: custom }],
+    }));
+    const item = report.items.find((i) => (i.value ?? '').includes(plain));
+    expect(item, JSON.stringify(report.items.slice(0, 8))).toMatchObject({
+      suspicious: true, reason: 'url', algorithm: 'base64-custom', chain: ['base64-custom'],
+    });
+    expect(report.detected).toContain('base64-custom');
+  }, 30_000);
 });

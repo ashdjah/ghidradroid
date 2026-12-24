@@ -5,15 +5,17 @@
  * refers to (cipher strings, crypto APIs, hash names), then tries to recover
  * hidden values from the DEX string pool and from `fill-array-data` byte
  * arrays embedded in method bytecode. It is not limited to AES: Base64,
- * Base64URL, hex, URL encoding, ROT13, ROT47, reversed text, single-byte and
- * keyed XOR, RC4, AES (ECB/CBC/CTR, 128/192/256) and MD5/SHA-1/SHA-256 hash
- * matching are covered. Everything runs offline in the WebView.
+ * Base64URL, custom-alphabet Base64, hex, URL encoding, ROT13, ROT47, reversed
+ * text, single-byte, keyed and recovered multi-byte XOR, RC4, ChaCha20, AES
+ * (ECB/CBC/CTR/GCM, 128/192/256) and MD5/SHA-1/SHA-256 hash matching are
+ * covered. Everything runs offline in the WebView.
  */
 
 import { getMethodCode, type DexFile } from './dex';
 import {
-  aesDecrypt, base64ToBytes, hexToBytes, isLikelyText, md5, pkcs7Unpad, rc4, sha1, sha256,
-  shannonEntropy, textQuality, utf8Decode, utf8Encode, xorBytes,
+  aesDecrypt, aesGcmDecrypt, base64CustomDecode, base64ToBytes, chacha20, hexToBytes,
+  isCustomBase64Alphabet, isLikelyText, md5, pkcs7Unpad, rc4, sha1, sha256,
+  shannonEntropy, textQuality, utf8Decode, utf8Encode, xorBytes, xorRecover,
 } from './decoder-crypto';
 import { decodeDerStructure, type DerDecoded } from './decoder-der';
 
@@ -179,7 +181,7 @@ function detectHintIds(text: string, add: (id: string) => void): void {
   if (/\bXOR\b/.test(text)) add('xor');
 }
 
-const KEY_WORD_RE = /(?:key|secret|pass(?:word)?|salt|token|aes|cipher|encrypt|decrypt)/i;
+const KEY_WORD_RE = /(?:key|secret|pass(?:word)?|salt|token|aes|cipher|encrypt|decrypt|nonce|(?:^|_)iv(?:_|$))/i;
 const KEY_SHAPE_RE = /^[A-Za-z0-9_!@#$%^&*+.-]{1,64}$/;
 
 /* ------------------------------------------------------------------ */
@@ -449,6 +451,17 @@ function tryCiphers(bytes: Uint8Array, keys: KeySet, allowAes: boolean): CipherH
   }
   if (early && best) return best;
 
+  // 2b. Multi-byte XOR with a recovered 2..8 byte key (skip already-printable input).
+  let printableBytes = 0;
+  for (const b of bytes) if (b >= 0x20 && b <= 0x7e) printableBytes++;
+  if (bytes.length >= 8 && bytes.length <= 512 && !early && printableBytes / bytes.length < 0.95) {
+    const recovered = xorRecover(bytes);
+    if (recovered) {
+      consider('xor-multi', `recovered("${shortKey(recovered.keyText)}")`, recovered.plaintext, false);
+      if (early && best) return best;
+    }
+  }
+
   // 3. RC4.
   for (const k of keys.rawKeys) {
     if (k.bytes.length > 64) continue;
@@ -456,6 +469,23 @@ function tryCiphers(bytes: Uint8Array, keys: KeySet, allowAes: boolean): CipherH
     if (early) break;
   }
   if (early && best) return best;
+
+  // 3b. ChaCha20 with a 32-byte key (raw or SHA-256 of a key literal) and zero nonce.
+  if (allowAes && bytes.length >= 4 && bytes.length <= 16_384) {
+    const zeroNonce = new Uint8Array(12);
+    for (const k of keys.rawKeys) {
+      if (k.bytes.length > 64) continue;
+      const variants: { label: string; key: Uint8Array }[] = [{ label: `sha256("${shortKey(k.text)}")`, key: sha256(k.bytes) }];
+      if (k.bytes.length === 32) variants.push({ label: `raw("${shortKey(k.text)}")`, key: k.bytes });
+      for (const v of variants) {
+        const out = chacha20(v.key, zeroNonce, bytes);
+        if (out) consider('chacha20', v.label, out, false);
+        if (early) break;
+      }
+      if (early) break;
+    }
+    if (early && best) return best;
+  }
 
   // 4. AES: ECB, CBC with zero IV, CBC with a 16-byte prefix IV and CTR with zero IV.
   if (allowAes && bytes.length >= 16 && bytes.length <= 16_384 && bytes.length % 16 === 0) {
@@ -482,6 +512,31 @@ function tryCiphers(bytes: Uint8Array, keys: KeySet, allowAes: boolean): CipherH
       const ctr = aesDecrypt(k.bytes, 'CTR', bytes, zeroIv);
       if (ctr) consider(`aes-${bits}-ctr`, k.label, ctr, false);
       if (early) break;
+    }
+    if (early && best) return best;
+  }
+
+  // 5. AES-GCM: ciphertext || 16-byte tag; nonce is zero, a 12-byte literal or a 12-byte prefix.
+  if (allowAes && bytes.length >= 16 && bytes.length <= 16_384) {
+    const zeroNonce = new Uint8Array(12);
+    const nonces: { label: string; bytes: Uint8Array }[] = [{ label: 'zero', bytes: zeroNonce }];
+    for (const n of keys.rawKeys) {
+      if (n.bytes.length !== 12 || nonces.length >= 8) continue;
+      nonces.push({ label: `"${shortKey(n.text)}"`, bytes: n.bytes });
+    }
+    for (const k of keys.aesKeys) {
+      const bits = k.bytes.length * 8;
+      for (const n of nonces) {
+        const out = aesGcmDecrypt(k.bytes, n.bytes, bytes);
+        if (out) consider(`aes-${bits}-gcm`, `${k.label} · nonce=${n.label}`, out, false);
+        if (early) break;
+      }
+      if (early) break;
+      if (bytes.length >= 28) {
+        const prefixed = aesGcmDecrypt(k.bytes, bytes.subarray(0, 12), bytes.subarray(12));
+        if (prefixed) consider(`aes-${bits}-gcm`, `${k.label} · nonce=prefix`, prefixed, false);
+        if (early) break;
+      }
     }
   }
   return best;
@@ -542,8 +597,9 @@ function readablePlaintext(text: string): boolean {
 
 interface TextCandidate {
   text: string;
-  kind: 'hex' | 'base64' | 'base64url' | 'url' | 'entropy' | 'rot13' | 'rot47' | 'reverse';
+  kind: 'hex' | 'base64' | 'base64url' | 'base64-custom' | 'url' | 'entropy' | 'rot13' | 'rot47' | 'reverse';
   priority: number;
+  alphabet?: string;
 }
 
 interface BlobCandidate {
@@ -591,7 +647,7 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
   let truncated = false;
   let weakChecks = 0;
 
-  const pushTextCandidate = (text: string, kind: TextCandidate['kind'], priority: number): void => {
+  const pushTextCandidate = (text: string, kind: TextCandidate['kind'], priority: number, alphabet?: string): void => {
     const key = `${kind}:${text}`;
     if (candidateSet.has(key)) return;
     if (textCandidates.length >= MAX_TEXT_CANDIDATES * 3) {
@@ -599,8 +655,9 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
       return;
     }
     candidateSet.add(key);
-    textCandidates.push({ text, kind, priority });
+    textCandidates.push({ text, kind, priority, ...(alphabet ? { alphabet } : {}) });
   };
+  const customAlphabets: string[] = [];
 
   const pushHashPlain = (text: string): void => {
     if (text.length < 1 || text.length > 32 || hashPlainSet.has(text)) return;
@@ -635,6 +692,13 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
     const len = text.length;
     if (len >= 1 && len <= 32 && hashPlainCandidates.length < MAX_HASH_CRACK_STRINGS) {
       if (/^[A-Za-z0-9_!@#$%^&*+=.-]+$/.test(text) && !hashKind(text)) pushHashPlain(text);
+    }
+    if (len === 64 && isCustomBase64Alphabet(text)) {
+      if (!customAlphabets.includes(text) && customAlphabets.length < 8) {
+        customAlphabets.push(text);
+        addDetected('base64-custom');
+      }
+      continue;
     }
     const hk = hashKind(text);
     if (hk) {
@@ -695,6 +759,19 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
         const rev = reversed(text);
         if (rev !== text && classifyPlaintext(rev).suspicious) pushTextCandidate(text, 'reverse', 5);
       }
+    }
+  }
+  // Custom-alphabet Base64: values whose characters all belong to a collected 64-char alphabet.
+  if (customAlphabets.length > 0) {
+    let customAdded = 0;
+    for (let i = 0; i < stringLimit && customAdded < 40; i++) {
+      const text = strings[i].text;
+      if (!text || text.length < 8 || text.length > 4096 || text.length % 4 !== 0) continue;
+      if (customAlphabets.includes(text) || /^https?:/i.test(text) || looksLikeIdentifier(text) || UUID_RE.test(text)) continue;
+      const alphabet = customAlphabets.find((a) => [...text].every((ch) => ch === '=' || a.includes(ch)));
+      if (!alphabet) continue;
+      pushTextCandidate(text, 'base64-custom', 3, alphabet);
+      customAdded++;
     }
   }
   textCandidates.sort((a, b) => b.priority - a.priority || b.text.length - a.text.length);
@@ -867,6 +944,24 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
   for (const candidate of textCandidates) {
     const text = candidate.text;
     const source = preview(text);
+    if (candidate.kind === 'base64-custom') {
+      const raw = candidate.alphabet ? base64CustomDecode(text, candidate.alphabet) : null;
+      if (raw && raw.length >= 4) {
+        addDetected('base64-custom');
+        const asText = isLikelyText(raw) ? (utf8Decode(raw) ?? null) : null;
+        if (asText && readablePlaintext(asText)) {
+          const cls = classifyPlaintext(asText);
+          recordDecoded('string', 'base64-custom', ['base64-custom'], source, asText, undefined, cls);
+        } else {
+          const hit = tryCiphers(raw, globalKeys, raw.length >= 16);
+          if (hit) handleDecodedHit(hit, 'string', source, ['base64-custom']);
+          else if (raw.length >= 16 && shannonEntropy(raw) >= 4.3) recordUnresolved('string', ['base64-custom'], source);
+        }
+      }
+      progress.done++;
+      await pump();
+      continue;
+    }
     if (candidate.kind === 'hex' || candidate.kind === 'base64' || candidate.kind === 'base64url') {
       const unwrapped = unwrapEncodedText(text, [], 0);
       if (unwrapped) {
@@ -890,7 +985,7 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
               'string', der.algorithm, [candidate.kind, der.algorithm], source, der.value, undefined, derClassification(der),
             );
           } else {
-            const hit = tryCiphers(raw, globalKeys, raw.length % 16 === 0);
+            const hit = tryCiphers(raw, globalKeys, raw.length >= 16);
             if (hit) {
               handleDecodedHit(hit, 'string', source, [candidate.kind]);
             } else {
@@ -921,7 +1016,7 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
     } else {
       // High-entropy printable string: treat its bytes as a ciphertext.
       const bytes = utf8Encode(text);
-      const hit = tryCiphers(bytes, globalKeys, bytes.length % 16 === 0);
+      const hit = tryCiphers(bytes, globalKeys, bytes.length >= 16);
       const b64Hash = hit ? null : base64HashKind(text);
       if (hit) {
         handleDecodedHit(hit, 'string', source, []);
@@ -968,7 +1063,7 @@ export async function decodeDexSecrets(input: DecodeDexInput, onProgress?: (p: D
         keys = mergeKeySets(buildKeySet(texts, BLOB_KEY_TEXTS), globalKeys);
         if (blobKeyCache.size < 128) blobKeyCache.set(cacheKey, keys);
       }
-      hit = tryCiphers(blob.bytes, keys, blob.bytes.length % 16 === 0);
+      hit = tryCiphers(blob.bytes, keys, blob.bytes.length >= 16);
     }
     if (hit) {
       handleDecodedHit(hit, 'bytes', source, [], blob.method);

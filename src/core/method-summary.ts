@@ -12,7 +12,7 @@ import {
 } from './dex';
 import { defUse, type DecompileResult } from './decompiler-ir';
 import {
-  evaluateRules, summaryCallFact, summaryFieldFact,
+  SEVERITY_RANK, evaluateRules, summaryCallFact, summaryFieldFact,
   type BehaviorContext, type LocalizedText, type SignalSeverity,
   type SummaryCallFact, type SummaryFieldFact,
 } from './method-summary-rules';
@@ -84,11 +84,36 @@ export interface SummaryParam {
   used: boolean;
 }
 
+export type BehaviorChainStepKind = 'source' | 'decode' | 'network' | 'file' | 'execute' | 'persist' | 'exfil' | 'ui';
+
+export interface BehaviorChainStep {
+  kind: BehaviorChainStepKind;
+  label: LocalizedText;
+  evidence: string[];
+}
+
+export interface BehaviorChain {
+  id: string;
+  severity: SignalSeverity;
+  title: LocalizedText;
+  steps: BehaviorChainStep[];
+}
+
+export interface BehaviorChainInput {
+  calls: readonly SummaryCallFact[];
+  fields: readonly SummaryFieldFact[];
+  strings: readonly string[];
+  encodedStrings: readonly string[];
+  loops: number;
+  mnemonics: ReadonlySet<string>;
+}
+
 export interface MethodSummary {
   kind: 'constructor' | 'static-init' | 'method';
   className: string;
   categories: ActionCategory[];
   signals: MethodSignal[];
+  chains: BehaviorChain[];
   apiCalls: SummaryCall[];
   projectCalls: SummaryCall[];
   fields: SummaryField[];
@@ -312,6 +337,232 @@ export function findEncodedStrings(values: readonly string[]): string[] {
   return out;
 }
 
+const CHAIN_NETWORK_PREFIXES = [
+  'java.net.', 'javax.net.', 'okhttp3.', 'retrofit2.', 'org.apache.http.', 'com.android.okhttp.', 'com.android.volley.',
+];
+const CHAIN_LOADER_CLASSES = [
+  'dalvik.system.DexClassLoader', 'dalvik.system.PathClassLoader', 'dalvik.system.BaseDexClassLoader',
+  'dalvik.system.DelegateLastClassLoader', 'dalvik.system.InMemoryDexClassLoader',
+];
+
+const STEP_LABELS: Record<'source' | 'decode' | 'network' | 'file' | 'execute' | 'persist' | 'exfil', LocalizedText> = {
+  source: { tr: 'Hassas veriyi okur', en: 'Reads sensitive data' },
+  decode: { tr: 'Kodlanmış veya şifreli veriyi çözer', en: 'Decodes or decrypts data' },
+  network: { tr: 'Ağ üzerinden gönderir', en: 'Sends it over the network' },
+  file: { tr: 'Dosyaya yazar', en: 'Writes to a file' },
+  execute: { tr: 'Kodu çalıştırır veya yükler', en: 'Runs or loads code' },
+  persist: { tr: 'Kalıcı olarak başlar (boot/alarm/servis/yönetici)', en: 'Starts persistently (boot/alarm/service/admin)' },
+  exfil: { tr: 'Topladığı veriyi dışarı gönderir', en: 'Sends collected data out' },
+};
+
+function chainStep(kind: BehaviorChainStepKind, label: LocalizedText, evidence: readonly string[]): BehaviorChainStep {
+  return { kind, label, evidence: [...new Set(evidence)].slice(0, 4) };
+}
+
+function chainCallLabels(calls: readonly SummaryCallFact[], limit = 3): string[] {
+  const out: string[] = [];
+  for (const call of calls) {
+    if (!out.includes(call.label)) out.push(call.label);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function chainFieldLabels(fields: readonly SummaryFieldFact[], limit = 2): string[] {
+  const out: string[] = [];
+  for (const field of fields) {
+    if (!out.includes(field.label)) out.push(field.label);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function chainQuoteStrings(values: readonly string[], limit = 2): string[] {
+  return values.slice(0, limit).map((value) => `"${value.length > 40 ? value.slice(0, 39).trimEnd() + '…' : value}"`);
+}
+
+function isChainNetworkCall(call: SummaryCallFact): boolean {
+  return CHAIN_NETWORK_PREFIXES.some((prefix) => call.cls.startsWith(prefix));
+}
+
+function sensitiveChainEvidence(input: BehaviorChainInput): string[] {
+  const contentUris = input.strings.filter((value) => /content:\/\/(?:sms|mms|contacts|com\.android\.contacts|call_log)/i.test(value));
+  const androidId = input.strings.some((value) => /ANDROID_ID|android_id/.test(value));
+  const calls = input.calls.filter((call) => {
+    if (['android.location.', 'com.google.android.gms.location.', 'androidx.core.location.'].some((prefix) => call.cls.startsWith(prefix))) return true;
+    if (call.cls === 'android.telephony.TelephonyManager' && ['getDeviceId', 'getImei', 'getMeid', 'getSubscriberId', 'getSimSerialNumber', 'getLine1Number', 'getAllCellInfo', 'getCellLocation'].includes(call.name)) return true;
+    if (call.cls === 'android.telephony.SmsManager' && call.name.startsWith('send')) return true;
+    if (call.cls === 'android.telephony.SmsMessage' && ['createFromPdu', 'getMessageBody', 'getDisplayMessageBody', 'getOriginatingAddress', 'getDisplayOriginatingAddress'].includes(call.name)) return true;
+    if (call.cls.startsWith('android.provider.ContactsContract') || call.cls.startsWith('android.provider.CallLog')) return true;
+    if (call.cls === 'android.content.ClipboardManager' && ['getPrimaryClip', 'hasPrimaryClip', 'getText'].includes(call.name)) return true;
+    if (call.cls === 'android.accounts.AccountManager' && ['getAccounts', 'getAccountsByType', 'getAuthToken', 'getUserData'].includes(call.name)) return true;
+    if (call.cls === 'android.content.pm.PackageManager' && ['getInstalledPackages', 'getInstalledApplications', 'queryIntentActivities'].includes(call.name)) return true;
+    if (call.cls === 'android.app.usage.UsageStatsManager' && ['queryUsageStats', 'queryEvents'].includes(call.name)) return true;
+    if (call.cls === 'android.provider.Settings.Secure' && call.name === 'getString' && androidId) return true;
+    return call.cls === 'android.content.ContentResolver' && call.name === 'query' && contentUris.length > 0;
+  });
+  const fields = input.fields.filter((field) => field.cls === 'android.os.Build' || field.cls.startsWith('android.os.Build.'));
+  return [...new Set([
+    ...chainCallLabels(calls, 3), ...chainFieldLabels(fields, 2), ...chainQuoteStrings(contentUris, 1),
+  ])].slice(0, 4);
+}
+
+function decodeChainEvidence(input: BehaviorChainInput): string[] {
+  const calls = input.calls.filter((call) => ((call.cls === 'android.util.Base64' || call.cls === 'java.util.Base64') && ['decode', 'decodeToString'].includes(call.name))
+    || (call.cls === 'javax.crypto.Cipher' && call.name === 'doFinal')
+    || (call.cls === 'javax.crypto.CipherInputStream' && call.name === 'read'));
+  const xor = input.loops > 0
+    && [...input.mnemonics].some((mnemonic) => /^xor-(int|long)/.test(mnemonic))
+    && [...input.mnemonics].some((mnemonic) => /^(aget|aput)/.test(mnemonic));
+  const evidence = [...chainQuoteStrings(input.encodedStrings, 2), ...chainCallLabels(calls, 2)];
+  if (xor) evidence.push('XOR (loop)');
+  return [...new Set(evidence)].slice(0, 4);
+}
+
+function executeChainEvidence(input: BehaviorChainInput): { evidence: string[]; loader: boolean } {
+  const calls = input.calls.filter((call) => (CHAIN_LOADER_CLASSES.includes(call.cls) && ['<init>', 'loadClass'].includes(call.name))
+    || (call.cls === 'dalvik.system.DexFile' && ['loadDex', 'openDexFile', 'loadClass'].includes(call.name))
+    || (call.cls === 'java.lang.reflect.Method' && call.name === 'invoke')
+    || (call.cls === 'java.lang.reflect.Constructor' && call.name === 'newInstance')
+    || (call.cls === 'java.lang.invoke.MethodHandle' && call.name.startsWith('invoke'))
+    || (call.cls === 'java.lang.System' && call.name === 'loadLibrary')
+    || (call.cls === 'java.lang.Runtime' && ['load', 'exec'].includes(call.name))
+    || (call.cls === 'java.lang.ProcessBuilder' && call.name === 'start'));
+  const loader = calls.some((call) => CHAIN_LOADER_CLASSES.includes(call.cls) || call.cls === 'dalvik.system.DexFile');
+  return { evidence: chainCallLabels(calls, 3), loader };
+}
+
+function fileWriteChainEvidence(input: BehaviorChainInput): string[] {
+  const calls = input.calls.filter((call) => (['java.io.FileOutputStream', 'java.io.FileWriter', 'java.io.BufferedOutputStream', 'java.io.BufferedWriter', 'java.io.PrintWriter', 'java.io.RandomAccessFile'].includes(call.cls)
+    && ['<init>', 'write', 'append'].includes(call.name))
+    || (['android.content.Context', 'android.content.ContextWrapper'].includes(call.cls) && call.name === 'openFileOutput')
+    || (call.cls === 'java.nio.file.Files' && ['write', 'newOutputStream', 'newBufferedWriter', 'copy'].includes(call.name)));
+  return chainCallLabels(calls, 3);
+}
+
+function installChainEvidence(input: BehaviorChainInput): string[] {
+  const calls = input.calls.filter((call) => call.cls.startsWith('android.content.pm.PackageInstaller')
+    || (call.cls === 'android.content.pm.PackageManager' && call.name === 'getPackageArchiveInfo'));
+  const strings = input.strings.filter((value) => /REQUEST_INSTALL_PACKAGES|application\/vnd\.android\.package-archive|ACTION_INSTALL_PACKAGE|android\.content\.pm\.install/.test(value));
+  return [...chainCallLabels(calls, 2), ...chainQuoteStrings(strings, 1)].slice(0, 3);
+}
+
+function persistenceChainEvidence(input: BehaviorChainInput): string[] {
+  const strings = input.strings.filter((value) => /BOOT_COMPLETED|LOCKED_BOOT_COMPLETED|QUICKBOOT_POWERON|START_STICKY|START_REDELIVER_INTENT/.test(value));
+  const calls = input.calls.filter((call) => (call.cls === 'android.app.AlarmManager' && ['setRepeating', 'setInexactRepeating', 'setExactAndAllowWhileIdle', 'setWindow', 'setAlarmClock'].includes(call.name))
+    || (call.cls === 'android.app.job.JobScheduler' && ['schedule', 'setPersisted', 'setPeriodic'].includes(call.name))
+    || (call.cls.startsWith('android.app.job.JobInfo') && ['setPersisted', 'setPeriodic', 'build'].includes(call.name))
+    || (call.cls === 'androidx.work.WorkManager' && ['enqueue', 'enqueueUniquePeriodicWork', 'enqueueUniqueWork'].includes(call.name))
+    || call.name === 'startForeground'
+    || (call.cls === 'android.app.admin.DevicePolicyManager' && ['lockNow', 'wipeData', 'resetPassword', 'setCameraDisabled', 'addUserRestriction', 'setKeyguardDisabled', 'setStatusBarDisabled'].includes(call.name)));
+  return [...chainCallLabels(calls, 3), ...chainQuoteStrings(strings, 1)].slice(0, 4);
+}
+
+function ransomwareChainSteps(input: BehaviorChainInput): BehaviorChainStep[] | null {
+  const crypto = input.calls.filter((call) => (call.cls === 'javax.crypto.Cipher' && ['doFinal', 'init', 'update'].includes(call.name))
+    || ['javax.crypto.CipherOutputStream', 'javax.crypto.CipherInputStream'].includes(call.cls));
+  const destructive = input.calls.filter((call) => (call.cls === 'java.io.File' && ['listFiles', 'list', 'delete', 'deleteOnExit', 'renameTo'].includes(call.name))
+    || (call.cls === 'java.nio.file.Files' && ['delete', 'deleteIfExists', 'move', 'walk', 'list'].includes(call.name))
+    || (['android.content.Context', 'android.content.ContextWrapper'].includes(call.cls) && ['deleteFile', 'deleteDatabase'].includes(call.name)));
+  if (crypto.length === 0 || destructive.length === 0) return null;
+  const listOps = destructive.filter((call) => ['listFiles', 'list', 'walk'].includes(call.name));
+  const deleteOps = destructive.filter((call) => ['delete', 'deleteOnExit', 'renameTo', 'deleteIfExists', 'move', 'deleteFile', 'deleteDatabase'].includes(call.name));
+  return [
+    chainStep('file', { tr: 'Hedef dosyaları listeler veya bulur', en: 'Lists or finds target files' }, chainCallLabels(listOps.length > 0 ? listOps : destructive, 2)),
+    chainStep('decode', { tr: 'Dosyaları şifreler', en: 'Encrypts files' }, chainCallLabels(crypto, 2)),
+    chainStep('file', { tr: 'Dosyaları siler veya kilitler', en: 'Deletes or locks files' }, chainCallLabels(deleteOps.length > 0 ? deleteOps : destructive, 2)),
+  ];
+}
+
+/** Builds behavior chains that only appear when the underlying behavior facts exist. */
+export function buildBehaviorChains(input: BehaviorChainInput): BehaviorChain[] {
+  const chains: BehaviorChain[] = [];
+  const sensitive = sensitiveChainEvidence(input);
+  const network = chainCallLabels(input.calls.filter(isChainNetworkCall), 3);
+  const file = fileWriteChainEvidence(input);
+  const execution = executeChainEvidence(input);
+  const decoded = decodeChainEvidence(input);
+  const install = installChainEvidence(input);
+  const persist = persistenceChainEvidence(input);
+
+  if (sensitive.length > 0 && network.length > 0) {
+    chains.push({
+      id: 'chain-data-theft',
+      severity: 'suspicious',
+      title: { tr: 'Veri toplama ve gönderme zinciri (hassas kaynak → ağ)', en: 'Data collection and sending chain (sensitive source → network)' },
+      steps: [
+        chainStep('source', STEP_LABELS.source, sensitive),
+        chainStep('network', STEP_LABELS.network, network),
+      ],
+    });
+  }
+
+  if (decoded.length > 0 && execution.evidence.length > 0 && (network.length > 0 || file.length > 0)) {
+    const steps = [
+      chainStep('decode', STEP_LABELS.decode, decoded),
+      chainStep('execute', STEP_LABELS.execute, execution.evidence),
+    ];
+    if (network.length > 0) steps.push(chainStep('network', STEP_LABELS.network, network));
+    if (file.length > 0) steps.push(chainStep('file', STEP_LABELS.file, file));
+    chains.push({
+      id: 'chain-decode-execute',
+      severity: execution.loader ? 'high' : 'suspicious',
+      title: { tr: 'Çözülen yükü çalıştırma zinciri (çözme → çalıştırma → ağ/dosya)', en: 'Decrypted payload execution chain (decode → execute → network/file)' },
+      steps,
+    });
+  }
+
+  if (network.length > 0 && file.length > 0 && (execution.evidence.length > 0 || install.length > 0)) {
+    const finalEvidence = execution.evidence.length > 0 ? execution.evidence : install;
+    const finalLabel = execution.evidence.length > 0
+      ? STEP_LABELS.execute
+      : { tr: 'İndirilen dosyayı kurar', en: 'Installs the downloaded file' };
+    chains.push({
+      id: 'chain-dropper',
+      severity: 'suspicious',
+      title: { tr: 'İndirme ve çalıştırma zinciri (ağ → dosya → çalıştırma/kurulum)', en: 'Download and run chain (network → file → execute/install)' },
+      steps: [
+        chainStep('network', STEP_LABELS.network, network),
+        chainStep('file', STEP_LABELS.file, file),
+        chainStep('execute', finalLabel, finalEvidence),
+      ],
+    });
+  }
+
+  const ransomSteps = ransomwareChainSteps(input);
+  if (ransomSteps) {
+    chains.push({
+      id: 'chain-ransomware',
+      severity: 'high',
+      title: { tr: 'Dosya şifreleme ve silme zinciri (fidye yazılımı)', en: 'File encryption and deletion chain (ransomware)' },
+      steps: ransomSteps,
+    });
+  }
+
+  if (persist.length > 0 && (sensitive.length > 0 || network.length > 0)) {
+    const steps = [chainStep('persist', STEP_LABELS.persist, persist)];
+    if (sensitive.length > 0) steps.push(chainStep('source', STEP_LABELS.source, sensitive));
+    if (network.length > 0) {
+      steps.push(chainStep(sensitive.length > 0 ? 'exfil' : 'network', sensitive.length > 0 ? STEP_LABELS.exfil : STEP_LABELS.network, network));
+    }
+    chains.push({
+      id: 'chain-persistence',
+      severity: 'suspicious',
+      title: { tr: 'Kalıcılık ve veri toplama/gönderme zinciri', en: 'Persistence and data collection/sending chain' },
+      steps,
+    });
+  }
+
+  const seen = new Set<string>();
+  return chains
+    .filter((chain) => {
+      if (seen.has(chain.id)) return false;
+      seen.add(chain.id);
+      return true;
+    })
+    .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+}
+
 function byLabel(a: { label: string }, b: { label: string }): number {
   return a.label < b.label ? -1 : a.label > b.label ? 1 : 0;
 }
@@ -455,22 +706,27 @@ export function summarizeMethod(
   if (code) {
     for (const insn of code.insns) if (!insn.isPayload) mnemonics.add(insn.mnemonic);
   }
+  const encodedStrings = findEncodedStrings(stringPool);
   const behaviorContext: BehaviorContext = {
     kind, methodName: method.name, className: shortClass(method.classType), isStatic: method.isStatic,
     returnType, params: params.map((param) => param.type), calls: callFacts,
-    fields: [...fieldFactMap.values()], strings: stringPool, encodedStrings: findEncodedStrings(stringPool),
+    fields: [...fieldFactMap.values()], strings: stringPool, encodedStrings,
     loops, branches, handlers, mnemonics,
   };
   const signals: MethodSignal[] = evaluateRules(behaviorContext).map(({ rule, evidence }) => ({
     id: rule.id, severity: rule.severity, title: rule.title, detail: rule.detail,
     covers: rule.covers ? [...rule.covers] : [], evidence,
   }));
+  const chains = buildBehaviorChains({
+    calls: callFacts, fields: [...fieldFactMap.values()], strings: stringPool, encodedStrings, loops, mnemonics,
+  });
 
   return {
     kind,
     className: shortClass(method.classType),
     categories,
     signals,
+    chains,
     apiCalls,
     projectCalls,
     fields,

@@ -239,6 +239,7 @@ describe('method behavior summary', () => {
       className: 'p0',
       categories: ['text', 'collection'],
       signals: [],
+      chains: [],
       apiCalls: [
         { label: 'String.equals', count: 1, category: 'text' },
         { label: 'List.isEmpty', count: 2, category: 'collection' },
@@ -286,6 +287,7 @@ describe('method behavior summary', () => {
       className: 'Vault',
       categories: [],
       signals: [],
+      chains: [],
       apiCalls: [],
       projectCalls: [],
       fields: [],
@@ -315,7 +317,7 @@ describe('method behavior summary', () => {
   });
 
   it('knowledge base has unique ids, bilingual text and no match on an empty context', () => {
-    expect(BEHAVIOR_RULES.length).toBeGreaterThanOrEqual(55);
+    expect(BEHAVIOR_RULES.length).toBeGreaterThanOrEqual(100);
     const ids = BEHAVIOR_RULES.map((rule) => rule.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const rule of BEHAVIOR_RULES) {
@@ -637,6 +639,7 @@ describe('method behavior summary', () => {
           evidence: ['DexClassLoader(String, String, String, ClassLoader)'],
         },
       ],
+      chains: [],
       apiCalls: [
         { label: 'DexClassLoader(String, String, String, ClassLoader)', count: 1, category: 'reflection' },
         { label: 'URL.openConnection()', count: 1, category: 'network' },

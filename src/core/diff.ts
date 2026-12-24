@@ -6,6 +6,8 @@
  */
 
 import type { ManifestComponent } from './axml';
+import { formatSmali } from './dalvik';
+import { dexResolver, getMethodCode, type DexCode, type DexFile, type DexMethod } from './dex';
 
 export type DiffMetaField =
   | 'package' | 'versionName' | 'versionCode' | 'minSdk' | 'targetSdk'
@@ -32,6 +34,9 @@ export interface ComparableMethod {
   key: string;
   label: string;
   className: string;
+  /** Optional DexMethod for body comparison; real Project MethodInfo carries both. */
+  method?: DexMethod;
+  dexIndex?: number;
 }
 
 export interface ComparableClass {
@@ -49,6 +54,8 @@ export interface ComparableProject {
   classes: readonly ComparableClass[];
   methods: ReadonlyMap<string, ComparableMethod>;
   strings: readonly { text: string }[];
+  /** Optional DEX files used to compare shared method bodies; real Project carries them. */
+  dexes?: readonly DexFile[];
 }
 
 export interface DiffTruncatedList<T> {
@@ -88,6 +95,24 @@ export interface DiffSide {
   formatLabel: string;
 }
 
+export interface MethodBodyLine {
+  kind: 'same' | 'added' | 'removed';
+  text: string;
+}
+
+export interface MethodBodyChange {
+  key: string;
+  label: string;
+  className: string;
+  beforeInstructions: number;
+  afterInstructions: number;
+  addedLines: number;
+  removedLines: number;
+  diff: MethodBodyLine[];
+  diffTruncated: boolean;
+  totalDiffLines: number;
+}
+
 export interface ProjectDiff {
   a: DiffSide;
   b: DiffSide;
@@ -100,6 +125,8 @@ export interface ProjectDiff {
     changed: DiffTruncatedList<ChangedClass>;
   };
   methods: { added: DiffTruncatedList<MethodDiffItem>; removed: DiffTruncatedList<MethodDiffItem> };
+  /** Shared methods whose bytecode body differs (capped). */
+  bodyChanges: DiffTruncatedList<MethodBodyChange>;
   strings: { added: DiffTruncatedList<string>; removed: DiffTruncatedList<string> };
   nativeLibs: { added: DiffTruncatedList<string>; removed: DiffTruncatedList<string> };
   /** Sum of added/removed/changed totals across all sections (metadata excluded). */
@@ -113,6 +140,8 @@ export interface DiffOptions {
   maxComponents?: number;
   maxNativeLibs?: number;
   maxChangedClassMethods?: number;
+  maxBodyChanges?: number;
+  maxBodyDiffLines?: number;
 }
 
 const DEFAULT_OPTIONS: Required<DiffOptions> = {
@@ -122,6 +151,8 @@ const DEFAULT_OPTIONS: Required<DiffOptions> = {
   maxComponents: 500,
   maxNativeLibs: 500,
   maxChangedClassMethods: 50,
+  maxBodyChanges: 100,
+  maxBodyDiffLines: 60,
 };
 
 function limitOf(value: number | undefined, fallback: number): number {
@@ -190,6 +221,156 @@ function display(value: string | number | boolean | undefined): string {
   return String(value);
 }
 
+interface BodySnapshot {
+  lines: string[];
+  instructions: number;
+  canonical: string;
+}
+
+/**
+ * Builds normalized body lines for a DEX method: formatted Smali instructions in
+ * order plus try/catch ranges. Debug `.line` directives and comments are left
+ * out so recompiling with different line numbers does not look like a change.
+ */
+function methodBodySnapshot(dex: DexFile, method: DexMethod): BodySnapshot | null {
+  let code: DexCode | undefined;
+  try {
+    code = getMethodCode(dex, method);
+  } catch {
+    // Malformed code item: skip body comparison for this method.
+    return null;
+  }
+  if (!code || code.insns.length === 0) return null;
+  const res = dexResolver(dex);
+  const lines: string[] = [];
+  let instructions = 0;
+  for (const insn of code.insns) {
+    if (insn.isPayload) continue;
+    lines.push(formatSmali(insn, res));
+    instructions += 1;
+  }
+  if (instructions === 0) return null;
+  for (const t of code.tries) {
+    const handlers = t.handlers.map((h) => `0x${h.addr.toString(16)}:${h.type ?? 'any'}`).join(',');
+    lines.push(`.try 0x${t.start.toString(16)}..0x${t.end.toString(16)} -> ${handlers}`);
+  }
+  return { lines, instructions, canonical: lines.join('\n') };
+}
+
+const BODY_CONTEXT = 2;
+const MAX_LCS_LINES = 400;
+
+type LineOps = { ops: MethodBodyLine[]; complete: boolean };
+
+/** Line-level LCS diff with bounded memory; falls back to block replace for huge bodies. */
+function diffBodyLines(a: string[], b: string[]): LineOps {
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix += 1;
+  let suffix = 0;
+  while (suffix < a.length - prefix && suffix < b.length - prefix
+    && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix += 1;
+  const midA = a.slice(prefix, a.length - suffix);
+  const midB = b.slice(prefix, b.length - suffix);
+  const ops: MethodBodyLine[] = [];
+  for (let i = 0; i < prefix; i++) ops.push({ kind: 'same', text: a[i] });
+  let complete = true;
+  if (midA.length === 0 || midB.length === 0) {
+    for (const line of midA) ops.push({ kind: 'removed', text: line });
+    for (const line of midB) ops.push({ kind: 'added', text: line });
+  } else if (midA.length > MAX_LCS_LINES || midB.length > MAX_LCS_LINES) {
+    complete = false;
+    for (const line of midA) ops.push({ kind: 'removed', text: line });
+    for (const line of midB) ops.push({ kind: 'added', text: line });
+  } else {
+    const n = midA.length;
+    const m = midB.length;
+    const width = m + 1;
+    const dp = new Uint32Array((n + 1) * width);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        if (midA[i] === midB[j]) dp[i * width + j] = dp[(i + 1) * width + j + 1] + 1;
+        else dp[i * width + j] = Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (midA[i] === midB[j]) {
+        ops.push({ kind: 'same', text: midA[i] });
+        i += 1;
+        j += 1;
+      } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+        ops.push({ kind: 'removed', text: midA[i] });
+        i += 1;
+      } else {
+        ops.push({ kind: 'added', text: midB[j] });
+        j += 1;
+      }
+    }
+    while (i < n) { ops.push({ kind: 'removed', text: midA[i] }); i += 1; }
+    while (j < m) { ops.push({ kind: 'added', text: midB[j] }); j += 1; }
+  }
+  for (let i = a.length - suffix; i < a.length; i++) ops.push({ kind: 'same', text: a[i] });
+  return { ops, complete };
+}
+
+/** Keeps only changed lines with a little surrounding context. */
+function hunkBodyDiff(ops: MethodBodyLine[]): MethodBodyLine[] {
+  const keep = new Set<number>();
+  for (let i = 0; i < ops.length; i++) {
+    if (ops[i].kind === 'same') continue;
+    for (let k = Math.max(0, i - BODY_CONTEXT); k <= Math.min(ops.length - 1, i + BODY_CONTEXT); k++) keep.add(k);
+  }
+  const out: MethodBodyLine[] = [];
+  for (let i = 0; i < ops.length; i++) {
+    if (keep.has(i)) out.push(ops[i]);
+  }
+  return out;
+}
+
+function collectBodyChanges(
+  a: ComparableProject,
+  b: ComparableProject,
+  maxChanges: number,
+  maxDiffLines: number,
+): DiffTruncatedList<MethodBodyChange> {
+  const items: MethodBodyChange[] = [];
+  let total = 0;
+  const sharedKeys = [...a.methods.keys()].filter((key) => b.methods.has(key)).sort(cmp);
+  for (const key of sharedKeys) {
+    const ma = a.methods.get(key);
+    const mb = b.methods.get(key);
+    if (!ma?.method || !mb?.method) continue;
+    const dexA = a.dexes?.[ma.dexIndex ?? 0];
+    const dexB = b.dexes?.[mb.dexIndex ?? 0];
+    if (!dexA || !dexB) continue;
+    const snapA = methodBodySnapshot(dexA, ma.method);
+    const snapB = methodBodySnapshot(dexB, mb.method);
+    if (!snapA || !snapB || snapA.canonical === snapB.canonical) continue;
+    total += 1;
+    if (items.length >= maxChanges) continue;
+    const { ops, complete } = diffBodyLines(snapA.lines, snapB.lines);
+    const hunks = hunkBodyDiff(ops);
+    const addedLines = ops.filter((line) => line.kind === 'added').length;
+    const removedLines = ops.filter((line) => line.kind === 'removed').length;
+    const diff = hunks.slice(0, maxDiffLines);
+    items.push({
+      key,
+      label: ma.label,
+      className: ma.className,
+      beforeInstructions: snapA.instructions,
+      afterInstructions: snapB.instructions,
+      addedLines,
+      removedLines,
+      diff,
+      diffTruncated: !complete || hunks.length > diff.length,
+      totalDiffLines: hunks.length,
+    });
+  }
+  items.sort((x, y) => cmp(x.className, y.className) || cmp(x.label, y.label) || cmp(x.key, y.key));
+  return { total, items, truncated: total > items.length };
+}
+
 function metadataChanges(a: ComparableProject, b: ComparableProject): MetadataChange[] {
   const am = a.manifest;
   const bm = b.manifest;
@@ -220,6 +401,8 @@ export function diffProjects(
     maxComponents: limitOf(options.maxComponents, DEFAULT_OPTIONS.maxComponents),
     maxNativeLibs: limitOf(options.maxNativeLibs, DEFAULT_OPTIONS.maxNativeLibs),
     maxChangedClassMethods: limitOf(options.maxChangedClassMethods, DEFAULT_OPTIONS.maxChangedClassMethods),
+    maxBodyChanges: limitOf(options.maxBodyChanges, DEFAULT_OPTIONS.maxBodyChanges),
+    maxBodyDiffLines: limitOf(options.maxBodyDiffLines, DEFAULT_OPTIONS.maxBodyDiffLines),
   };
 
   // Permissions and components from the manifest.
@@ -286,6 +469,9 @@ export function diffProjects(
     (x, y) => cmp(x.className, y.className) || cmp(x.label, y.label) || cmp(x.key, y.key),
   );
 
+  // Shared method bodies: compare normalized bytecode lines where DEX data is available.
+  const bodyChanges = collectBodyChanges(a, b, limits.maxBodyChanges, limits.maxBodyDiffLines);
+
   // Strings: capped and sorted.
   const stringMap = (project: ComparableProject): Map<string, string> => {
     const map = new Map<string, string>();
@@ -311,6 +497,7 @@ export function diffProjects(
     + components.added.total + components.removed.total
     + classes.added.total + classes.removed.total + classes.changed.total
     + methods.added.total + methods.removed.total
+    + bodyChanges.total
     + strings.added.total + strings.removed.total
     + nativeLibs.added.total + nativeLibs.removed.total;
 
@@ -322,6 +509,7 @@ export function diffProjects(
     components,
     classes,
     methods,
+    bodyChanges,
     strings,
     nativeLibs,
     totalChanges,

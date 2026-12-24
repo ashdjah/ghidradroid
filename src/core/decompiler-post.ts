@@ -3,6 +3,9 @@
  * They work on rendered raw lines (with link markers) before links are expanded:
  * - fold straight-line StringBuilder append chains into string concatenation
  * - inline single-use temporary variables
+ * - fold "x = x op y" into augmented assignments and x++/x--
+ * - flatten "} else { if (...) { ... } }" into "} else if (...) {"
+ * - merge consecutive guarded jumps to the same label (if-a goto L; if-b goto L -> if (a || b) goto L)
  * - recover boolean literals and conditions in methods returning Z
  */
 
@@ -383,6 +386,126 @@ export function inlineSingleUse(lines: PostLine[]): PostLine[] {
   return current;
 }
 
+/**
+ * Folds `x = x op y` into `x op= y` when `y` is a single operand or a
+ * parenthesized expression. `x = x + 1` / `x = x - 1` become `x++` / `x--`.
+ * Targets can be registers (`v0`, `p1`) or simple field accesses (`this.balance`).
+ */
+export function foldAugmentedAssignments(lines: PostLine[]): PostLine[] {
+  return lines.map((ln) => {
+    if (ln.kind !== 'code') return ln;
+    const masked = maskLinks(ln.text);
+    const m = /^((?:[vp]\d+|[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*)) = \1 ([+\-*/%&|^]|<<|>>>|>>) (.+);$/.exec(masked);
+    if (!m) return ln;
+    const target = m[1];
+    const op = m[2];
+    const prefix = `${target} = ${target} ${op} `;
+    if (!ln.text.startsWith(prefix) || !ln.text.endsWith(';')) return ln;
+    const rhsStart = prefix.length;
+    const rhsEnd = ln.text.length - 1;
+    const rhsMasked = masked.slice(rhsStart, rhsEnd);
+    if (!isSimpleExpression(rhsMasked.trim()) && !isOuterParenthesized(rhsMasked) && !isWholeStringLiteral(rhsMasked.trim())) {
+      return ln;
+    }
+    if ((op === '+' || op === '-') && /^1L?$/.test(rhsMasked.trim())) {
+      return { ...ln, text: `${target}${op === '+' ? '++' : '--'};` };
+    }
+    return { ...ln, text: `${target} ${op}= ${ln.text.slice(rhsStart, rhsEnd)};` };
+  });
+}
+
+/**
+ * Rewrites
+ *   } else {
+ *     if (cond) {
+ *       body
+ *     }
+ *   }
+ * into `} else if (cond) {` and shifts the body one level left.
+ * Only the exact single-`if` else shape is changed; else bodies that hold
+ * anything else are left alone.
+ */
+export function flattenElseIfChains(lines: PostLine[]): PostLine[] {
+  let current = lines;
+  for (let pass = 0; pass < 8; pass++) {
+    let changed = false;
+    const out: PostLine[] = [];
+    let i = 0;
+    while (i < current.length) {
+      const outer = current[i];
+      const next = current[i + 1];
+      if (outer.kind === 'code' && next?.kind === 'code'
+        && outer.text.trim() === '} else {' && next.depth === outer.depth + 1) {
+        const masked = maskLinks(next.text);
+        if (masked.startsWith('if (') && masked.endsWith(') {')) {
+          const innerDepth = next.depth;
+          let close = -1;
+          let bad = false;
+          for (let j = i + 2; j < current.length; j++) {
+            const ln = current[j];
+            if (ln.depth < innerDepth) { bad = true; break; }
+            if (ln.depth === innerDepth && ln.kind === 'code') {
+              const t = ln.text.trim();
+              if (t.startsWith('} else')) { bad = true; break; }
+              if (t === '}') { close = j; break; }
+            }
+          }
+          if (!bad && close > i + 1) {
+            const after = current[close + 1];
+            if (after && after.kind === 'code' && after.depth === outer.depth && after.text.trim() === '}') {
+              const cond = next.text.slice(4, -3);
+              out.push({ ...outer, text: `} else if (${cond}) {` });
+              for (let k = i + 2; k < close; k++) out.push({ ...current[k], depth: current[k].depth - 1 });
+              i = close + 1;
+              changed = true;
+              continue;
+            }
+          }
+        }
+      }
+      out.push(outer);
+      i += 1;
+    }
+    current = out;
+    if (!changed) break;
+  }
+  return current;
+}
+
+/**
+ * Merges consecutive conditional jumps to the same label:
+ * `if (a) goto L; if (b) goto L;` -> `if (a || b) goto L;`.
+ * This is common in compiler output for short-circuit range checks such as
+ * `c < '0' || c > '9'`.
+ */
+export function mergeGotoGuards(lines: PostLine[]): PostLine[] {
+  const out: PostLine[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i];
+    if (ln.kind !== 'code') { out.push(ln); continue; }
+    const masked = maskLinks(ln.text);
+    const m = /^if \((.+)\) goto (L[0-9a-f]+);$/.exec(masked);
+    if (!m) { out.push(ln); continue; }
+    const label = m[2];
+    const guardOperand = (raw: string, masked: string): string => (/&&|\?/.test(masked) ? `(${raw})` : raw);
+    let condRaw = guardOperand(ln.text.slice(4, ln.text.length - label.length - 8), m[1]);
+    let consumed = 0;
+    for (let j = i + 1; j < lines.length; j++) {
+      const nx = lines[j];
+      if (nx.kind !== 'code' || nx.depth !== ln.depth) break;
+      const nm = /^if \((.+)\) goto (L[0-9a-f]+);$/.exec(maskLinks(nx.text));
+      if (!nm || nm[2] !== label) break;
+      const nextRaw = nx.text.slice(4, nx.text.length - label.length - 8);
+      condRaw = `${condRaw} || ${guardOperand(nextRaw, nm[1])}`;
+      consumed += 1;
+    }
+    if (consumed === 0) { out.push(ln); continue; }
+    out.push({ ...ln, text: `if (${condRaw}) goto ${label};` });
+    i += consumed;
+  }
+  return out;
+}
+
 function varsInMasked(masked: string): string[] {
   const out: string[] = [];
   const re = /\bv\d+\b/g;
@@ -514,7 +637,8 @@ export function recoverBooleanLiterals(lines: PostLine[], returnType: string): P
       return ln;
     }
     if (/^v\d+$/.test(target) && /^v\d+$/.test(rhs) && boolVars.has(rhs)) {
-      return { ...ln, text: `${target} = (${rhs} ? 1 : 0);` };
+      // Ternary has lower precedence than assignment, so the outer parentheses are noise.
+      return { ...ln, text: `${target} = ${rhs} ? 1 : 0;` };
     }
     return ln;
   });
@@ -524,6 +648,9 @@ export function recoverBooleanLiterals(lines: PostLine[], returnType: string): P
 export function simplifyDecompiledLines(lines: PostLine[], returnType: string): PostLine[] {
   let current = foldStringBuilders(lines);
   current = inlineSingleUse(current);
+  current = foldAugmentedAssignments(current);
+  current = flattenElseIfChains(current);
+  current = mergeGotoGuards(current);
   current = recoverBooleanLiterals(current, returnType);
   return current;
 }

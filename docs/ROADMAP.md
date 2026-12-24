@@ -485,6 +485,31 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.15.0-beta — Çalışma tezgâhı özellikleri (18 özellik)
+
+### Analysis
+- [x] 107 bilingual heuristic rules in `method-summary-rules.ts`; behavior chains (`buildBehaviorChains`) in `method-summary.ts`
+- [x] Scan score model and explanation (`scan.ts`: raw, cap, capped, breakdown, thresholds)
+- [x] Method-body diff (`diff.ts`), stronger pseudo-Java post-passes (`decompiler-post.ts`)
+- [x] Call graph (`call-graph.ts`), ELF heuristic summary (`elf-summary.ts`), JNI mapping (`jni-map.ts`), decrypt-flow trace (`decrypt-flow.ts`)
+- [x] Decoder expansion (`decoder-crypto.ts`, `decoder.ts`: AES-GCM, ChaCha20, multi-byte XOR, custom Base64)
+- [x] Permission–code evidence (`permission-evidence.ts`)
+- [x] Structured report summary and batch scan (`report.ts`, `batch.ts`)
+- [x] Archive tree/preview (`archive-browser.ts`, regular APKs only via `project.archive`)
+- [x] Theme preference (`settings.ts`: dark/light/system) and rule dictionary (`rule-dictionary.ts`)
+
+### UI
+- [x] Code view: behavior chains, clickable evidence→code jump, call graph tab, decrypt-flow card, JNI card, ELF summary card, reference-panel summary
+- [x] Overview: permission evidence with clickable callers; archive browser tab; batch scan dialog; rule dictionary dialog; theme control
+- [x] Compare: method-body diff section; Scan: collapsible score explanation; Report: summary card
+- [ ] Preview-browser smoke (not run: preview browser blocked by administrator)
+- [ ] Install and test on a physical device (real malicious `inject` APK unavailable)
+
+### Repository
+- [x] Version `0.15.0-beta`, versionCode 25; no new dependency, permission or network destination
+- [x] Unit tests (38 files, 276 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; local `dist/index.html` 6,281,175 bytes (SHA-256 `cf4d49e4…17a`), local APK 3,541,307 bytes (SHA-256 `7c5dd725…0973`, default debug key, versionCode 25, `0.15.0-beta`, embedded web hash matches)
+- [ ] Push, CI, artifacts, release `v0.15.0-beta` and final docs sync
+
 ## v0.10.1-beta — Metot davranış dağarcığı ("Ne yapar?")
 
 ### Analysis

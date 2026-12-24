@@ -187,7 +187,8 @@ params: FileChooserParams
 ): Boolean {
 filePathCallback?.onReceiveValue(null)
 filePathCallback = callback
-if (startPicker()) return true
+val multiple = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+if (startPicker(multiple)) return true
 filePathCallback = null
 callback.onReceiveValue(null)
 return false
@@ -488,11 +489,12 @@ Log.e(TAG, "Could not save annotations", e)
 false
 }
 }
-private fun startPicker(): Boolean {
+private fun startPicker(multiple: Boolean = false): Boolean {
 return try {
 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
 addCategory(Intent.CATEGORY_OPENABLE)
 type = "*/*"
+if (multiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }
 @Suppress("DEPRECATION")
@@ -515,19 +517,22 @@ updateManager.onSaveApkResult(resultCode == RESULT_OK, data?.data)
 return
 }
 if (requestCode != REQ_PICK_FILE) return
-val uri = if (resultCode == RESULT_OK) data?.data else null
 val callback = filePathCallback
 filePathCallback = null
-if (uri == null) {
-callback?.onReceiveValue(null)
+if (callback != null) {
+// <input type="file"> path: return every selected URI when multi-select is enabled.
+val uris = ArrayList<Uri>()
+val clip = data?.clipData
+if (resultCode == RESULT_OK && clip != null) {
+for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it) }
+}
+val single = if (resultCode == RESULT_OK) data?.data else null
+if (single != null && uris.isEmpty()) uris.add(single)
+callback.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
 return
 }
-if (callback != null) {
-// <input type="file"> fallback path
-callback.onReceiveValue(arrayOf(uri))
-} else {
-deliverFile(uri)
-}
+val uri = if (resultCode == RESULT_OK) data?.data else null
+if (uri != null) deliverFile(uri)
 }
 private fun deliverFile(uri: Uri) {
 Thread {

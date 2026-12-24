@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, RotateCcw, Settings as SettingsIcon, X } from 'lucide-react';
-import { ACCENTS, type AccentId, type LocalePreference } from '../core/settings';
+import { ACCENTS, type AccentId, type LocalePreference, type ThemePreference } from '../core/settings';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { morphIn } from './motion';
@@ -21,6 +21,12 @@ const LOCALE_OPTIONS: { id: LocalePreference; key: MessageKey }[] = [
   { id: 'auto', key: 'settings.language.auto' },
   { id: 'tr', key: 'settings.language.tr' },
   { id: 'en', key: 'settings.language.en' },
+];
+
+const THEME_OPTIONS: { id: ThemePreference; key: MessageKey }[] = [
+  { id: 'dark', key: 'settings.theme.dark' },
+  { id: 'light', key: 'settings.theme.light' },
+  { id: 'system', key: 'settings.theme.system' },
 ];
 
 function ToggleRow({ label, desc, checked, onChange }: {
@@ -83,6 +89,27 @@ export default function SettingsDialog({ open, onClose }: Props) {
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t('settings.closeAria')}><X size={18} /></button>
         </div>
         <div className="modal-body settings-body">
+          <section className="settings-section" aria-labelledby="settings-theme">
+            <h3 id="settings-theme">{t('settings.section.theme')}</h3>
+            <div className="settings-locales" role="radiogroup" aria-labelledby="settings-theme">
+              {THEME_OPTIONS.map((opt) => {
+                const selected = settings.theme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`settings-locale${selected ? ' selected' : ''}`}
+                    onClick={() => updateSettings({ theme: opt.id })}
+                  >
+                    {t(opt.key)}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <section className="settings-section" aria-labelledby="settings-feedback">
             <h3 id="settings-feedback">{t('settings.section.feedback')}</h3>
             <ToggleRow

@@ -113,6 +113,8 @@ export interface Project {
   cards: OverviewCard[];
   manifest?: ManifestInfo;
   apk?: ApkInfo;
+  /** Lazy ZIP archive for a regular APK (entry tree and bounded previews). */
+  archive?: ZipArchive;
   elf?: ElfInfo;
   dexes: DexFile[];
   methods: Map<string, MethodInfo>;
@@ -904,6 +906,7 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
           forceDecode: (percent, label, detail, decodeState) => reporter.forceDecode(percent, label, detail, decodeState),
         });
         project.readRange = readRange;
+        project.archive = archive;
       } else if (archive && splitEntries.length > 0) {
         const splitArchive = archive;
         reporter.force(12, translate(locale, 'analyze.zipReady'), translate(locale, 'analyze.zipReadyDetail', {

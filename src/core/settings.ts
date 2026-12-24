@@ -1,9 +1,11 @@
-/** In-app preferences: sound, haptics, motion, accent colour and language. */
+/** In-app preferences: sound, haptics, motion, theme, accent colour and language. */
 
 import { detectLocale, type Locale } from '../i18n/locale';
 
 export type AccentId = 'blue' | 'teal' | 'violet' | 'green';
 export type LocalePreference = 'auto' | 'tr' | 'en';
+export type ThemePreference = 'dark' | 'light' | 'system';
+export type EffectiveTheme = 'dark' | 'light';
 
 export interface AppSettings {
   sound: boolean;
@@ -11,6 +13,7 @@ export interface AppSettings {
   motion: boolean;
   accent: AccentId;
   locale: LocalePreference;
+  theme: ThemePreference;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -19,6 +22,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   motion: true,
   accent: 'blue',
   locale: 'auto',
+  theme: 'dark',
 };
 
 export const SETTINGS_STORAGE_KEY = 'smaliatlas.settings';
@@ -28,6 +32,8 @@ export interface AccentPalette {
   accent: string;
   hover: string;
   strong: string;
+  /** Readable strong tone on light surfaces. */
+  strongLight: string;
   soft: string;
   border: string;
   onAccent: string;
@@ -36,25 +42,27 @@ export interface AccentPalette {
 /** Accent palettes; blue is the Miuix default and matches the CSS tokens. */
 export const ACCENTS: Record<AccentId, AccentPalette> = {
   blue: {
-    accent: '#277af7', hover: '#1b6fe0', strong: '#5daaff',
+    accent: '#277af7', hover: '#1b6fe0', strong: '#5daaff', strongLight: '#155fc9',
     soft: 'rgba(39, 122, 247, 0.16)', border: 'rgba(39, 122, 247, 0.45)', onAccent: '#ffffff',
   },
   teal: {
-    accent: '#0f766e', hover: '#115e59', strong: '#5eead4',
+    accent: '#0f766e', hover: '#115e59', strong: '#5eead4', strongLight: '#0f766e',
     soft: 'rgba(20, 184, 166, 0.16)', border: 'rgba(20, 184, 166, 0.45)', onAccent: '#ffffff',
   },
   violet: {
-    accent: '#7c3aed', hover: '#6d28d9', strong: '#c4b5fd',
+    accent: '#7c3aed', hover: '#6d28d9', strong: '#c4b5fd', strongLight: '#5b21b6',
     soft: 'rgba(124, 58, 237, 0.18)', border: 'rgba(124, 58, 237, 0.48)', onAccent: '#ffffff',
   },
   green: {
-    accent: '#15803d', hover: '#166534', strong: '#86efac',
+    accent: '#15803d', hover: '#166534', strong: '#86efac', strongLight: '#15803d',
     soft: 'rgba(34, 197, 94, 0.15)', border: 'rgba(34, 197, 94, 0.42)', onAccent: '#ffffff',
   },
 };
 
 const ACCENT_IDS: readonly AccentId[] = ['blue', 'teal', 'violet', 'green'];
 const LOCALE_PREFS: readonly LocalePreference[] = ['auto', 'tr', 'en'];
+const THEME_PREFS: readonly ThemePreference[] = ['dark', 'light', 'system'];
+const LIGHT_QUERY = '(prefers-color-scheme: light)';
 
 function isAccentId(value: unknown): value is AccentId {
   return typeof value === 'string' && (ACCENT_IDS as readonly string[]).includes(value);
@@ -62,6 +70,27 @@ function isAccentId(value: unknown): value is AccentId {
 
 function isLocalePreference(value: unknown): value is LocalePreference {
   return typeof value === 'string' && (LOCALE_PREFS as readonly string[]).includes(value);
+}
+
+function isThemePreference(value: unknown): value is ThemePreference {
+  return typeof value === 'string' && (THEME_PREFS as readonly string[]).includes(value);
+}
+
+/** True when the device asks for a light colour scheme; missing media queries mean dark. */
+export function systemPrefersLight(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  try {
+    return window.matchMedia(LIGHT_QUERY).matches === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Resolves `system` to the device colour scheme; `dark` is the fallback. */
+export function resolveTheme(preference: ThemePreference): EffectiveTheme {
+  if (preference === 'light') return 'light';
+  if (preference === 'system') return systemPrefersLight() ? 'light' : 'dark';
+  return 'dark';
 }
 
 /** Accepts partial or foreign JSON; missing or invalid fields fall back to defaults. */
@@ -81,6 +110,7 @@ export function parseSettings(raw: string | null | undefined): AppSettings {
   if (typeof obj.motion === 'boolean') out.motion = obj.motion;
   if (isAccentId(obj.accent)) out.accent = obj.accent;
   if (isLocalePreference(obj.locale)) out.locale = obj.locale;
+  if (isThemePreference(obj.theme)) out.theme = obj.theme;
   return out;
 }
 
@@ -91,6 +121,7 @@ export function serializeSettings(settings: AppSettings): string {
     motion: settings.motion === true,
     accent: isAccentId(settings.accent) ? settings.accent : DEFAULT_SETTINGS.accent,
     locale: isLocalePreference(settings.locale) ? settings.locale : DEFAULT_SETTINGS.locale,
+    theme: isThemePreference(settings.theme) ? settings.theme : DEFAULT_SETTINGS.theme,
   };
   return JSON.stringify(clean);
 }
@@ -154,14 +185,16 @@ export function resolveLocale(preference: LocalePreference): Locale {
   return detectLocale();
 }
 
-/** Applies motion and accent preferences to the document root. */
+/** Applies motion, theme and accent preferences to the document root. */
 export function applyAppearance(settings: AppSettings, root: HTMLElement | null = typeof document !== 'undefined' ? document.documentElement : null): void {
   if (!root) return;
   root.dataset.motion = settings.motion ? 'on' : 'off';
+  const theme = resolveTheme(isThemePreference(settings.theme) ? settings.theme : DEFAULT_SETTINGS.theme);
+  root.dataset.theme = theme;
   const palette = ACCENTS[settings.accent] ?? ACCENTS.blue;
   root.style.setProperty('--accent', palette.accent);
   root.style.setProperty('--accent-hover', palette.hover);
-  root.style.setProperty('--accent-strong', palette.strong);
+  root.style.setProperty('--accent-strong', theme === 'light' ? palette.strongLight : palette.strong);
   root.style.setProperty('--accent-soft', palette.soft);
   root.style.setProperty('--accent-border', palette.border);
   root.style.setProperty('--on-accent', palette.onAccent);

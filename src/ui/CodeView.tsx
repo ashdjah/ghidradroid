@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ArrowUpRight, Binary, Check, ChevronDown, Code2, Copy, CornerDownRight, Download, ExternalLink, Info, Link2, Loader2,
+  ArrowUpRight, Binary, Check, ChevronDown, Code2, Copy, CornerDownRight, Download, ExternalLink, GitBranch, Info, Link2, Loader2,
   MoveRight, Sparkles, SquareFunction, Workflow,
 } from 'lucide-react';
 import {
@@ -17,12 +17,20 @@ import { elfVaddrToOffset, type ElfFunction } from '../core/elf';
 import { exportTextFile } from '../core/export-text';
 import { buildElfCfg, elfPseudoCode, type ElfCfgTermKind } from '../core/elf-cfg';
 import {
-  summarizeMethod, type ActionCategory, type MethodSummary, type MethodSignal, type SignalSeverity,
+  summarizeMethod, type ActionCategory, type BehaviorChainStepKind, type MethodSummary, type MethodSignal, type SignalSeverity,
   type SummaryCall,
 } from '../core/method-summary';
+import { buildCallGraph } from '../core/call-graph';
+import { traceDecryptFlows } from '../core/decrypt-flow';
+import { summarizeElfFunction } from '../core/elf-summary';
+import { decodeJniSymbol, expectedJniSymbols, hasDynamicJniRegistration, isJniSymbol } from '../core/jni-map';
 import type { ArchKey } from '../core/capstone';
 import { useI18n, type MessageKey } from '../i18n';
 import RawDisasm from './RawDisasm';
+import CallGraphView from './CallGraphView';
+import DecryptFlowCard from './DecryptFlowCard';
+import ElfSummaryCard from './ElfSummaryCard';
+import JniCard from './JniCard';
 
 interface Props {
   project: Project;
@@ -402,20 +410,45 @@ function XrefPanel({ project, callers, outgoing, onSelectKey, onOpenString, mode
   project: Project; callers: XrefEntry[]; outgoing: XrefEntry[];
   onSelectKey: (key: string) => void; onOpenString: (text: string) => void; mode: 'method' | 'elf';
 }) {
-  const { t } = useI18n();
+  const { t, n } = useI18n();
   const can = (key: string) => project.methods.has(key) || !!project.elf?.functionByKey.has(key);
   const callList = callers.filter((x) => x.kind === 'call');
   const outs = outgoing.filter((x) => x.kind === 'call');
   const fields = outgoing.filter((x) => x.kind === 'field');
   const strs = outgoing.filter((x) => x.kind === 'string');
+  const fieldGroups = new Map<string, { label: string; count: number; addr: number }>();
+  for (const x of fields) {
+    const cur = fieldGroups.get(x.targetKey);
+    if (cur) cur.count++;
+    else fieldGroups.set(x.targetKey, { label: x.targetLabel, count: 1, addr: x.addr });
+  }
+  const stringGroups = new Map<string, { text: string; count: number; addr: number }>();
+  for (const x of strs) {
+    const cur = stringGroups.get(x.targetKey);
+    if (cur) cur.count++;
+    else stringGroups.set(x.targetKey, { text: x.targetKey, count: 1, addr: x.addr });
+  }
+  const fieldList = [...fieldGroups.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  const stringList = [...stringGroups.values()].sort((a, b) => b.count - a.count || a.text.localeCompare(b.text));
+  const totalRefs = callList.length + outs.length + fields.length + strs.length;
 
   return (
     <aside className="xrefs">
       <div className="xrefs-head">
         <Link2 size={14} />
         <span>{t('code.xrefTitle')}</span>
+        {totalRefs > 0 && <span className="xrefs-total mono">{n(totalRefs)}</span>}
       </div>
       <div className="xrefs-scroll">
+        <div className="xrefs-summary" role="note">
+          <span className="xrefs-summary-label">{t('code.xrefSummary')}</span>
+          <span className="xrefs-summary-grid">
+            <span><b>{n(callList.length)}</b> {t('code.xrefCallers')}</span>
+            <span><b>{n(outs.length)}</b> {t('code.xrefOutgoing')}</span>
+            <span><b>{n(fields.length)}</b> {t('code.xrefFields')}</span>
+            <span><b>{n(strs.length)}</b> {t('code.xrefStrings')}</span>
+          </span>
+        </div>
         <section className="xref-sec">
           <h4>{t('code.xrefCallers')} <span>{callList.length}</span></h4>
           {callList.length === 0 && (
@@ -456,25 +489,27 @@ function XrefPanel({ project, callers, outgoing, onSelectKey, onOpenString, mode
           ))}
         </section>
 
-        {fields.length > 0 && (
+        {fieldList.length > 0 && (
           <section className="xref-sec">
             <h4>{t('code.xrefFields')} <span>{fields.length}</span></h4>
-            {fields.map((x, i) => (
-              <div className="xref-row static" key={i} title={x.targetKey}>
+            {fieldList.map((x, i) => (
+              <div className="xref-row static" key={i} title={x.label}>
                 <span className="xr-kind">F</span>
-                <span className="xr-label">{x.targetLabel}</span>
+                <span className="xr-label">{x.label}</span>
+                {x.count > 1 && <span className="xr-count">×{x.count}</span>}
                 <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
               </div>
             ))}
           </section>
         )}
 
-        {strs.length > 0 && (
+        {stringList.length > 0 && (
           <section className="xref-sec">
             <h4>{t('code.xrefStrings')} <span>{strs.length}</span></h4>
-            {strs.map((x, i) => (
-              <button type="button" className="xref-row str clickable" key={i} onClick={() => onOpenString(x.targetKey)} title={x.targetKey}>
-                <span className="xr-str mono">{`"${x.targetKey}"`}</span>
+            {stringList.map((x, i) => (
+              <button type="button" className="xref-row str clickable" key={i} onClick={() => onOpenString(x.text)} title={x.text}>
+                <span className="xr-str mono">{`"${x.text}"`}</span>
+                {x.count > 1 && <span className="xr-count">×{x.count}</span>}
                 <span className="xr-addr mono">0x{x.addr.toString(16)}</span>
               </button>
             ))}
@@ -535,9 +570,36 @@ const LEAD_KEYS: Record<SignalSeverity, MessageKey> = {
   caution: 'code.summary.leadCaution',
 };
 
-export function MethodSummaryCard({ summary }: { summary: MethodSummary }) {
+const CHAIN_STEP_KEYS: Record<BehaviorChainStepKind, MessageKey> = {
+  source: 'code.chain.source',
+  decode: 'code.chain.decode',
+  network: 'code.chain.network',
+  file: 'code.chain.file',
+  execute: 'code.chain.execute',
+  persist: 'code.chain.persist',
+  exfil: 'code.chain.exfil',
+  ui: 'code.chain.ui',
+};
+
+export function MethodSummaryCard({ summary, onJumpEvidence }: {
+  summary: MethodSummary;
+  onJumpEvidence?: (evidence: string) => Promise<boolean> | boolean;
+}) {
   const { t, n, locale } = useI18n();
   const signals = summary.signals;
+  const [jumpNote, setJumpNote] = useState<{ key: string; ok: boolean; token: string } | null>(null);
+  const jumpTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (jumpTimerRef.current !== null) window.clearTimeout(jumpTimerRef.current);
+  }, []);
+  const runEvidenceJump = (key: string, evidence: string) => {
+    if (!onJumpEvidence || !evidence) return;
+    void Promise.resolve(onJumpEvidence(evidence)).then((ok) => {
+      setJumpNote({ key, ok, token: evidence });
+      if (jumpTimerRef.current !== null) window.clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = window.setTimeout(() => setJumpNote(null), 2600);
+    });
+  };
   const topSeverity: SignalSeverity | null = signals[0]?.severity ?? null;
   const covered = new Set(signals.flatMap((signal) => signal.covers));
   const otherCategories = summary.categories.filter((category) => !covered.has(category));
@@ -606,6 +668,32 @@ export function MethodSummaryCard({ summary }: { summary: MethodSummary }) {
         <ChevronDown size={14} className="method-summary-chev" />
       </summary>
       <p className="method-summary-lead">{lead}</p>
+      {summary.chains.length > 0 && (
+        <div className="method-chains">
+          <div className="method-chains-title">{t('code.summary.chains')}</div>
+          {summary.chains.map((chain) => (
+            <div className={`method-chain sev-${chain.severity}`} key={chain.id}>
+              <div className="method-chain-head">
+                <span className={`method-signal-badge sev-${chain.severity}`}>{t(SEVERITY_KEYS[chain.severity])}</span>
+                <span className="method-chain-title">{chain.title[locale]}</span>
+              </div>
+              <ol className="method-chain-steps">
+                {chain.steps.map((step, i) => (
+                  <li className={`method-chain-step kind-${step.kind}`} key={i}>
+                    <span className="method-chain-kind">{t(CHAIN_STEP_KEYS[step.kind])}</span>
+                    <span className="method-chain-step-main">
+                      <span className="method-chain-step-label">{step.label[locale]}</span>
+                      {step.evidence.length > 0 && (
+                        <span className="method-chain-step-evidence mono">{compactList(step.evidence, 2)}</span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      )}
       {signals.length > 0 && (
         <ul className="method-signals">
           {signals.map((signal) => (
@@ -616,7 +704,31 @@ export function MethodSummaryCard({ summary }: { summary: MethodSummary }) {
               </div>
               <p className="method-signal-detail">{signal.detail[locale]}</p>
               {signal.evidence.length > 0 && (
-                <div className="method-signal-evidence mono">{signal.evidence.join(' · ')}</div>
+                <div className="method-signal-evidence mono">
+                  {signal.evidence.map((item, i) => {
+                    const key = `${signal.id}:${i}`;
+                    return (
+                      <span className="evidence-item" key={key}>
+                        {i > 0 && <span className="evidence-sep"> · </span>}
+                        {onJumpEvidence ? (
+                          <button
+                            type="button"
+                            className="evidence-token"
+                            title={t('code.summary.jumpHint')}
+                            onClick={() => runEvidenceJump(key, item)}
+                          >
+                            {item}
+                          </button>
+                        ) : item}
+                      </span>
+                    );
+                  })}
+                  {jumpNote && jumpNote.key.startsWith(`${signal.id}:`) && (
+                    <span className={`evidence-jump-note ${jumpNote.ok ? 'ok' : 'missing'}`}>
+                      {jumpNote.ok ? t('code.summary.jumped') : t('code.summary.jumpMissing', { token: snippet(jumpNote.token, 26) })}
+                    </span>
+                  )}
+                </div>
               )}
             </li>
           ))}
@@ -641,7 +753,7 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
 }) {
   const { t, n } = useI18n();
   const dex = project.dexes.find((d) => d.index === info.dexIndex) ?? project.dexes[0];
-  const [tab, setTab] = useState<'decompiler' | 'disasm' | 'cfg'>('decompiler');
+  const [tab, setTab] = useState<'decompiler' | 'disasm' | 'cfg' | 'graph'>('decompiler');
   const decomp = useMemo(() => decompileMethod(dex, info.method), [dex, info.method]);
   const listing = useMemo(() => buildMethodListing(dex, info.method), [dex, info.method]);
   const code = useMemo(() => getMethodCode(dex, info.method), [dex, info.method]);
@@ -651,6 +763,16 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
     if (!info.hasCode) return null;
     return summarizeMethod(dex, info.method, decomp, project.xrefs.byFrom.get(info.key) ?? []);
   }, [dex, info.method, decomp, info.hasCode, info.key, project.xrefs]);
+  const decryptFlows = useMemo(
+    () => (info.hasCode ? traceDecryptFlows(dex, info.method) : []),
+    [dex, info.method, info.hasCode],
+  );
+  const isNative = (info.method.access & 0x100) !== 0;
+  const jniDynamic = isNative ? hasDynamicJniRegistration({ xrefs: project.xrefs, strings: project.strings }) : false;
+  const expectedSymbols = useMemo(
+    () => (isNative ? expectedJniSymbols(info.className, info.method.name, info.method.proto.params) : []),
+    [isNative, info.className, info.method],
+  );
 
   const plainDecomp = useMemo(
     () => [decomp.signature, ...decomp.lines.map((l) => `${'  '.repeat(l.depth)}${l.text}`)].join('\n'),
@@ -663,11 +785,67 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
   const getCopyText = (): string => {
     if (tab === 'decompiler') return plainDecomp;
     if (tab === 'disasm') return plainListing;
+    if (tab === 'graph') {
+      const graph = buildCallGraph(project.xrefs, info.key, info.label, { depth: 2 });
+      return [
+        `Call graph: ${graph.root.label}`,
+        ...graph.edges.map((e) => `${e.from} -> ${e.to}${e.count > 1 ? ` x${e.count}` : ''}`),
+      ].join('\n');
+    }
     const res = dexResolver(dex);
     return blocks.map((b) => {
       const succ = b.succ.map((s) => labelForPc(blocks[s].pc)).join(', ');
       return `${labelForPc(b.pc)}:\n${b.insns.map((i) => `    ${formatSmali(i, res)}`).join('\n')}\n    -> [${succ}]`;
     }).join('\n\n');
+  };
+
+  const highlightEvidenceLine = (token: string): boolean => {
+    const needle = token.trim().toLowerCase();
+    if (needle.length < 2) return false;
+    const lines = document.querySelectorAll<HTMLElement>('.code-main .code-line');
+    for (const line of lines) {
+      const text = (line.textContent ?? '').toLowerCase();
+      if (!text.includes(needle)) continue;
+      line.classList.add('evidence-hit');
+      line.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => line.classList.remove('evidence-hit'), 2400);
+      return true;
+    }
+    return false;
+  };
+
+  const evidenceTokens = (evidence: string): string[] => {
+    const raw = evidence.trim();
+    const out: string[] = [];
+    const push = (value: string) => {
+      const token = value.trim().replace(/^"+|"+$/g, '').replace(/…$/, '').trim();
+      if (token.length >= 2 && !out.includes(token)) out.push(token);
+    };
+    for (const part of raw.split('→')) push(part);
+    push(raw);
+    const paren = raw.indexOf('(');
+    if (paren > 1) push(raw.slice(0, paren));
+    return out;
+  };
+
+  const jumpToEvidence = async (evidence: string): Promise<boolean> => {
+    const tokens = evidenceTokens(evidence);
+    if (tokens.length === 0) return false;
+    for (const token of tokens) if (highlightEvidenceLine(token)) return true;
+    const anyToken = (text: string): boolean => {
+      const lower = text.toLowerCase();
+      return tokens.some((token) => lower.includes(token.toLowerCase()));
+    };
+    const waitForView = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 90));
+    if (anyToken(plainDecomp)) {
+      if (tab !== 'decompiler') { setTab('decompiler'); await waitForView(); }
+      return tokens.some((token) => highlightEvidenceLine(token));
+    }
+    if (anyToken(plainListing)) {
+      if (tab !== 'disasm') { setTab('disasm'); await waitForView(); }
+      return tokens.some((token) => highlightEvidenceLine(token));
+    }
+    return false;
   };
 
   const callers = project.xrefs.byTarget.get(info.key) ?? [];
@@ -710,13 +888,21 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
           <Workflow size={14} /> CFG
           {code && <span className="tab-count">{computeCfgSafe(code).length}</span>}
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'graph'} className={`tab${tab === 'graph' ? ' active' : ''}`} onClick={() => setTab('graph')}>
+          <GitBranch size={14} /> {t('code.graph.tab')}
+          <span className="tab-count">{n(new Set([...(project.xrefs.byTarget.get(info.key) ?? []), ...(project.xrefs.byFrom.get(info.key) ?? [])].filter((x) => x.kind === 'call').map((x) => (x.fromKey === info.key ? x.targetKey : x.fromKey))).size)}</span>
+        </button>
       </div>
 
       <div className="code-layout">
         <div className="code-main">
           {tab === 'decompiler' && (
             <div className="code-scroll">
-              {summary && <MethodSummaryCard key={info.key} summary={summary} />}
+              {isNative && (
+                <JniCard side="dex" className={info.className} methodName={info.method.name} expectedSymbols={expectedSymbols} dynamicRegistration={jniDynamic} />
+              )}
+              {summary && <MethodSummaryCard key={info.key} summary={summary} onJumpEvidence={jumpToEvidence} />}
+              <DecryptFlowCard flows={decryptFlows} />
               {decomp.warnings.length > 0 && (
                 <div className="code-note"><Info size={13} /> {decomp.warnings.join(' ')}</div>
               )}
@@ -725,12 +911,20 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
           )}
           {tab === 'disasm' && (
             <div className="code-scroll">
+              {isNative && (
+                <JniCard side="dex" className={info.className} methodName={info.method.name} expectedSymbols={expectedSymbols} dynamicRegistration={jniDynamic} />
+              )}
               <Listing listing={listing} project={project} onSelectKey={onSelectKey} onOpenString={onOpenString} />
             </div>
           )}
           {tab === 'cfg' && (
             <div className="code-scroll cfg-scroll">
               <CfgView blocks={blocks} dex={dex} />
+            </div>
+          )}
+          {tab === 'graph' && (
+            <div className="code-scroll">
+              <CallGraphView project={project} rootKey={info.key} rootLabel={info.label} onSelectKey={onSelectKey} />
             </div>
           )}
         </div>
@@ -770,7 +964,7 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
   const elf = project.elf!;
   const [lines, setLines] = useState<AnnotatedInsn[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [tab, setTab] = useState<'disasm' | 'cfg' | 'pseudo'>('disasm');
+  const [tab, setTab] = useState<'disasm' | 'cfg' | 'pseudo' | 'graph'>('disasm');
 
   useEffect(() => {
     let alive = true;
@@ -793,6 +987,25 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
     [fn, blocks],
   );
 
+  const elfSummary = useMemo(() => summarizeElfFunction(project, fn), [project, fn]);
+  const jni = useMemo(() => (isJniSymbol(fn.name) ? decodeJniSymbol(fn.name) : null), [fn.name]);
+  const jniDynamic = jni ? hasDynamicJniRegistration({ xrefs: project.xrefs, strings: project.strings }) : false;
+  const extras = (
+    <>
+      <ElfSummaryCard summary={elfSummary} />
+      {jni && (
+        <JniCard
+          side="elf"
+          className={jni.className}
+          methodName={jni.methodName}
+          expectedSymbols={[fn.name]}
+          {...(jni.overload ? { overload: jni.overload } : {})}
+          dynamicRegistration={jniDynamic}
+        />
+      )}
+    </>
+  );
+
   const callers = project.xrefs.byTarget.get(fn.key) ?? [];
   const outgoing = project.xrefs.byFrom.get(fn.key) ?? [];
   const codeOff = elfVaddrToOffset(elf, fn.addr);
@@ -803,8 +1016,20 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
     const succ = b.succ.map((idx) => (blocks[idx] ? `L_${blocks[idx].addr.toString(16)}` : '?')).join(', ');
     return `L_${b.addr.toString(16)}:\n${b.insns.map((i) => `    ${addrHex(i.address)}  ${i.mnemonic} ${i.opStr}`).join('\n')}\n    -> [${succ}]`;
   }).join('\n\n');
-  const getCopyText = (): string => (tab === 'disasm' ? disasmText() : tab === 'cfg' ? cfgText() : pseudo.join('\n'));
-  const baseName = (fn.name || `sub_${fn.addr.toString(16)}`).replace(/[^A-Za-z0-9._-]+/g, '_');
+  const rootLabel = fn.name || `sub_${fn.addr.toString(16)}`;
+  const getCopyText = (): string => {
+    if (tab === 'disasm') return disasmText();
+    if (tab === 'cfg') return cfgText();
+    if (tab === 'graph') {
+      const graph = buildCallGraph(project.xrefs, fn.key, rootLabel, { depth: 2 });
+      return [
+        `Call graph: ${graph.root.label}`,
+        ...graph.edges.map((e) => `${e.from} -> ${e.to}${e.count > 1 ? ` x${e.count}` : ''}`),
+      ].join('\n');
+    }
+    return pseudo.join('\n');
+  };
+  const baseName = rootLabel.replace(/[^A-Za-z0-9._-]+/g, '_');
 
   return (
     <>
@@ -849,12 +1074,16 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
         <button type="button" role="tab" aria-selected={tab === 'pseudo'} className={`tab${tab === 'pseudo' ? ' active' : ''}`} onClick={() => setTab('pseudo')} disabled={lines === null || lines.length === 0}>
           <Sparkles size={14} /> {t('code.tabPseudo')}
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'graph'} className={`tab${tab === 'graph' ? ' active' : ''}`} onClick={() => setTab('graph')}>
+          <GitBranch size={14} /> {t('code.graph.tab')}
+        </button>
       </div>
 
       <div className="code-layout">
         <div className="code-main">
           {tab === 'disasm' && (
             <div className="code-scroll asm-scroll">
+              {extras}
               {lines === null && (
                 <div className="loading-box">
                   <Loader2 size={18} className="spin" />
@@ -903,6 +1132,7 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
           )}
           {tab === 'cfg' && (
             <div className="code-scroll cfg-scroll">
+              {extras}
               {blocks.length === 0 ? (
                 <div className="empty-panel">
                   <Info size={22} />
@@ -949,8 +1179,14 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
               )}
             </div>
           )}
+          {tab === 'graph' && (
+            <div className="code-scroll">
+              <CallGraphView project={project} rootKey={fn.key} rootLabel={rootLabel} onSelectKey={onSelectKey} />
+            </div>
+          )}
           {tab === 'pseudo' && (
             <div className="code-scroll">
+              {extras}
               <p className="muted-note"><Info size={13} /> {t('code.elfPseudoNote')}</p>
               <pre className="pseudo-pre">{pseudo.join('\n')}</pre>
             </div>

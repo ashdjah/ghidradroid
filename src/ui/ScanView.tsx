@@ -52,6 +52,8 @@ export default function ScanView({ project, vt }: Props) {
   const report = project.scan;
   const [filter, setFilter] = useState<ScanSeverity | 'all'>('all');
   const visible = filter === 'all' ? report.findings : report.findings.filter((f) => f.severity === filter);
+  const score = report.score;
+  const isCapped = score.raw > score.cap;
   const tone = TONE[report.verdict] ?? 'low';
   const VerdictIcon = tone === 'ok' ? ShieldCheck : tone === 'danger' ? ShieldAlert : ShieldQuestion;
   return (
@@ -80,6 +82,54 @@ export default function ScanView({ project, vt }: Props) {
             <span className="scan-score-label">{t('scan.scoreLabel')}</span>
           </div>
         </section>
+
+        <details className="scan-score-explain">
+          <summary className="scan-score-summary">
+            <ChevronRight size={14} className="scan-score-chev" />
+            <span>{t('scan.score.title')}</span>
+            <span className="scan-score-summary-score mono">{n(score.capped)} / {n(score.cap)}</span>
+          </summary>
+          <div className="scan-score-body">
+            <dl className="scan-score-grid">
+              <div><dt>{t('scan.score.raw')}</dt><dd className="mono">{n(score.raw)}</dd></div>
+              <div><dt>{t('scan.score.cap')}</dt><dd className="mono">{n(score.cap)}</dd></div>
+              <div><dt>{t('scan.score.effective')}</dt><dd className="mono">{n(score.capped)}</dd></div>
+              <div>
+                <dt>{t('scan.score.thresholds')}</dt>
+                <dd>{t('scan.score.thresholdsValue', { suspicious: n(score.verdictThresholds.suspicious), dangerous: n(score.verdictThresholds.dangerous) })}</dd>
+              </div>
+            </dl>
+            {isCapped && <p className="scan-score-note">{t('scan.score.cappedNote')}</p>}
+            {score.breakdown.length === 0 ? (
+              <p className="scan-score-empty muted-note">{t('scan.score.empty')}</p>
+            ) : (
+              <div className="scan-score-table-wrap">
+                <table className="scan-score-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('scan.score.finding')}</th>
+                      <th scope="col">{t('scan.score.points')}</th>
+                      <th scope="col">{t('scan.score.counted')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {score.breakdown.map((item) => (
+                      <tr key={item.findingId} className={`scan-score-row sev-${item.severity}`}>
+                        <td>
+                          <span className={`scan-sev sev-${item.severity}`}>{t(`scan.sev.${item.severity}` as MessageKey)}</span>
+                          <span className="scan-score-finding-title">{item.title}</span>
+                        </td>
+                        <td className="mono scan-score-points">{n(item.points)}</td>
+                        <td className="mono scan-score-counted">{n(item.counted)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="scan-score-note">{t('scan.score.formulaNote')}</p>
+          </div>
+        </details>
 
         <div className="scan-counts" role="group" aria-label={t('scan.filterAria')}>
           {SEV_ORDER.map((sev) => (

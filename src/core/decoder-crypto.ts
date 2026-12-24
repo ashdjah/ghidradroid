@@ -1,8 +1,9 @@
 /**
  * Pure TypeScript byte, encoding, hash and cipher helpers for the decoder.
  * No third-party libraries: the WebView build must stay offline and single-file.
- * AES (ECB/CBC/CTR), RC4, XOR, MD5, SHA-1 and SHA-256 are implemented here and
- * verified against Node's crypto module in tests/decoder.test.ts.
+ * AES (ECB/CBC/CTR/GCM), ChaCha20, RC4, XOR, MD5, SHA-1 and SHA-256 are
+ * implemented here and verified against Node's crypto module and public test
+ * vectors in tests/decoder.test.ts.
  */
 
 export type AesMode = 'ECB' | 'CBC' | 'CTR';
@@ -638,6 +639,368 @@ export function aesDecrypt(key: Uint8Array, mode: AesMode, data: Uint8Array, iv?
       counter[i] = (counter[i] + 1) & 0xff;
       if (counter[i] !== 0) break;
     }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* AES-GCM (NIST SP 800-38D), 96-bit nonce                             */
+/* ------------------------------------------------------------------ */
+
+function ghashMultiply(x: Uint8Array, y: Uint8Array): Uint8Array {
+  const z = new Uint8Array(16);
+  const v = x.slice();
+  for (let i = 0; i < 128; i++) {
+    if ((y[i >> 3] >> (7 - (i & 7))) & 1) {
+      for (let j = 0; j < 16; j++) z[j] ^= v[j];
+    }
+    const lsb = v[15] & 1;
+    for (let j = 15; j > 0; j--) v[j] = ((v[j] >>> 1) | ((v[j - 1] & 1) << 7)) & 0xff;
+    v[0] >>>= 1;
+    if (lsb) v[0] ^= 0xe1;
+  }
+  return z;
+}
+
+function ghashUpdate(state: Uint8Array, block: Uint8Array, h: Uint8Array): void {
+  for (let j = 0; j < 16; j++) state[j] ^= block[j] ?? 0;
+  state.set(ghashMultiply(state, h));
+}
+
+function incrementCounter32(counter: Uint8Array): void {
+  for (let i = 15; i >= 12; i--) {
+    counter[i] = (counter[i] + 1) & 0xff;
+    if (counter[i] !== 0) break;
+  }
+}
+
+function gctr(key: Uint8Array, icb: Uint8Array, input: Uint8Array): Uint8Array | null {
+  const out = new Uint8Array(input.length);
+  const counter = icb.slice();
+  for (let off = 0; off < input.length; off += 16) {
+    const stream = encryptBlockWith(key, counter);
+    if (!stream) return null;
+    const len = Math.min(16, input.length - off);
+    for (let i = 0; i < len; i++) out[off + i] = input[off + i] ^ stream[i];
+    incrementCounter32(counter);
+  }
+  return out;
+}
+
+/**
+ * Authenticated AES-GCM decryption with a 12-byte nonce and a 16-byte tag
+ * appended to the ciphertext. AAD is optional. Returns null when the tag does
+ * not verify or the inputs are malformed; plaintext is never returned unverified.
+ */
+export function aesGcmDecrypt(key: Uint8Array, nonce: Uint8Array, dataWithTag: Uint8Array, aad: Uint8Array = new Uint8Array(0)): Uint8Array | null {
+  if (key.length !== 16 && key.length !== 24 && key.length !== 32) return null;
+  if (nonce.length !== 12) return null;
+  if (dataWithTag.length < 16) return null;
+  const ciphertext = dataWithTag.subarray(0, dataWithTag.length - 16);
+  const tag = dataWithTag.subarray(dataWithTag.length - 16);
+  const h = encryptBlockWith(key, new Uint8Array(16));
+  if (!h) return null;
+  const j0 = new Uint8Array(16);
+  j0.set(nonce, 0);
+  j0[15] = 1;
+  const s = new Uint8Array(16);
+  for (let off = 0; off < aad.length; off += 16) {
+    const block = new Uint8Array(16);
+    block.set(aad.subarray(off, off + 16));
+    ghashUpdate(s, block, h);
+  }
+  for (let off = 0; off < ciphertext.length; off += 16) {
+    const block = new Uint8Array(16);
+    block.set(ciphertext.subarray(off, off + 16));
+    ghashUpdate(s, block, h);
+  }
+  const lengths = new Uint8Array(16);
+  const aadBits = BigInt(aad.length) * 8n;
+  const ctBits = BigInt(ciphertext.length) * 8n;
+  for (let i = 0; i < 8; i++) {
+    lengths[7 - i] = Number((aadBits >> BigInt(8 * i)) & 0xffn);
+    lengths[15 - i] = Number((ctBits >> BigInt(8 * i)) & 0xffn);
+  }
+  ghashUpdate(s, lengths, h);
+  const tagMask = encryptBlockWith(key, j0);
+  if (!tagMask) return null;
+  let diff = 0;
+  for (let i = 0; i < 16; i++) diff |= (tagMask[i] ^ s[i]) ^ tag[i];
+  if (diff !== 0) return null;
+  const counter = j0.slice();
+  incrementCounter32(counter);
+  return gctr(key, counter, ciphertext);
+}
+
+/* ------------------------------------------------------------------ */
+/* ChaCha20 (RFC 8439)                                                 */
+/* ------------------------------------------------------------------ */
+
+function rotl32u(value: number, count: number): number {
+  return ((value << count) | (value >>> (32 - count))) >>> 0;
+}
+
+function chachaQuarterRound(state: Uint32Array, a: number, b: number, c: number, d: number): void {
+  state[a] = (state[a] + state[b]) >>> 0; state[d] = rotl32u(state[d] ^ state[a], 16);
+  state[c] = (state[c] + state[d]) >>> 0; state[b] = rotl32u(state[b] ^ state[c], 12);
+  state[a] = (state[a] + state[b]) >>> 0; state[d] = rotl32u(state[d] ^ state[a], 8);
+  state[c] = (state[c] + state[d]) >>> 0; state[b] = rotl32u(state[b] ^ state[c], 7);
+}
+
+function chachaBlock(key: Uint8Array, nonce: Uint8Array, counter: number): Uint8Array {
+  const state = new Uint32Array(16);
+  state[0] = 0x61707865; state[1] = 0x3320646e; state[2] = 0x79622d32; state[3] = 0x6b206574;
+  for (let i = 0; i < 8; i++) {
+    const o = i * 4;
+    state[4 + i] = (key[o] | (key[o + 1] << 8) | (key[o + 2] << 16) | (key[o + 3] << 24)) >>> 0;
+  }
+  state[12] = counter >>> 0;
+  for (let i = 0; i < 3; i++) {
+    const o = i * 4;
+    state[13 + i] = (nonce[o] | (nonce[o + 1] << 8) | (nonce[o + 2] << 16) | (nonce[o + 3] << 24)) >>> 0;
+  }
+  const working = state.slice();
+  for (let round = 0; round < 10; round++) {
+    chachaQuarterRound(working, 0, 4, 8, 12);
+    chachaQuarterRound(working, 1, 5, 9, 13);
+    chachaQuarterRound(working, 2, 6, 10, 14);
+    chachaQuarterRound(working, 3, 7, 11, 15);
+    chachaQuarterRound(working, 0, 5, 10, 15);
+    chachaQuarterRound(working, 1, 6, 11, 12);
+    chachaQuarterRound(working, 2, 7, 8, 13);
+    chachaQuarterRound(working, 3, 4, 9, 14);
+  }
+  const out = new Uint8Array(64);
+  for (let i = 0; i < 16; i++) {
+    const word = (working[i] + state[i]) >>> 0;
+    out[i * 4] = word & 0xff;
+    out[i * 4 + 1] = (word >>> 8) & 0xff;
+    out[i * 4 + 2] = (word >>> 16) & 0xff;
+    out[i * 4 + 3] = (word >>> 24) & 0xff;
+  }
+  return out;
+}
+
+/** ChaCha20 stream cipher (RFC 8439): 32-byte key, 12-byte nonce, initial counter 1. */
+export function chacha20(key: Uint8Array, nonce: Uint8Array, data: Uint8Array, counter = 1): Uint8Array | null {
+  if (key.length !== 32 || nonce.length !== 12) return null;
+  const out = new Uint8Array(data.length);
+  let ctr = counter >>> 0;
+  for (let off = 0; off < data.length; off += 64) {
+    const stream = chachaBlock(key, nonce, ctr);
+    const len = Math.min(64, data.length - off);
+    for (let i = 0; i < len; i++) out[off + i] = data[off + i] ^ stream[i];
+    ctr = (ctr + 1) >>> 0;
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Repeating multi-byte XOR recovery                                   */
+/* ------------------------------------------------------------------ */
+
+export interface XorRecovery {
+  key: Uint8Array;
+  keyText: string;
+  plaintext: Uint8Array;
+  keyLength: number;
+  score: number;
+}
+
+const XOR_LETTER_FREQ: Record<string, number> = {
+  e: 2.7, t: 2.6, a: 2.5, o: 2.4, i: 2.3, n: 2.3, s: 2.2, h: 2.1, r: 2.1, d: 1.9, l: 1.9,
+  u: 1.7, c: 1.7, m: 1.7, f: 1.6, w: 1.6, y: 1.6, p: 1.6, v: 1.4, b: 1.4, g: 1.4,
+  k: 1.2, q: 0.9, j: 0.9, x: 0.8, z: 0.8,
+};
+const XOR_RARE_PUNCT = new Set('#$^&*(){}[]|<>~`;\'"\\!');
+const XOR_COMMON_PUNCT = new Set('.,:/\\_-?=%@+');
+
+function xorByteScore(byte: number): number {
+  if (byte === 32) return 2.4;
+  if ((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)) {
+    return XOR_LETTER_FREQ[String.fromCharCode(byte | 0x20)] ?? 1.0;
+  }
+  if (byte >= 48 && byte <= 57) return 1.7;
+  const ch = String.fromCharCode(byte);
+  if (XOR_COMMON_PUNCT.has(ch)) return 1.8;
+  if (XOR_RARE_PUNCT.has(ch)) return 0.2;
+  if (byte >= 0x20 && byte <= 0x7e) return 0.6;
+  if (byte === 10 || byte === 13) return 0.8;
+  if (byte === 9) return 0.2;
+  if (byte < 0x20 || byte === 0x7f) return -3;
+  return -1.5;
+}
+
+function xorPlainScore(bytes: Uint8Array): { score: number; credible: boolean; recognized: boolean } {
+  if (bytes.length < 4) return { score: -Infinity, credible: false, recognized: false };
+  let printable = 0;
+  let letters = 0;
+  let rare = 0;
+  let controls = 0;
+  for (const b of bytes) {
+    if (b === 9 || b === 10 || b === 13) { controls++; printable++; }
+    else if (b >= 0x20 && b <= 0x7e) {
+      printable++;
+      if (XOR_RARE_PUNCT.has(String.fromCharCode(b))) rare++;
+    }
+    if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122)) letters++;
+  }
+  const ratio = printable / bytes.length;
+  const rareRatio = rare / bytes.length;
+  const letterRatio = letters / bytes.length;
+  if (ratio < 0.92 || rareRatio > 0.12 || letterRatio < 0.2) return { score: -Infinity, credible: false, recognized: false };
+  if (bytes.length >= 16 && (bytes.length - letters) / bytes.length < 0.05) return { score: -Infinity, credible: false, recognized: false };
+  const q = textQuality(bytes);
+  if (q < 0) return { score: -Infinity, credible: false, recognized: false };
+  const text = utf8Decode(bytes) ?? '';
+  let bonus = 0;
+  if (/https?:\/\/[^\s]+/i.test(text)) bonus += 2.0;
+  else if (/Runtime\.getRuntime|SmsManager|DexClassLoader|\/system\/(?:x?bin)\/su|AccessibilityService|\b(?:cmd|exec|chmod|pm\s+install)\b/i.test(text)) bonus += 1.8;
+  if (/\b(?:the|and|http|www|com|key|secret|password|admin|user|data|file|text|test)\b/i.test(text)) bonus += 0.45;
+  const score = q + ratio * 1.2 + letterRatio * 0.6 + bonus - rareRatio * 3 - (controls / bytes.length) * 1.5;
+  const recognized = bonus >= 1.8;
+  const credible = recognized || (q >= 1.55 && letterRatio >= 0.3 && rareRatio <= 0.03 && controls === 0);
+  return { score, credible, recognized };
+}
+
+/**
+ * Recovers a short repeating XOR key (2..8 bytes) from ciphertext alone by
+ * scoring each key column and checking the best printable-plaintext result.
+ * Returns null when no credible plaintext is found.
+ */
+export function xorRecover(data: Uint8Array, keyLength?: number): XorRecovery | null {
+  if (data.length < 6 || data.length > 1_000_000) return null;
+  // Already readable plaintext is not XOR ciphertext.
+  if (textQuality(data) >= 1.35) return null;
+  const view = data.length > 512 ? data.subarray(0, 512) : data;
+  const lengths: number[] = [];
+  if (keyLength !== undefined) {
+    if (keyLength < 2 || keyLength > 8) return null;
+    lengths.push(keyLength);
+  } else {
+    for (let l = 2; l <= 8; l++) lengths.push(l);
+  }
+  interface XorCandidate { key: Uint8Array; plaintext: Uint8Array; score: number; len: number; recognized: boolean }
+  const candidates: XorCandidate[] = [];
+  const tryKey = (candidate: Uint8Array, len: number): void => {
+    let same = true;
+    for (let i = 1; i < len; i++) if (candidate[i] !== candidate[0]) { same = false; break; }
+    if (same) return;
+    const plain = new Uint8Array(view.length);
+    for (let i = 0; i < view.length; i++) plain[i] = view[i] ^ candidate[i % len];
+    const { score, credible, recognized } = xorPlainScore(plain);
+    if (credible) candidates.push({ key: candidate.slice(), plaintext: plain, score, len, recognized });
+  };
+  const cribs = ['http://', 'https://', 'www.', 'content://', 'SmsManager', 'Runtime.getRuntime', 'AccessibilityService', 'DexClassLoader'];
+  for (const len of lengths) {
+    if (view.length < len * 2) continue;
+    // Known-plaintext attack: common protocol/API prefixes derive the whole key
+    // (or all but one byte, which is brute-forced over printable ASCII).
+    for (const crib of cribs) {
+      if (view.length < crib.length) continue;
+      if (crib.length >= len) {
+        const key = new Uint8Array(len);
+        for (let i = 0; i < len; i++) key[i] = view[i] ^ crib.charCodeAt(i);
+        let ok = true;
+        for (let i = len; i < crib.length; i++) if ((view[i] ^ key[i % len]) !== crib.charCodeAt(i)) { ok = false; break; }
+        if (ok) tryKey(key, len);
+      } else if (crib.length === len - 1) {
+        const key = new Uint8Array(len);
+        for (let i = 0; i < crib.length; i++) key[i] = view[i] ^ crib.charCodeAt(i);
+        for (let ch = 0x20; ch <= 0x7e; ch++) {
+          key[len - 1] = view[len - 1] ^ ch;
+          tryKey(key, len);
+        }
+      }
+    }
+    // Frequency scoring per key column for plaintexts without a known prefix.
+    const columns: number[][] = [];
+    for (let pos = 0; pos < len; pos++) {
+      const ranked: { k: number; s: number }[] = [];
+      for (let k = 0; k < 256; k++) {
+        let s = 0;
+        for (let i = pos; i < view.length; i += len) s += xorByteScore(view[i] ^ k);
+        ranked.push({ k, s });
+      }
+      ranked.sort((a, b) => b.s - a.s);
+      const keep = len <= 3 ? 6 : len <= 6 ? 4 : len === 7 ? 3 : 2;
+      columns.push(ranked.slice(0, keep).map((r) => r.k));
+    }
+    const key = new Uint8Array(len);
+    const search = (pos: number): void => {
+      if (pos === len) { tryKey(key, len); return; }
+      for (const k of columns[pos]) {
+        key[pos] = k;
+        search(pos + 1);
+      }
+    };
+    search(0);
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score || a.len - b.len);
+  const top = candidates[0];
+  // Occam tie-break: a longer key can overfit a few characters of an already
+  // recognized plaintext (for example a URL). Prefer the shortest recognized
+  // key whose score is close to the top score.
+  let pick = top;
+  for (const c of candidates) {
+    if (c.recognized && c.len < pick.len && c.score >= top.score - 0.9) pick = c;
+  }
+  const plaintext = xorBytes(data, pick.key);
+  const decodedKey = utf8Decode(pick.key, true);
+  const keyText = decodedKey && /^[\x20-\x7e]+$/.test(decodedKey) ? decodedKey : bytesToHex(pick.key);
+  return { key: pick.key, keyText, plaintext, keyLength: pick.key.length, score: pick.score };
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom-alphabet Base64                                              */
+/* ------------------------------------------------------------------ */
+
+const STANDARD_B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const URLSAFE_B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** True for a 64-character permutation alphabet that covers A-Z, a-z and 0-9. */
+export function isCustomBase64Alphabet(text: string): boolean {
+  if (text.length !== 64 || text === STANDARD_B64 || text === URLSAFE_B64) return false;
+  const seen = new Set<string>();
+  for (const ch of text) {
+    const code = ch.charCodeAt(0);
+    if (code < 0x21 || code > 0x7e || seen.has(ch)) return false;
+    seen.add(ch);
+  }
+  if (seen.size !== 64) return false;
+  for (let c = 65; c <= 90; c++) if (!seen.has(String.fromCharCode(c))) return false;
+  for (let c = 97; c <= 122; c++) if (!seen.has(String.fromCharCode(c))) return false;
+  for (let c = 48; c <= 57; c++) if (!seen.has(String.fromCharCode(c))) return false;
+  return true;
+}
+
+/** Decodes Base64 text that uses a custom 64-character alphabet. */
+export function base64CustomDecode(text: string, alphabet: string): Uint8Array | null {
+  if (alphabet.length !== 64 || new Set(alphabet).size !== 64) return null;
+  const s = text;
+  if (s.length === 0 || s.length % 4 !== 0) return null;
+  const firstPad = s.indexOf('=');
+  if (firstPad >= 0 && (s.length - firstPad > 2 || !/^=+$/.test(s.slice(firstPad)))) return null;
+  const pad = s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0;
+  const lookup = new Int16Array(128).fill(-1);
+  for (let i = 0; i < 64; i++) {
+    const code = alphabet.charCodeAt(i);
+    if (code >= 128) return null;
+    lookup[code] = i;
+  }
+  const out = new Uint8Array((s.length / 4) * 3 - pad);
+  let o = 0;
+  for (let i = 0; i < s.length; i += 4) {
+    const c0 = lookup[s.charCodeAt(i)];
+    const c1 = lookup[s.charCodeAt(i + 1)];
+    const c2 = s[i + 2] === '=' ? 0 : lookup[s.charCodeAt(i + 2)];
+    const c3 = s[i + 3] === '=' ? 0 : lookup[s.charCodeAt(i + 3)];
+    if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) return null;
+    const triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+    if (o < out.length) out[o++] = (triple >> 16) & 0xff;
+    if (o < out.length) out[o++] = (triple >> 8) & 0xff;
+    if (o < out.length) out[o++] = triple & 0xff;
   }
   return out;
 }

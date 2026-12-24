@@ -1,6 +1,6 @@
 # Method summary knowledge base
 
-`src/core/method-summary-rules.ts` holds the original, bilingual (TR/EN) heuristic behavior rules shown in the "Ne yapar? / What it does" card. The rules were written for SmaliAtlas from public Android API names, Android developer documentation and publicly documented analysis research. No third-party rule text, code or signature database is copied, and no network request is made at runtime.
+`src/core/method-summary-rules.ts` holds 107 original, bilingual (TR/EN) heuristic behavior rules shown in the "Ne yapar? / What it does" card, and `src/core/method-summary.ts` builds up to five behavior chains (`summary.chains`) from them: ordered source → decode → network/file/execute/persistence/exfiltration steps with severity, evidence and a short bilingual label. Evidence entries are clickable in the code view and jump to the first matching decompiled or disassembly line when found. The rules were written for SmaliAtlas from public Android API names, Android developer documentation and publicly documented analysis research. No third-party rule text, code or signature database is copied, and no network request is made at runtime.
 
 The card is heuristic. A signal means "the code contains this pattern", not "this app is malware". The `Sezgisel / Heuristic` label and the note stay visible for that reason.
 
