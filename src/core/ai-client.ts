@@ -87,6 +87,7 @@ export function buildAiSystemPrompt(locale: Locale, context: string): string {
     'Tools:',
     '- You have read-only local tools: search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components.',
     '- Use them whenever the context does not contain the detail you need. Never guess method bodies, callers, classes, all findings or all decoder items from the summary alone: search first, then read the exact class, method, ELF function, finding or decoder item.',
+    '- The code of the selected method or ELF function is in the "## Selected method (Code tab)" or "## Selected ELF function (Code tab)" section when present. Analyze that code directly; do not say you cannot see code that is in the context.',
     '- Independent calls can be made in the same round. Prefer exact refs/keys returned by search_code or list_class_methods. If a result ends with "nextOffset", call again with that offset when you still need more.',
     '- Tool calls run locally in the app on already parsed data. The tool results you request are sent back to the same OpenRouter endpoint.',
     '- If tools are unavailable for this model or a tool returns an error, answer from the context and say plainly which detail you could not inspect.',

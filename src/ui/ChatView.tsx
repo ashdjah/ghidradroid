@@ -4,7 +4,7 @@ import type { Project } from '../core/analyze';
 import type { FileAnnotation } from '../core/annotations';
 import { buildAiContext, type AiContextOptions } from '../core/ai-context';
 import { runAiAgent, type AiAgentStatus } from '../core/ai-agent';
-import { AiRequestError, type AiChatMessage, type AiErrorCode } from '../core/ai-client';
+import { AiRequestError, type AiChatMessage } from '../core/ai-client';
 import { loadElfCode as loadElfFunctionCode } from '../core/ai-tools';
 import type { ApkSigningInfo } from '../core/certificate';
 import { parseElfRelocations, type ElfRelocationReport } from '../core/relocs';
@@ -13,6 +13,7 @@ import { normalizeOpenRouterKey } from '../core/settings';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { AiMarkdown } from './Markdown';
+import { aiErrorKey, type AiUiErrorCode } from './ai-errors';
 import '../styles-ai.css';
 
 interface Props {
@@ -25,8 +26,6 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-type UiErrorCode = AiErrorCode | 'generic';
-
 interface AiExtras {
   signing?: ApkSigningInfo | null;
   resources?: ResourceTableReport | null;
@@ -36,23 +35,6 @@ interface AiExtras {
 interface ElfCode {
   disasm: string;
   pseudo: string;
-}
-
-function errorMessageKey(code: UiErrorCode): MessageKey {
-  switch (code) {
-    case 'missing-key': return 'ai.error.missingKey';
-    case 'invalid-key': return 'ai.error.invalidKey';
-    case 'credits': return 'ai.error.credits';
-    case 'rate-limit': return 'ai.error.rateLimit';
-    case 'model': return 'ai.error.model';
-    case 'network': return 'ai.error.network';
-    case 'timeout': return 'ai.error.timeout';
-    case 'aborted': return 'ai.error.aborted';
-    case 'server': return 'ai.error.server';
-    case 'bad-response': return 'ai.error.badResponse';
-    case 'empty': return 'ai.error.empty';
-    default: return 'ai.error.generic';
-  }
 }
 
 function selectedLabel(project: Project, key: string | null): string | null {
@@ -87,7 +69,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
-  const [error, setError] = useState<UiErrorCode | null>(null);
+  const [error, setError] = useState<AiUiErrorCode | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -328,7 +310,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
               {error && (
                 <div className="ai-error" role="alert">
                   <AlertTriangle size={15} />
-                  <span>{t(errorMessageKey(error))}</span>
+                  <span>{t(aiErrorKey(error))}</span>
                 </div>
               )}
 

@@ -17,6 +17,8 @@ import type { ResourceTableReport } from './resource-table';
 import type { Locale } from '../i18n/locale';
 
 export const MAX_AI_CONTEXT_CHARS = 64_000;
+/** Larger budget for the focused AI view on the Code tab so the selected code fits. */
+export const AI_CODE_INSIGHT_MAX_CHARS = 96_000;
 
 export interface AiContextOptions {
   locale?: Locale;
@@ -114,10 +116,10 @@ function selectedMethodSection(project: Project, key: string, locale: Locale): {
     }
   }
   const decompiled = [decomp.signature, ...decomp.lines.map((line) => `${'  '.repeat(line.depth)}${line.text}`)].join('\n');
-  lines.push('', '### Pseudo-Java (heuristic decompiler)', '```', block(decompiled, 12_000), '```');
+  lines.push('', '### Pseudo-Java (heuristic decompiler)', '```', block(decompiled, 20_000), '```');
   const smali = [...listing.header, ...listing.lines.map((line) => line.text), ...listing.footer].join('\n');
-  lines.push('', '### Smali listing (bounded)', '```', block(smali, 6_000), '```');
-  return { body: lines.join('\n'), min: 400, max: 18_500 };
+  lines.push('', '### Smali listing (bounded)', '```', block(smali, 10_000), '```');
+  return { body: lines.join('\n'), min: 600, max: 30_000 };
 }
 
 function selectedElfSection(
@@ -148,9 +150,9 @@ function selectedElfSection(
       lines.push(`- [${signal.severity}] ${signal.title[locale]}: ${oneLine(signal.detail[locale], 450)}${evidence ? ` | evidence: ${evidence}` : ''}`);
     }
   }
-  if (disasm) lines.push('', '### Disassembly (bounded)', '```', block(disasm, 8_000), '```');
-  if (pseudo) lines.push('', '### Pseudo-code (bounded)', '```', block(pseudo, 4_000), '```');
-  return { body: lines.join('\n'), min: 400, max: 16_000 };
+  if (disasm) lines.push('', '### Disassembly (bounded)', '```', block(disasm, 12_000), '```');
+  if (pseudo) lines.push('', '### Pseudo-code (bounded)', '```', block(pseudo, 6_000), '```');
+  return { body: lines.join('\n'), min: 600, max: 22_000 };
 }
 
 /**

@@ -31,6 +31,7 @@ import CallGraphView from './CallGraphView';
 import DecryptFlowCard from './DecryptFlowCard';
 import ElfSummaryCard from './ElfSummaryCard';
 import JniCard from './JniCard';
+import CodeAiInsightPanel, { useCodeAiInsight } from './CodeAiInsight';
 
 interface Props {
   project: Project;
@@ -38,6 +39,7 @@ interface Props {
   onSelectKey: (key: string) => void;
   onOpenString: (text: string) => void;
   onShowHex: (offset: number, len?: number) => void;
+  onOpenSettings: () => void;
 }
 
 function copyText(text: string): Promise<void> {
@@ -748,10 +750,11 @@ export function MethodSummaryCard({ summary, onJumpEvidence }: {
   );
 }
 
-function MethodCode({ project, info, onSelectKey, onOpenString }: {
-  project: Project; info: MethodInfo; onSelectKey: (key: string) => void; onOpenString: (text: string) => void;
+function MethodCode({ project, info, onSelectKey, onOpenString, onOpenSettings }: {
+  project: Project; info: MethodInfo; onSelectKey: (key: string) => void; onOpenString: (text: string) => void; onOpenSettings: () => void;
 }) {
   const { t, n } = useI18n();
+  const aiInsight = useCodeAiInsight(project, info.key);
   const dex = project.dexes.find((d) => d.index === info.dexIndex) ?? project.dexes[0];
   const [tab, setTab] = useState<'decompiler' | 'disasm' | 'cfg' | 'graph'>('decompiler');
   const decomp = useMemo(() => decompileMethod(dex, info.method), [dex, info.method]);
@@ -902,6 +905,7 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
                 <JniCard side="dex" className={info.className} methodName={info.method.name} expectedSymbols={expectedSymbols} dynamicRegistration={jniDynamic} />
               )}
               {summary && <MethodSummaryCard key={info.key} summary={summary} onJumpEvidence={jumpToEvidence} />}
+              {info.hasCode && <CodeAiInsightPanel ai={aiInsight} onOpenSettings={onOpenSettings} />}
               <DecryptFlowCard flows={decryptFlows} />
               {decomp.warnings.length > 0 && (
                 <div className="code-note"><Info size={13} /> {decomp.warnings.join(' ')}</div>
@@ -914,6 +918,7 @@ function MethodCode({ project, info, onSelectKey, onOpenString }: {
               {isNative && (
                 <JniCard side="dex" className={info.className} methodName={info.method.name} expectedSymbols={expectedSymbols} dynamicRegistration={jniDynamic} />
               )}
+              {info.hasCode && <CodeAiInsightPanel ai={aiInsight} onOpenSettings={onOpenSettings} />}
               <Listing listing={listing} project={project} onSelectKey={onSelectKey} onOpenString={onOpenString} />
             </div>
           )}
@@ -957,10 +962,11 @@ function scrollToElfBlock(addr: number): void {
   document.getElementById(`elfcfg-${addr.toString(16)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-function ElfCode({ project, fn, onSelectKey, onShowHex }: {
-  project: Project; fn: ElfFunction; onSelectKey: (key: string) => void; onShowHex: (offset: number, len?: number) => void;
+function ElfCode({ project, fn, onSelectKey, onShowHex, onOpenSettings }: {
+  project: Project; fn: ElfFunction; onSelectKey: (key: string) => void; onShowHex: (offset: number, len?: number) => void; onOpenSettings: () => void;
 }) {
   const { t, n } = useI18n();
+  const aiInsight = useCodeAiInsight(project, fn.key);
   const elf = project.elf!;
   const [lines, setLines] = useState<AnnotatedInsn[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -993,6 +999,7 @@ function ElfCode({ project, fn, onSelectKey, onShowHex }: {
   const extras = (
     <>
       <ElfSummaryCard summary={elfSummary} />
+      <CodeAiInsightPanel ai={aiInsight} onOpenSettings={onOpenSettings} />
       {jni && (
         <JniCard
           side="elf"
@@ -1254,12 +1261,12 @@ function CodeEmpty({ project }: { project: Project }) {
   );
 }
 
-export default function CodeView({ project, selectedKey, onSelectKey, onOpenString, onShowHex }: Props) {
+export default function CodeView({ project, selectedKey, onSelectKey, onOpenString, onShowHex, onOpenSettings }: Props) {
   const info = selectedKey ? project.methods.get(selectedKey) : undefined;
   if (info) {
     return (
       <div className="view code-view">
-        <MethodCode key={info.key} project={project} info={info} onSelectKey={onSelectKey} onOpenString={onOpenString} />
+        <MethodCode key={info.key} project={project} info={info} onSelectKey={onSelectKey} onOpenString={onOpenString} onOpenSettings={onOpenSettings} />
       </div>
     );
   }
@@ -1267,7 +1274,7 @@ export default function CodeView({ project, selectedKey, onSelectKey, onOpenStri
   if (fn && project.elf) {
     return (
       <div className="view code-view">
-        <ElfCode key={fn.key} project={project} fn={fn} onSelectKey={onSelectKey} onShowHex={onShowHex} />
+        <ElfCode key={fn.key} project={project} fn={fn} onSelectKey={onSelectKey} onShowHex={onShowHex} onOpenSettings={onOpenSettings} />
       </div>
     );
   }

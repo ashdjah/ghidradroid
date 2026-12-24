@@ -965,6 +965,7 @@ export default function App() {
                   onSelectKey={handleSelectKey}
                   onOpenString={handleOpenString}
                   onShowHex={handleShowHex}
+                  onOpenSettings={() => setSettingsOpen(true)}
                 />
               )}
               {view === 'strings' && (

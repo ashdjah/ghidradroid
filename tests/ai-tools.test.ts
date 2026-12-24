@@ -7,6 +7,8 @@ import { runAiAgent } from '../src/core/ai-agent';
 import { AiRequestError, type OpenRouterMessage } from '../src/core/ai-client';
 import { AI_TOOLS, executeAiTool, type AiToolEnv } from '../src/core/ai-tools';
 import { AiMarkdown, parseMarkdownBlocks } from '../src/ui/Markdown';
+import CodeAiInsightPanel, { type CodeAiInsightController } from '../src/ui/CodeAiInsight';
+import { I18nProvider } from '../src/i18n';
 
 let demo: Project;
 let lib: Project;
@@ -322,6 +324,43 @@ describe('AI agent tool loop', () => {
       expect((caught as AiRequestError).code).toBe('server');
     }
     expect(laterMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Code tab AI view', () => {
+  const base: CodeAiInsightController = {
+    hasKey: true, running: false, phase: null, answer: '', model: '', error: null,
+    analyze: () => undefined, stop: () => undefined,
+  };
+  const render = (ai: CodeAiInsightController, locale: 'tr' | 'en' = 'tr') => renderToStaticMarkup(
+    createElement(I18nProvider, { locale, children: createElement(CodeAiInsightPanel, { ai, onOpenSettings: () => undefined }) }),
+  );
+
+  it('renders idle, loading, error, Markdown answer and missing-key states', () => {
+    const idle = render(base);
+    expect(idle).toContain('Yapay zekâ görüşü');
+    expect(idle).toContain('Kodu analiz et');
+    expect(idle).toContain('code-ai');
+
+    const running = render({ ...base, running: true, phase: 'tools' });
+    expect(running).toContain('Kod ve çıktılar inceleniyor');
+    expect(running).toContain('Durdur');
+
+    const failed = render({ ...base, error: 'network' });
+    expect(failed).toContain('OpenRouter’a ulaşılamadı');
+
+    const done = render({ ...base, answer: '## Ne yapar?\n\n- **Dosya** okur.', model: 'free/model' });
+    expect(done).toContain('<h3 class="ai-md-h ai-md-h2">Ne yapar?</h3>');
+    expect(done).toContain('<strong>Dosya</strong>');
+    expect(done).not.toContain('**Dosya**');
+    expect(done).toContain('Yeniden analiz et');
+    expect(done).toContain('free/model');
+    expect(done).toContain('OpenRouter’a gönderilir');
+
+    const en = render({ ...base, hasKey: false }, 'en');
+    expect(en).toContain('AI view');
+    expect(en).toContain('OpenRouter API key needed');
+    expect(en).toContain('Open settings');
   });
 });
 
