@@ -496,6 +496,9 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [ ] Fiziksel cihaz/emülatörde gerçek GGUF kopyalama, yükleme ve çıkarım (cihaz yok; önizleme tarayıcısı engelli)
 
 ### Repository
+- [x] GitHub entegrasyonuyla push: 12 sync parçası (`07d9481a`…`9d1cd248`) yüklendi ve SHA-256 doğrulandı; `Sync docs` run `51657246759` bot commit `eea2fe7f` ile 17 dosyayı uyguladı, `.sync` ve geçici workflow silindi; uzak ağaç 17 dosyada yerelle aynı
+- [x] CI run `51657313055` (head `eea2fe7f`, run 466) `web` (42 dosya / 345 test) + `android` yeşil; artifact'lar doğrulandı (web `index.html` 6,404,770 bayt `9dc16dcb…1d42`; APK 45,560,609 bayt `0176a05a…12c9`, update sertifikası `dcc2a148…0a24`)
+- [x] `v0.21.1-beta` tam sürüm olarak yayınlandı (release id `496559574`, tag commit `eea2fe7f`, latest); `Release APK` run `51658115574` (run 24) `SmaliAtlas-debug.apk` asset'ini ekledi (45,560,609 bayt, `0176a05a…12c9`), CI APK'sıyla bayt bayt aynı; başka asset yok
 - [ ] Preview-browser smoke (not run: preview browser blocked)
 - [ ] Install and test on a physical device
 
