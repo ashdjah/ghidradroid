@@ -1,0 +1,21 @@
+name: Sync v0.15.0-beta final docs
+
+on:
+  push:
+    paths:
+      - '.sync/ready'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          ref: main
+      - name: Apply docs sync
+        run: python3 .sync/apply_sync.py
