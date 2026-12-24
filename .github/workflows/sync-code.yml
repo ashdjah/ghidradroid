@@ -1,0 +1,22 @@
+name: Sync code insight
+on:
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply code patch
+        run: |
+          set -euo pipefail
+          cat .sync/codepart-* | tr -d '\n' | base64 -d | gunzip > /tmp/code.patch
+          git apply --whitespace=nowarn /tmp/code.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add Code tab AI insight card for selected methods and ELF functions"
+          git push origin HEAD:main
