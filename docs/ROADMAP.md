@@ -508,7 +508,10 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Version `0.15.0-beta`, versionCode 25; no new dependency, permission or network destination
 - [x] Unit tests (38 files, 276 tests), `tsc`, `npm run build`, clean `./android/build-apk.sh`; local `dist/index.html` 6,281,175 bytes (SHA-256 `cf4d49e4…17a`), local APK 3,541,307 bytes (SHA-256 `7c5dd725…0973`, default debug key, versionCode 25, `0.15.0-beta`, embedded web hash matches)
-- [ ] Push, CI, artifacts, release `v0.15.0-beta` and final docs sync
+- [x] Synced code and docs to main (sync workflow run `51572009073`, 74 changed files; temporary sync files removed in `c13eb22d`)
+- [x] CI run `51572233237` (head `c13eb22d`) passed `web` (276 tests, build) and `android` (APK build, `apksigner verify`); artifacts verified: `smaliatlas-web` zip 1,964,178 bytes (digest `sha256:815297c8…445c`), `index.html` 6,278,940 bytes, SHA-256 `ad767e68…5fb6`; `smaliatlas-debug-apk` zip 3,490,920 bytes (digest `sha256:d74955cc…0017`), APK 3,544,091 bytes, SHA-256 `005683eb…f0e9`, versionCode 25, `0.15.0-beta`, update cert `dcc2a148…0a24`, embedded web matches
+- [x] Published `v0.15.0-beta` as a full release ([v0.15.0-beta](https://github.com/ashdjah/smaliatlas/releases/tag/v0.15.0-beta), release id `496004091`, tag commit `c13eb22d`, marked latest); `Release APK` run `51572793576` attached `SmaliAtlas-debug.apk` (asset id `934050875`, 3,544,091 bytes, SHA-256 `005683eb…f0e9`), byte-identical to the CI APK; no other asset
+- [x] Final docs sync (README, `docs/VERIFICATION.md`, `docs/ROADMAP.md`, `docs/SECURITY_REVIEW.md`) and cleanup
 
 ## v0.10.1-beta — Metot davranış dağarcığı ("Ne yapar?")
 
