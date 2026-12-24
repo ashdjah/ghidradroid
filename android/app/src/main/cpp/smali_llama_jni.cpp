@@ -25,6 +25,26 @@ constexpr int kMaxContext = 8192;
 constexpr int kBatchSize = 256;
 constexpr int kMaxOutputTokens = 2048;
 constexpr int kSamplerTopK = 40;
+constexpr const char * kThinkOpen = "<" "think" ">";
+
+// Chat templates such as Qwen3 and DeepSeek-R1 pre-open a thinking block in the
+// assistant prompt. When the prompt ends inside that block, a model that runs out
+// of tokens emits no closing tag; mark the block explicitly so the UI still shows
+// the unfinished reasoning as thinking instead of as the final answer.
+bool prompt_ends_inside_think(const std::string & prompt) {
+    size_t end = prompt.size();
+    while (end > 0) {
+        const char c = prompt[end - 1];
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+            --end;
+        } else {
+            break;
+        }
+    }
+    const size_t tag_len = std::strlen(kThinkOpen);
+    if (end < tag_len) return false;
+    return prompt.compare(end - tag_len, tag_len, kThinkOpen) == 0;
+}
 
 std::mutex g_mutex;
 llama_model * g_model = nullptr;
@@ -454,7 +474,10 @@ Java_com_smaliatlas_app_LocalAiEngine_nativeGenerate(
             }
         }
 
+        const bool preopened_think = prompt_ends_inside_think(prompt);
+
         if (!g_cancel.load(std::memory_order_relaxed)) {
+            if (preopened_think) send_bytes(env, sink, on_token, std::string(kThinkOpen));
             std::string pending_utf8;
             int n_past = n_prompt;
             for (int produced = 0; produced < max_new; ++produced) {

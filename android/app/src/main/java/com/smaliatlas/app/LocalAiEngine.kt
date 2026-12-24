@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.StatFs
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,8 +48,14 @@ class LocalAiEngine(context: Context) {
     private external fun nativeCancel()
     private external fun nativeUnload()
 
-    private class Generation(val id: String) {
+    private class Generation(val id: String, val maxTokens: Int) {
         val text = StringBuilder()
+
+        @Volatile
+        var produced: Int = 0
+
+        @Volatile
+        var firstTokenAtMs: Long = 0L
 
         @Volatile
         var status: String = "running"
@@ -87,6 +94,12 @@ class LocalAiEngine(context: Context) {
     private var modelInfoJson: String? = null
 
     @Volatile
+    private var loadCopied: Long = 0L
+
+    @Volatile
+    private var loadTotal: Long = 0L
+
+    @Volatile
     private var requestedUri: String? = null
 
     private val loadToken = AtomicInteger(0)
@@ -117,6 +130,8 @@ class LocalAiEngine(context: Context) {
             loadingUri = clean
             loadedUri = null
             modelInfoJson = null
+            loadCopied = 0L
+            loadTotal = 0L
             loadErrorCode = null
             loadErrorDetail = null
             loadState = "loading"
@@ -149,9 +164,13 @@ class LocalAiEngine(context: Context) {
             descriptor.use { pfd ->
                 val sourceSize = pfd.statSize
                 if (sourceSize == 0L) throw IllegalStateException("empty_file")
+                loadTotal = sourceSize
+                loadCopied = 0L
                 if (!isCopyCurrent(modelFile, metaFile, uri, sourceSize)) {
                     deleteFiles(modelFile, metaFile, tmpFile)
                     copyModel(pfd, uri, sourceSize, modelFile, tmpFile, metaFile, token)
+                } else {
+                    loadCopied = sourceSize
                 }
             }
             if (token != loadToken.get()) throw LoadCancelled()
@@ -166,6 +185,8 @@ class LocalAiEngine(context: Context) {
                 modelInfoJson = info
                 loadedUri = uri
                 loadingUri = null
+                loadCopied = 0L
+                loadTotal = 0L
                 loadState = "ready"
             }
         } catch (t: Throwable) {
@@ -238,6 +259,7 @@ class LocalAiEngine(context: Context) {
                         }
                         output.write(buffer, 0, read)
                         copied += read
+                        if (token == loadToken.get()) loadCopied = copied
                     }
                     output.flush()
                     try {
@@ -313,7 +335,13 @@ class LocalAiEngine(context: Context) {
                     json.put("state", "ready")
                     modelInfoJson?.let { raw -> json.put("model", JSONObject(raw)) }
                 }
-                "loading" -> json.put("state", "loading")
+                "loading" -> {
+                    json.put("state", "loading")
+                    if (loadTotal > 0L) {
+                        json.put("copied", loadCopied)
+                        json.put("total", loadTotal)
+                    }
+                }
                 "error" -> {
                     json.put("state", "error")
                     json.put("code", loadErrorCode ?: "failed")
@@ -336,6 +364,8 @@ class LocalAiEngine(context: Context) {
             loadingUri = null
             loadedUri = null
             modelInfoJson = null
+            loadCopied = 0L
+            loadTotal = 0L
             loadErrorCode = null
             loadErrorDetail = null
             loadState = "unloaded"
@@ -364,6 +394,8 @@ class LocalAiEngine(context: Context) {
             loadingUri = null
             loadedUri = null
             modelInfoJson = null
+            loadCopied = 0L
+            loadTotal = 0L
             loadErrorCode = null
             loadErrorDetail = null
             loadState = "unloaded"
@@ -395,11 +427,11 @@ class LocalAiEngine(context: Context) {
             val active = generation
             if (active != null && active.status == "running") return errorJson("busy")
             val id = UUID.randomUUID().toString()
-            val next = Generation(id)
-            generation = next
             val roles = parsed.first
             val contents = parsed.second
             val maxNew = maxTokens.coerceIn(1, MAX_OUTPUT_TOKENS)
+            val next = Generation(id, maxNew)
+            generation = next
             val temp = temperature.coerceIn(0.0, 2.0).toFloat()
             val p = topP.coerceIn(0.05, 1.0).toFloat()
             val seed = (System.nanoTime() xor id.hashCode().toLong()).toInt()
@@ -411,7 +443,11 @@ class LocalAiEngine(context: Context) {
                         override fun onToken(delta: ByteArray) {
                             val chunk = String(delta, Charsets.UTF_8)
                             synchronized(lock) {
-                                if (generation === next && next.status == "running") next.text.append(chunk)
+                                if (generation === next && next.status == "running") {
+                                    next.text.append(chunk)
+                                    next.produced += 1
+                                    if (next.firstTokenAtMs == 0L) next.firstTokenAtMs = SystemClock.elapsedRealtime()
+                                }
                             }
                         }
                     })
@@ -448,6 +484,11 @@ class LocalAiEngine(context: Context) {
         synchronized(lock) {
             val json = JSONObject()
             json.put("text", current.text.toString())
+            json.put("produced", current.produced)
+            json.put("maxTokens", current.maxTokens)
+            if (current.firstTokenAtMs > 0L) {
+                json.put("genElapsedMs", (SystemClock.elapsedRealtime() - current.firstTokenAtMs).coerceAtLeast(0L))
+            }
             when (current.status) {
                 "running" -> json.put("status", "running")
                 "done" -> json.put("status", "done")

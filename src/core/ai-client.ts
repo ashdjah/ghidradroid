@@ -13,6 +13,7 @@ import {
   normalizeOpenRouterKey, type AiProvider,
 } from './settings';
 import type { Locale } from '../i18n/locale';
+import { splitThinkBlocks } from './ai-thinking';
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 export const AI_REQUEST_TIMEOUT_MS = 90_000;
@@ -24,6 +25,14 @@ export const AI_MAX_OUTPUT_TOKENS = 2_400;
 export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Model reasoning shown with the answer; never sent back in history. */
+  reasoning?: string;
+  /** Thinking time in milliseconds (exact on device, estimated for non-streaming providers). */
+  thinkingMs?: number;
+  /** True when thinkingMs is an estimate from one non-streaming request. */
+  thinkingEstimated?: boolean;
+  /** Total time from question to final answer in milliseconds. */
+  durationMs?: number;
 }
 
 export interface OpenRouterToolFunction {
@@ -50,6 +59,10 @@ export interface OpenRouterMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | null;
   tool_calls?: OpenRouterToolCall[];
+  /** OpenRouter reasoning text returned with an assistant tool-call message. */
+  reasoning?: string;
+  /** OpenRouter reasoning details preserved across tool rounds. */
+  reasoning_details?: unknown[];
   tool_call_id?: string;
   name?: string;
 }
@@ -171,7 +184,43 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function extractMessage(data: unknown): { content: string; toolCalls: OpenRouterToolCall[] } {
+function extractReasoning(message: Record<string, unknown>): { reasoning: string; details: unknown[] | null } {
+  let details: unknown[] | null = null;
+  const detailParts: string[] = [];
+  if (Array.isArray(message.reasoning_details)) {
+    details = message.reasoning_details.filter((item) => isRecord(item));
+    for (const item of details) {
+      if (!isRecord(item)) continue;
+      if (typeof item.text === 'string' && item.text) detailParts.push(item.text);
+      else if (typeof item.summary === 'string' && item.summary) detailParts.push(item.summary);
+    }
+  }
+  // reasoning_details can be chunked; when the API also returns a plain
+  // reasoning string, prefer the longer text once and never show both copies.
+  const fromDetails = detailParts.join('').trim();
+  let plain = '';
+  for (const key of ['reasoning', 'reasoning_content'] as const) {
+    const value = message[key];
+    if (typeof value === 'string' && value.trim()) {
+      plain = value.trim();
+      break;
+    }
+  }
+  let reasoning = fromDetails || plain;
+  if (fromDetails && plain) {
+    if (fromDetails.includes(plain)) reasoning = fromDetails;
+    else if (plain.includes(fromDetails)) reasoning = plain;
+    else reasoning = plain;
+  }
+  return { reasoning, details };
+}
+
+function extractMessage(data: unknown): {
+  content: string;
+  toolCalls: OpenRouterToolCall[];
+  reasoning: string;
+  reasoningDetails: unknown[] | null;
+} {
   if (!isRecord(data)) throw new AiRequestError('bad-response');
   const choices = data.choices;
   if (!Array.isArray(choices) || choices.length === 0) throw new AiRequestError('bad-response');
@@ -190,6 +239,16 @@ function extractMessage(data: unknown): { content: string; toolCalls: OpenRouter
     }
     content = parts.join('\n').trim();
   }
+  const extracted = extractReasoning(message);
+  const split = splitThinkBlocks(content);
+  let reasoning = extracted.reasoning;
+  if (split.reasoning) {
+    if (!reasoning) reasoning = split.reasoning;
+    else if (!reasoning.includes(split.reasoning) && !split.reasoning.includes(reasoning)) {
+      reasoning = `${reasoning}\n\n${split.reasoning}`;
+    }
+  }
+  content = split.answer;
   const toolCalls: OpenRouterToolCall[] = [];
   if (Array.isArray(message.tool_calls)) {
     for (const item of message.tool_calls) {
@@ -210,7 +269,7 @@ function extractMessage(data: unknown): { content: string; toolCalls: OpenRouter
       });
     }
   }
-  return { content, toolCalls };
+  return { content, toolCalls, reasoning, reasoningDetails: extracted.details };
 }
 
 function statusError(status: number): AiRequestError {
@@ -245,6 +304,10 @@ export interface OpenRouterTurnResult {
   content: string;
   model: string;
   toolCalls: OpenRouterToolCall[];
+  /** Model reasoning returned with the turn; empty when none was shared. */
+  reasoning: string;
+  /** Raw reasoning_details blocks, preserved for OpenRouter tool rounds. */
+  reasoningDetails: unknown[] | null;
   /** Assistant message to append to the conversation before tool results. */
   assistantMessage: OpenRouterMessage;
 }
@@ -287,6 +350,9 @@ export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Pro
       max_tokens: AI_MAX_OUTPUT_TOKENS,
     };
     if (options.tools && options.tools.length > 0) body.tools = options.tools;
+    // Ask OpenRouter reasoning models to share their thinking. Local servers are
+    // left untouched so strict OpenAI-compatible servers do not reject the field.
+    if (provider === 'openrouter') body.reasoning = { enabled: true };
     let response: Response;
     try {
       response = await fetchImpl(url, {
@@ -311,15 +377,21 @@ export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Pro
       throw new AiRequestError('bad-response');
     }
     if (isRecord(data) && data.error) throw new AiRequestError('server', response.status);
-    const { content, toolCalls } = extractMessage(data);
-    if (!content && toolCalls.length === 0) throw new AiRequestError('empty');
+    const { content, toolCalls, reasoning, reasoningDetails } = extractMessage(data);
+    if (!content && !reasoning && toolCalls.length === 0) throw new AiRequestError('empty');
     const usedModel = isRecord(data) && typeof data.model === 'string' && data.model.trim()
       ? data.model.trim()
       : model;
     const assistantMessage: OpenRouterMessage = toolCalls.length > 0
-      ? { role: 'assistant', content: content || null, tool_calls: toolCalls }
+      ? {
+          role: 'assistant',
+          content: content || null,
+          tool_calls: toolCalls,
+          ...(provider === 'openrouter' && reasoning ? { reasoning } : {}),
+          ...(provider === 'openrouter' && reasoningDetails ? { reasoning_details: reasoningDetails } : {}),
+        }
       : { role: 'assistant', content };
-    return { content, model: usedModel, toolCalls, assistantMessage };
+    return { content, model: usedModel, toolCalls, reasoning, reasoningDetails, assistantMessage };
   } finally {
     // Keep the timeout and caller abort wired until the response body has finished reading.
     clearTimeout(timer);

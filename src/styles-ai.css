@@ -328,13 +328,121 @@
 .ai-md strong { font-weight: 700; color: var(--text); }
 .ai-md em { font-style: italic; }
 .ai-md-link { color: var(--text-2); overflow-wrap: anywhere; }
-.ai-msg.pending .ai-msg-body {
-  display: inline-flex;
+.ai-msg.pending { width: min(100%, 760px); max-width: 100%; }
+.ai-activity { display: flex; flex-direction: column; gap: 7px; width: 100%; min-width: 0; }
+.ai-activity-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  border-bottom-left-radius: 4px;
+}
+.ai-activity-row > svg.spin { animation: spin 0.9s linear infinite; flex: none; color: var(--accent-strong); }
+.ai-activity-label { color: var(--text-2); }
+.ai-activity-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.ai-activity-row .btn { margin-left: auto; }
+.ai-activity-note { margin: 0; padding: 0 2px; font-size: 10.5px; line-height: 1.45; color: var(--dim); }
+.ai-incomplete-note {
+  margin: 0;
+  padding: 8px 11px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.code-ai .ai-incomplete-note { margin-top: 7px; }
+.ai-think {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.ai-msg.assistant .ai-think { border-bottom-left-radius: 4px; }
+.ai-think-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--muted);
 }
-.ai-msg.pending svg { animation: spin 0.9s linear infinite; flex: none; }
+.ai-think-head > svg { color: var(--accent-strong); flex: none; }
+.ai-think-toggle {
+  width: 100%;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.ai-think-toggle:hover { background: rgba(255, 255, 255, 0.03); color: var(--text-2); }
+.ai-think-time {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+}
+.ai-think-text {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 8px 11px 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border-soft);
+}
+.ai-think-live .ai-think-text { max-height: 180px; }
+.ai-timing-meta {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+.ai-live-answer {
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  border-bottom-left-radius: 4px;
+}
+.ai-live-answer-label {
+  margin-bottom: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
 .ai-error {
   display: flex;
   align-items: flex-start;
@@ -418,6 +526,9 @@
 }
 .code-ai-status .btn { margin-left: auto; }
 .code-ai-answer { margin-top: 7px; font-size: 12.5px; line-height: 1.55; color: var(--text); }
+.code-ai-activity { margin-top: 7px; }
+.code-ai-activity .ai-activity-row { padding: 7px 9px; border-radius: 10px; }
+.code-ai .ai-think, .code-ai .ai-timing-meta { margin-top: 7px; }
 .code-ai .ai-error { margin-top: 7px; }
 .code-ai-foot {
   display: flex;
@@ -551,6 +662,7 @@
   .ai-body { gap: 10px; }
   .code-ai { margin: 0 12px 10px; }
   .code-ai .btn { min-height: 48px; }
+  .ai-think-toggle { min-height: 48px; }
   .ai-messages { max-height: 52vh; padding: 12px 10px; }
   .ai-msg { max-width: 94%; }
   .ai-composer { padding: 8px 10px 10px; }

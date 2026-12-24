@@ -8,7 +8,7 @@
 
 import {
   AiRequestError, buildOpenRouterMessages, requestOpenRouterTurn,
-  type AiChatMessage, type OpenRouterMessage, type OpenRouterToolCall,
+  type AiChatMessage, type OpenRouterMessage, type OpenRouterTurnResult,
 } from './ai-client';
 import { buildDeviceMessages, requestDeviceTurn } from './ai-device';
 import {
@@ -22,6 +22,20 @@ export const AI_MAX_TOOL_CALLS = 16;
 export const AI_MAX_TOTAL_TOOL_CHARS = 32_000;
 
 export type AiAgentStatus = 'thinking' | 'tools' | 'answering' | 'loading';
+
+export interface AiAgentProgress {
+  /** Reasoning text seen so far. */
+  reasoning: string;
+  /** Answer text seen so far. */
+  answer: string;
+  /** Device provider only: tokens produced and the generation budget. */
+  producedTokens?: number;
+  maxTokens?: number;
+  /** Estimated remaining generation time in milliseconds; null when unknown. */
+  etaMs?: number | null;
+  /** Device provider only: GGUF copy progress into app storage. */
+  loading?: { copied: number; total: number; etaMs: number | null };
+}
 
 export interface AiAgentOptions {
   /** OpenRouter API key; ignored by the local provider. */
@@ -46,6 +60,8 @@ export interface AiAgentOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   onStatus?: (status: AiAgentStatus) => void;
+  /** Live progress for providers that can stream (the device provider); unused for request/response providers. */
+  onProgress?: (progress: AiAgentProgress) => void;
 }
 
 export interface AiAgentResult {
@@ -53,6 +69,14 @@ export interface AiAgentResult {
   model: string;
   /** Number of tool calls that were executed. */
   toolCalls: number;
+  /** Model reasoning text; empty when the model did not share its thinking. */
+  reasoning: string;
+  /** Thinking time in milliseconds; 0 when no reasoning text was returned. */
+  thinkingMs: number;
+  /** True when thinkingMs is estimated from non-streaming request time (OpenRouter/local). */
+  thinkingEstimated: boolean;
+  /** Total time from question to final answer in milliseconds. */
+  durationMs: number;
 }
 
 function clipToolResult(text: string, max: number): string {
@@ -67,6 +91,7 @@ function clipToolResult(text: string, max: number): string {
  */
 export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult> {
   const provider: AiProvider = options.provider === 'local' || options.provider === 'device' ? options.provider : 'openrouter';
+  const agentStartedAt = Date.now();
   if (provider === 'device') {
     // On-device GGUF runs without tool calling: the model answers from the bounded analysis context.
     const uri = (options.deviceModelUri ?? '').trim();
@@ -79,10 +104,28 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       messages,
       signal: options.signal,
       onLoading: () => options.onStatus?.('loading'),
+      onLoadProgress: (progress) => options.onProgress?.({
+        reasoning: '', answer: '', loading: { copied: progress.copied, total: progress.total, etaMs: progress.etaMs },
+      }),
       onGenerating: () => options.onStatus?.('answering'),
+      onProgress: (progress) => options.onProgress?.({
+        reasoning: progress.reasoning,
+        answer: progress.answer,
+        producedTokens: progress.producedTokens,
+        maxTokens: progress.maxTokens,
+        etaMs: progress.etaMs,
+      }),
     });
-    if (!reply.content.trim()) throw new AiRequestError('empty');
-    return { content: reply.content, model: reply.model, toolCalls: 0 };
+    if (!reply.content.trim() && !reply.reasoning.trim()) throw new AiRequestError('empty');
+    return {
+      content: reply.content,
+      model: reply.model,
+      toolCalls: 0,
+      reasoning: reply.reasoning,
+      thinkingMs: reply.thinkingMs,
+      thinkingEstimated: reply.thinkingEstimated,
+      durationMs: Math.max(0, Date.now() - agentStartedAt),
+    };
   }
   const messages: OpenRouterMessage[] = buildOpenRouterMessages(
     options.locale,
@@ -95,10 +138,26 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
   let executed = 0;
   let toolChars = 0;
   let usedModel = options.model ?? '';
+  let requestMs = 0;
+  const reasoningParts: string[] = [];
   options.onStatus?.('thinking');
 
-  const request = async (useTools: boolean): Promise<{ content: string; model: string; toolCalls: OpenRouterToolCall[]; assistantMessage: OpenRouterMessage }> => {
-    return requestOpenRouterTurn({
+  const finish = (content: string, model: string): AiAgentResult => {
+    const reasoning = reasoningParts.join('\n\n');
+    return {
+      content,
+      model,
+      toolCalls: executed,
+      reasoning,
+      thinkingMs: reasoning ? requestMs : 0,
+      thinkingEstimated: reasoning ? true : false,
+      durationMs: Math.max(0, Date.now() - agentStartedAt),
+    };
+  };
+
+  const request = async (useTools: boolean): Promise<OpenRouterTurnResult> => {
+    const startedAt = Date.now();
+    const turn = await requestOpenRouterTurn({
       apiKey: options.apiKey,
       provider,
       localUrl: options.localUrl,
@@ -110,6 +169,9 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       fetchImpl: options.fetchImpl,
       timeoutMs: options.timeoutMs,
     });
+    requestMs += Math.max(0, Date.now() - startedAt);
+    if (turn.reasoning.trim()) reasoningParts.push(turn.reasoning.trim());
+    return turn;
   };
 
   const retryWithoutTools = async (caught: unknown, wasFirstRound: boolean): Promise<Awaited<ReturnType<typeof request>>> => {
@@ -149,11 +211,11 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
     }
     usedModel = turn.model;
     if (turn.toolCalls.length === 0 || !useTools) {
-      if (!turn.content) throw new AiRequestError('empty');
-      return { content: turn.content, model: usedModel, toolCalls: executed };
+      if (!turn.content && !turn.reasoning) throw new AiRequestError('empty');
+      return finish(turn.content, usedModel);
     }
     if (executed >= AI_MAX_TOOL_CALLS) {
-      if (turn.content) return { content: turn.content, model: usedModel, toolCalls: executed };
+      if (turn.content) return finish(turn.content, usedModel);
       messages.push({ role: 'user', content: 'Tool call limit reached. Give your final answer now using the data already gathered.' });
       break;
     }
@@ -201,6 +263,6 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
     content: 'Tool call limit reached. Give your final answer now using the data already gathered. Do not request more tools.',
   });
   const finalTurn = await request(false);
-  if (!finalTurn.content) throw new AiRequestError('empty');
-  return { content: finalTurn.content, model: finalTurn.model || usedModel, toolCalls: executed };
+  if (!finalTurn.content && !finalTurn.reasoning) throw new AiRequestError('empty');
+  return finish(finalTurn.content, finalTurn.model || usedModel);
 }

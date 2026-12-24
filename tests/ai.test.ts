@@ -188,8 +188,9 @@ describe('Local AI request', () => {
     expect(headers['Content-Type']).toBe('application/json');
     expect(headers.Authorization).toBeUndefined();
     expect(headers['X-Title']).toBeUndefined();
-    const body = JSON.parse(String(init?.body)) as { model: string };
+    const body = JSON.parse(String(init?.body)) as { model: string; reasoning?: unknown };
     expect(body.model).toBe('qwen2.5-coder:7b');
+    expect(body.reasoning).toBeUndefined();
     expect(LOCAL_AI_REQUEST_TIMEOUT_MS).toBeGreaterThan(AI_REQUEST_TIMEOUT_MS);
   });
 
@@ -289,6 +290,71 @@ describe('OpenRouter request', () => {
     expect(result.toolCalls[0].function.name).toBe('read_method');
     expect(result.assistantMessage.role).toBe('assistant');
     expect(result.assistantMessage.tool_calls).toHaveLength(1);
+  });
+
+  it('requests reasoning from OpenRouter and extracts reasoning fields and think tags', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => jsonResponse(200, {
+      model: 'reason/model',
+      choices: [{
+        message: {
+          content: ' thinkingextra thought</think>  Final answer  ',
+          reasoning: 'step one step two',
+          reasoning_details: [
+            { type: 'reasoning.text', text: 'step one ' },
+            { type: 'reasoning.text', text: 'step two' },
+            { type: 'reasoning.summary', summary: 'summary text' },
+            { type: 'reasoning.encrypted', data: 'opaque' },
+          ],
+        },
+      }],
+    }));
+    const result = await requestOpenRouterTurn({
+      apiKey: 'sk-or-v1-secret', model: 'reason/model', messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+    });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as { reasoning?: unknown };
+    expect(body.reasoning).toEqual({ enabled: true });
+    expect(result.content).toBe('Final answer');
+    expect(result.reasoning).toContain('step one step two');
+    expect(result.reasoning).toContain('summary text');
+    expect(result.reasoning).toContain('extra thought');
+    expect(result.reasoning.match(/step one/g)).toHaveLength(1);
+    expect(result.reasoning).not.toContain('opaque');
+    expect(result.reasoningDetails).toHaveLength(4);
+  });
+
+  it('returns reasoning-only turns without treating them as empty answers', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {
+      model: 'reason/model',
+      choices: [{ message: { content: '', reasoning: 'unfinished chain of thought' } }],
+    }));
+    const turn = await requestOpenRouterTurn({
+      apiKey: 'sk-or-v1-secret', model: 'reason/model', messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(turn.content).toBe('');
+    expect(turn.reasoning).toBe('unfinished chain of thought');
+    await expectCode(requestOpenRouterChat({
+      apiKey: 'sk-or-v1-secret', model: 'reason/model', messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+    }), 'empty');
+  });
+
+  it('reads reasoning_content and preserves reasoning details on tool-call assistant messages', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {
+      model: 'tool/model',
+      choices: [{
+        message: {
+          content: null,
+          reasoning_content: 'need a file',
+          reasoning_details: [{ type: 'reasoning.text', text: 'need a file' }],
+          tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'list_classes', arguments: '{}' } }],
+        },
+      }],
+    }));
+    const result = await requestOpenRouterTurn({
+      apiKey: 'sk-or-v1-secret', model: 'tool/model', messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.reasoning).toBe('need a file');
+    expect(result.assistantMessage.reasoning).toBe('need a file');
+    expect(result.assistantMessage.reasoning_details).toEqual([{ type: 'reasoning.text', text: 'need a file' }]);
   });
 
   it('joins array content parts and falls back to the requested model', async () => {

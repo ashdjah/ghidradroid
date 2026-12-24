@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, KeyRound, Loader2, RefreshCw, Sparkles, Square } from 'lucide-react';
+import { AlertTriangle, Bot, KeyRound, RefreshCw, Sparkles } from 'lucide-react';
 import type { Project } from '../core/analyze';
 import { AI_CODE_INSIGHT_MAX_CHARS, buildAiContext, type AiContextOptions } from '../core/ai-context';
-import { runAiAgent, type AiAgentStatus } from '../core/ai-agent';
+import { runAiAgent, type AiAgentProgress, type AiAgentStatus } from '../core/ai-agent';
 import { AiRequestError } from '../core/ai-client';
 import { DEVICE_AI_MAX_CONTEXT_CHARS } from '../core/ai-device';
 import { loadElfCode } from '../core/ai-tools';
@@ -11,6 +11,7 @@ import {
 } from '../core/settings';
 import { useI18n } from '../i18n';
 import { useSettings } from './settings-context';
+import { AiPendingActivity, AiThinkingBlock, AiTimingMeta } from './AiThinking';
 import { AiMarkdown } from './Markdown';
 import {
   aiCodeNoteKey, aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, type AiUiErrorCode,
@@ -26,6 +27,12 @@ export interface CodeAiInsightController {
   /** Provider that produced the current answer, so its privacy note stays accurate after switching. */
   answerProvider: AiProvider | null;
   model: string;
+  reasoning: string;
+  thinkingMs: number;
+  thinkingEstimated: boolean;
+  durationMs: number;
+  progress: AiAgentProgress | null;
+  startedAt: number | null;
   error: AiUiErrorCode | null;
   /** Provider that produced the current error. */
   errorProvider: AiProvider | null;
@@ -50,6 +57,12 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   const [answer, setAnswer] = useState('');
   const [answerProvider, setAnswerProvider] = useState<AiProvider | null>(null);
   const [model, setModel] = useState('');
+  const [reasoning, setReasoning] = useState('');
+  const [thinkingMs, setThinkingMs] = useState(0);
+  const [thinkingEstimated, setThinkingEstimated] = useState(false);
+  const [durationMs, setDurationMs] = useState(0);
+  const [progress, setProgress] = useState<AiAgentProgress | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const [error, setError] = useState<AiUiErrorCode | null>(null);
   const [errorProvider, setErrorProvider] = useState<AiProvider | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -78,6 +91,12 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
     setAnswer('');
     setAnswerProvider(null);
     setModel('');
+    setReasoning('');
+    setThinkingMs(0);
+    setThinkingEstimated(false);
+    setDurationMs(0);
+    setProgress(null);
+    setStartedAt(Date.now());
     const controller = new AbortController();
     abortRef.current = controller;
     void (async () => {
@@ -115,11 +134,18 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
           onStatus: (next) => {
             if (abortRef.current === controller) setPhase(next);
           },
+          onProgress: (next) => {
+            if (abortRef.current === controller) setProgress(next);
+          },
         });
-        if (abortRef.current === controller && reply.content.trim()) {
+        if (abortRef.current === controller && (reply.content.trim() || reply.reasoning.trim())) {
           setAnswer(reply.content);
           setAnswerProvider(provider);
           setModel(reply.model);
+          setReasoning(reply.reasoning);
+          setThinkingMs(reply.thinkingMs);
+          setThinkingEstimated(reply.thinkingEstimated);
+          setDurationMs(reply.durationMs);
         }
       } catch (caught) {
         if (abortRef.current === controller) {
@@ -138,6 +164,8 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
           abortRef.current = null;
           setRunning(false);
           setPhase(null);
+          setProgress(null);
+          setStartedAt(null);
         }
       }
     })();
@@ -150,10 +178,13 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
     controller.abort();
     setRunning(false);
     setPhase(null);
+    setProgress(null);
+    setStartedAt(null);
   };
 
   return {
-    ready, provider, running, phase, answer, answerProvider, model, error, errorProvider, analyze, stop,
+    ready, provider, running, phase, answer, answerProvider, model, reasoning, thinkingMs, thinkingEstimated,
+    durationMs, progress, startedAt, error, errorProvider, analyze, stop,
   };
 }
 
@@ -190,12 +221,17 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
         <>
           {!ai.running && !ai.answer && !ai.error && <p className="code-ai-hint">{t('ai.code.hint')}</p>}
           {ai.running && (
-            <div className="code-ai-status" role="status">
-              <Loader2 size={14} className="spin" />
-              <span>{t(statusKey)}</span>
-              <button type="button" className="btn btn-small btn-ghost" onClick={ai.stop}>
-                <Square size={12} /> {t('ai.stop')}
-              </button>
+            <div className="code-ai-activity">
+              <AiPendingActivity
+                label={t(statusKey)}
+                startedAt={ai.startedAt}
+                etaMs={ai.progress?.etaMs ?? null}
+                loading={ai.progress?.loading ?? null}
+                reasoning={ai.progress?.reasoning}
+                answer={ai.progress?.answer}
+                streamed={ai.provider === 'device'}
+                onStop={ai.stop}
+              />
             </div>
           )}
           {ai.error && (
@@ -204,11 +240,22 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
               <span>{t(aiErrorKey(ai.error, ai.errorProvider ?? ai.provider))}</span>
             </div>
           )}
-          {ai.answer && (
+          {(ai.answer || ai.reasoning) && !ai.running && (
             <>
-              <div className="code-ai-answer">
-                <AiMarkdown text={ai.answer} />
-              </div>
+              <AiThinkingBlock
+                key={`${ai.thinkingMs}-${ai.reasoning.length}-${ai.answer.length}`}
+                reasoning={ai.reasoning}
+                thinkingMs={ai.thinkingMs}
+                thinkingEstimated={ai.thinkingEstimated}
+              />
+              {ai.answer ? (
+                <div className="code-ai-answer">
+                  <AiMarkdown text={ai.answer} />
+                </div>
+              ) : (
+                <p className="ai-incomplete-note">{t('ai.thinking.truncated')}</p>
+              )}
+              <AiTimingMeta durationMs={ai.durationMs} />
               <div className="code-ai-foot">
                 <span>{t(aiCodeNoteKey(ai.answerProvider ?? ai.provider))}</span>
                 {ai.model && <span className="mono">{t('ai.model', { model: ai.model })}</span>}

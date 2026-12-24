@@ -9,6 +9,7 @@
 
 import { AiRequestError, buildAiSystemPrompt, type OpenRouterMessage } from './ai-client';
 import type { AiChatMessage } from './ai-client';
+import { estimateTokenEta, splitThinkBlocks } from './ai-thinking';
 import { normalizeDeviceModelUri, normalizeDeviceModelName, normalizeDeviceModelSize, type AiProvider } from './settings';
 import type { AndroidFileBridge } from './platform-source';
 import type { Locale } from '../i18n/locale';
@@ -39,10 +40,24 @@ export interface DeviceModelInfo {
 
 export type DeviceModelState =
   | { state: 'unloaded' }
-  | { state: 'loading' }
+  | { state: 'loading'; copied?: number; total?: number }
   | { state: 'unsupported' }
   | { state: 'ready'; model: DeviceModelInfo }
   | { state: 'error'; code: string };
+
+export interface DeviceLoadProgress {
+  copied: number;
+  total: number;
+  etaMs: number | null;
+}
+
+export interface DeviceGenerationProgress {
+  reasoning: string;
+  answer: string;
+  producedTokens: number;
+  maxTokens: number;
+  etaMs: number | null;
+}
 
 function deviceBridge(): AndroidFileBridge | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -131,6 +146,10 @@ function positiveInt(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
+function nonNegativeInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+}
+
 function parseModelInfo(value: unknown): DeviceModelInfo | null {
   const obj = asRecord(value);
   if (!obj) return null;
@@ -153,7 +172,11 @@ export function parseDeviceModelState(raw: string | null | undefined): DeviceMod
   if (!obj) return { state: 'error', code: 'invalid' };
   switch (obj.state) {
     case 'unloaded': return { state: 'unloaded' };
-    case 'loading': return { state: 'loading' };
+    case 'loading': {
+      const total = positiveInt(obj.total);
+      if (total <= 0) return { state: 'loading' };
+      return { state: 'loading', copied: Math.min(total, nonNegativeInt(obj.copied)), total };
+    }
     case 'unsupported': return { state: 'unsupported' };
     case 'ready': {
       const model = parseModelInfo(obj.model);
@@ -230,19 +253,30 @@ export interface DeviceTurnOptions {
   pollMs?: number;
   /** Called once when the native side reports that the model is loading. */
   onLoading?: () => void;
+  /** Called while the picked GGUF is being copied into app storage. */
+  onLoadProgress?: (progress: DeviceLoadProgress) => void;
   /** Called right before native generation starts. */
   onGenerating?: () => void;
+  /** Called on every poll while tokens are generated (live thinking, answer, ETA). */
+  onProgress?: (progress: DeviceGenerationProgress) => void;
 }
 
 export interface DeviceTurnResult {
   content: string;
   model: string;
+  /** Reasoning text from ` thinking` tags; empty when the model did not think out loud. */
+  reasoning: string;
+  /** Measured thinking time before the answer started; 0 when no reasoning text was emitted. */
+  thinkingMs: number;
+  /** Always false for the device provider: timing is measured from poll timestamps. */
+  thinkingEstimated: boolean;
+  durationMs: number;
 }
 
 async function ensureDeviceModelLoaded(
   bridge: AndroidFileBridge,
   uri: string,
-  options: Pick<DeviceTurnOptions, 'signal' | 'loadTimeoutMs' | 'loadPollMs' | 'onLoading'>,
+  options: Pick<DeviceTurnOptions, 'signal' | 'loadTimeoutMs' | 'loadPollMs' | 'onLoading' | 'onLoadProgress'>,
 ): Promise<DeviceModelInfo> {
   if (options.signal?.aborted) throw new AiRequestError('aborted');
   let accepted = false;
@@ -258,6 +292,9 @@ async function ensureDeviceModelLoaded(
 
   const deadline = Date.now() + (options.loadTimeoutMs ?? DEVICE_AI_LOAD_TIMEOUT_MS);
   let loadingAnnounced = false;
+  let baseAt = 0;
+  let baseCopied = 0;
+  let lastProgressKey = '';
   for (;;) {
     if (options.signal?.aborted) throw new AiRequestError('aborted');
     const state = parseDeviceModelState(readBridgeText(() => bridge.getDeviceModelState!()));
@@ -269,9 +306,33 @@ async function ensureDeviceModelLoaded(
       if (state.code === 'copy') throw new AiRequestError('device-copy');
       throw new AiRequestError('device-load');
     }
-    if (state.state === 'loading' && !loadingAnnounced) {
-      loadingAnnounced = true;
-      options.onLoading?.();
+    if (state.state === 'loading') {
+      if (!loadingAnnounced) {
+        loadingAnnounced = true;
+        options.onLoading?.();
+      }
+      if (state.total !== undefined && state.total > 0) {
+        const copied = state.copied ?? 0;
+        const now = Date.now();
+        if (baseAt === 0 || copied < baseCopied) {
+          baseAt = now;
+          baseCopied = copied;
+        }
+        let etaMs: number | null = null;
+        if (copied < state.total) {
+          const elapsed = now - baseAt;
+          const delta = copied - baseCopied;
+          if (elapsed > 0 && delta > 0) {
+            etaMs = Math.min(DEVICE_AI_LOAD_TIMEOUT_MS, Math.round(((state.total - copied) * elapsed) / delta));
+          }
+        }
+        const roundedEta = etaMs === null ? 'n' : String(Math.round(etaMs / 500));
+        const key = `${copied}/${state.total}/${roundedEta}`;
+        if (key !== lastProgressKey) {
+          lastProgressKey = key;
+          options.onLoadProgress?.({ copied, total: state.total, etaMs });
+        }
+      }
     }
     if (Date.now() >= deadline) throw new AiRequestError('device-load');
     await delay(options.loadPollMs ?? DEVICE_AI_LOAD_POLL_MS, options.signal);
@@ -316,7 +377,10 @@ export async function requestDeviceTurn(options: DeviceTurnOptions): Promise<Dev
   }
 
   const id = start.id;
+  const startedAt = Date.now();
   let text = '';
+  let answerStartedAt: number | null = null;
+  let seenReasoning = false;
   let cancelSent = false;
   const cancelRemote = () => {
     if (cancelSent) return;
@@ -329,7 +393,6 @@ export async function requestDeviceTurn(options: DeviceTurnOptions): Promise<Dev
   };
   const onAbort = () => cancelRemote();
   options.signal?.addEventListener('abort', onAbort, { once: true });
-  const startedAt = Date.now();
   const timeoutMs = options.timeoutMs ?? DEVICE_AI_REPLY_TIMEOUT_MS;
   try {
     for (;;) {
@@ -343,14 +406,44 @@ export async function requestDeviceTurn(options: DeviceTurnOptions): Promise<Dev
         throw new AiRequestError('device-runtime');
       }
       if (typeof poll.text === 'string') text = poll.text;
+      const split = splitThinkBlocks(text);
+      if (split.reasoning && !seenReasoning) {
+        // A pre-opened thinking block just closed: previous text was reasoning, not the answer.
+        seenReasoning = true;
+        answerStartedAt = null;
+      }
+      if (split.answer && answerStartedAt === null) answerStartedAt = Date.now();
+      const producedTokens = nonNegativeInt(poll.produced);
+      const pollMaxTokens = positiveInt(poll.maxTokens) || maxTokens;
+      const genElapsedMs = nonNegativeInt(poll.genElapsedMs);
+      const etaMs = estimateTokenEta(producedTokens, pollMaxTokens, genElapsedMs);
+      options.onProgress?.({
+        reasoning: split.reasoning,
+        answer: split.answer,
+        producedTokens,
+        maxTokens: pollMaxTokens,
+        etaMs,
+      });
       switch (poll.status) {
         case 'running':
           break;
         case 'done': {
-          const content = text.trim();
-          if (!content) throw new AiRequestError('empty');
+          const finishedAt = Date.now();
+          const final = splitThinkBlocks(text);
+          if (!final.answer && !final.reasoning) throw new AiRequestError('empty');
           const modelName = normalizeDeviceModelName(options.modelName ?? '') || 'GGUF';
-          return { content, model: modelName };
+          const durationMs = Math.max(0, finishedAt - startedAt);
+          const thinkingMs = final.reasoning
+            ? Math.max(0, (answerStartedAt ?? finishedAt) - startedAt)
+            : 0;
+          return {
+            content: final.answer,
+            model: modelName,
+            reasoning: final.reasoning,
+            thinkingMs,
+            thinkingEstimated: false,
+            durationMs,
+          };
         }
         case 'cancelled':
           throw new AiRequestError('aborted');

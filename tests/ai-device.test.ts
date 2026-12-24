@@ -11,6 +11,7 @@ import { aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, aiPrivacyKey, aiProviderKe
 import type { AndroidFileBridge } from '../src/core/platform-source';
 
 const MODEL_URI = 'content://com.android.providers.downloads.documents/document/42';
+const THINK_OPEN = '<' + 'think' + '>';
 const READY_STATE = JSON.stringify({
   state: 'ready',
   model: { desc: 'Qwen2.5 1.5B Instruct Q4_K_M', nCtx: 4096, nCtxTrain: 32768, params: 1543714304, size: 986000000, chatTemplate: true },
@@ -76,6 +77,9 @@ describe('on-device GGUF bridge and state', () => {
     expect(parseDeviceModelState('')).toEqual({ state: 'unloaded' });
     expect(parseDeviceModelState('not json')).toEqual({ state: 'error', code: 'invalid' });
     expect(parseDeviceModelState(JSON.stringify({ state: 'loading' }))).toEqual({ state: 'loading' });
+    expect(parseDeviceModelState(JSON.stringify({ state: 'loading', copied: 40, total: 100 }))).toEqual({ state: 'loading', copied: 40, total: 100 });
+    expect(parseDeviceModelState(JSON.stringify({ state: 'loading', copied: 400, total: 100 }))).toEqual({ state: 'loading', copied: 100, total: 100 });
+    expect(parseDeviceModelState(JSON.stringify({ state: 'loading', copied: 'x', total: 0 }))).toEqual({ state: 'loading' });
     expect(parseDeviceModelState(JSON.stringify({ state: 'unsupported' }))).toEqual({ state: 'unsupported' });
     expect(parseDeviceModelState(JSON.stringify({ state: 'error', code: 'access', detail: 'x' }))).toEqual({ state: 'error', code: 'access' });
     expect(parseDeviceModelState(JSON.stringify({ state: 'ready', model: { desc: 'm', nCtx: 0, nCtxTrain: 4096, params: 1, size: 1, chatTemplate: true } })))
@@ -159,7 +163,14 @@ describe('on-device GGUF turn', () => {
       loadPollMs: 1,
       pollMs: 1,
     });
-    expect(result).toEqual({ content: 'Merhaba dünya', model: 'Qwen2.5-1.5B-Q4_K_M.gguf' });
+    expect(result).toEqual({
+      content: 'Merhaba dünya',
+      model: 'Qwen2.5-1.5B-Q4_K_M.gguf',
+      reasoning: '',
+      thinkingMs: 0,
+      thinkingEstimated: false,
+      durationMs: expect.any(Number),
+    });
     expect(phases).toEqual(['loading', 'generating']);
     expect(bridge.loadDeviceModel).toHaveBeenCalledWith(MODEL_URI);
     expect(bridge.getDeviceModelState).toHaveBeenCalledTimes(3);
@@ -261,6 +272,117 @@ describe('on-device GGUF turn', () => {
     await expectCode(requestDeviceTurn({ uri: MODEL_URI, messages: MESSAGES, loadPollMs: 2, loadTimeoutMs: 15 }), 'device-load');
   });
 
+  it('reports GGUF copy progress with an estimated remaining time while loading', async () => {
+    let checks = 0;
+    const bridge = makeBridge({
+      getDeviceModelState: vi.fn(() => {
+        checks += 1;
+        if (checks === 1) return JSON.stringify({ state: 'loading', copied: 10, total: 100 });
+        if (checks === 2) return JSON.stringify({ state: 'loading', copied: 60, total: 100 });
+        return READY_STATE;
+      }),
+    });
+    stubWindow(bridge);
+    const loadingProgress: { copied: number; total: number; etaMs: number | null }[] = [];
+    const result = await requestDeviceTurn({
+      uri: MODEL_URI,
+      messages: MESSAGES,
+      onLoadProgress: (progress) => loadingProgress.push(progress),
+      loadPollMs: 5,
+      pollMs: 1,
+    });
+    expect(result.content).toBe('answer');
+    expect(loadingProgress.map((item) => item.copied)).toEqual([10, 60]);
+    expect(loadingProgress.every((item) => item.total === 100)).toBe(true);
+    expect(loadingProgress[1].etaMs === null || typeof loadingProgress[1].etaMs === 'number').toBe(true);
+  });
+
+  it('streams thinking separately from the answer and reports token-based ETA progress', async () => {
+    let poll = 0;
+    const bridge = makeBridge({
+      pollDeviceChat: vi.fn(() => {
+        poll += 1;
+        if (poll === 1) {
+          return JSON.stringify({
+            status: 'running', text: '<think>Plan', produced: 1, maxTokens: 10, genElapsedMs: 100,
+          });
+        }
+        if (poll === 2) {
+          return JSON.stringify({
+            status: 'running', text: '<think>Plan</think>Answer', produced: 5, maxTokens: 10, genElapsedMs: 250,
+          });
+        }
+        return JSON.stringify({
+          status: 'done', text: '<think>Plan</think>Answer done', produced: 7, maxTokens: 10, genElapsedMs: 400,
+        });
+      }),
+    });
+    stubWindow(bridge);
+    const progress: { reasoning: string; answer: string; producedTokens: number; maxTokens: number; etaMs: number | null }[] = [];
+    const result = await requestDeviceTurn({
+      uri: MODEL_URI,
+      modelName: 'thinking.gguf',
+      messages: MESSAGES,
+      onProgress: (item) => progress.push(item),
+      loadPollMs: 1,
+      pollMs: 1,
+    });
+    expect(result.content).toBe('Answer done');
+    expect(result.reasoning).toBe('Plan');
+    expect(result.thinkingEstimated).toBe(false);
+    expect(result.durationMs).toBeGreaterThanOrEqual(result.thinkingMs);
+    expect(progress[0]).toMatchObject({ reasoning: 'Plan', answer: '', producedTokens: 1, maxTokens: 10, etaMs: 900 });
+    expect(progress[1]).toMatchObject({ reasoning: 'Plan', answer: 'Answer', producedTokens: 5, maxTokens: 10, etaMs: 250 });
+    expect(progress[2]).toMatchObject({ reasoning: 'Plan', answer: 'Answer done', producedTokens: 7, maxTokens: 10 });
+  });
+
+  it('handles chat templates that pre-open the thinking block and only emit the closing tag', async () => {
+    let poll = 0;
+    const bridge = makeBridge({
+      pollDeviceChat: vi.fn(() => {
+        poll += 1;
+        if (poll === 1) return JSON.stringify({ status: 'running', text: 'Plan step', produced: 1, maxTokens: 8, genElapsedMs: 100 });
+        if (poll === 2) return JSON.stringify({ status: 'running', text: 'Plan step</think>Answer', produced: 3, maxTokens: 8, genElapsedMs: 200 });
+        return JSON.stringify({ status: 'done', text: 'Plan step</think>Answer', produced: 3, maxTokens: 8, genElapsedMs: 200 });
+      }),
+    });
+    stubWindow(bridge);
+    const progress: { reasoning: string; answer: string }[] = [];
+    const result = await requestDeviceTurn({
+      uri: MODEL_URI,
+      messages: MESSAGES,
+      onProgress: (item) => progress.push(item),
+      loadPollMs: 1,
+      pollMs: 1,
+    });
+    expect(result.content).toBe('Answer');
+    expect(result.reasoning).toBe('Plan step');
+    expect(result.thinkingEstimated).toBe(false);
+    expect(progress[1]).toMatchObject({ reasoning: 'Plan step', answer: 'Answer' });
+  });
+
+  it('returns truncated reasoning-only output without an empty-answer error', async () => {
+    stubWindow(makeBridge({
+      pollDeviceChat: vi.fn(() => JSON.stringify({
+        status: 'done', text: `${THINK_OPEN}unfinished chain of thought`, produced: 4, maxTokens: 4, genElapsedMs: 120,
+      })),
+    }));
+    const result = await requestDeviceTurn({ uri: MODEL_URI, modelName: 'thinking.gguf', messages: MESSAGES, loadPollMs: 1, pollMs: 1 });
+    expect(result.content).toBe('');
+    expect(result.reasoning).toBe('unfinished chain of thought');
+    expect(result.thinkingEstimated).toBe(false);
+    expect(result.thinkingMs).toBeGreaterThanOrEqual(0);
+    expect(result.durationMs).toBeGreaterThanOrEqual(result.thinkingMs);
+
+    const agent = await runAiAgent({
+      apiKey: '', provider: 'device', deviceModelUri: MODEL_URI, deviceModelName: 'thinking.gguf',
+      locale: 'tr', context: 'CTX', history: [], question: 'q', env: { project: demo, locale: 'tr' },
+    });
+    expect(agent.content).toBe('');
+    expect(agent.reasoning).toBe('unfinished chain of thought');
+    expect(agent.toolCalls).toBe(0);
+  });
+
   it('runs through the agent without any network request and reports load/generation phases', async () => {
     let loadChecks = 0;
     const bridge = makeBridge({
@@ -286,7 +408,15 @@ describe('on-device GGUF turn', () => {
       env: { project: demo, locale: 'tr' },
       onStatus: (status) => statuses.push(status),
     });
-    expect(result).toEqual({ content: 'cevap', model: 'local-model.gguf', toolCalls: 0 });
+    expect(result).toEqual({
+      content: 'cevap',
+      model: 'local-model.gguf',
+      toolCalls: 0,
+      reasoning: '',
+      thinkingMs: 0,
+      thinkingEstimated: false,
+      durationMs: expect.any(Number),
+    });
     expect(statuses).toContain('loading');
     expect(statuses).toContain('answering');
     expect(bridge.startDeviceChat).toHaveBeenCalledTimes(1);
@@ -306,8 +436,8 @@ describe('on-device GGUF Android wiring', () => {
     const gradle = fs.readFileSync('android/app/build.gradle.kts', 'utf8');
     expect(gradle).toContain('ndkVersion = "27.2.12479018"');
     expect(gradle).toContain('abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")');
-    expect(gradle).toContain('versionName = "0.21.1-beta"');
-    expect(gradle).toContain('versionCode = 31');
+    expect(gradle).toContain('versionName = "0.22.0-beta"');
+    expect(gradle).toContain('versionCode = 32');
     expect(gradle).toContain('path("src/main/cpp/CMakeLists.txt")');
     expect(gradle).toContain('-DLLAMA_CPP_DIR=$llamaCppDir');
 
@@ -330,6 +460,11 @@ describe('on-device GGUF Android wiring', () => {
     expect(engine).toContain('StatFs(modelsDir.absolutePath).availableBytes');
     expect(engine).toContain('private const val DEFAULT_CONTEXT_SIZE = 4096');
     expect(engine).toContain('private external fun nativeCancel()');
+    expect(engine).toContain('json.put("produced", current.produced)');
+    expect(engine).toContain('json.put("maxTokens", current.maxTokens)');
+    expect(engine).toContain('json.put("genElapsedMs"');
+    expect(engine).toContain('json.put("copied", loadCopied)');
+    expect(engine).toContain('json.put("total", loadTotal)');
 
     const cmake = fs.readFileSync('android/app/src/main/cpp/CMakeLists.txt', 'utf8');
     expect(cmake).toContain('add_subdirectory("${LLAMA_CPP_DIR}"');
@@ -342,6 +477,8 @@ describe('on-device GGUF Android wiring', () => {
     expect(jni).toContain('llama_model_chat_template');
     expect(jni).toContain('llama_vocab_is_eog');
     expect(jni).toContain('g_cancel');
+    expect(jni).toContain('prompt_ends_inside_think');
+    expect(jni).toContain('kThinkOpen');
     expect(jni).not.toContain('http');
 
     const prepare = fs.readFileSync('android/prepare-llama.sh', 'utf8');

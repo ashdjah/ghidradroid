@@ -219,6 +219,53 @@ describe('AI agent tool loop', () => {
     expect(statuses[statuses.length - 1]).toBe('answering');
   });
 
+  it('collects reasoning across tool rounds and marks non-streaming thinking time as estimated', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (fetchMock.mock.calls.length === 1) {
+        return jsonResponse(200, {
+          model: 'reason/tool',
+          choices: [{
+            message: {
+              content: null,
+              reasoning: 'first thought',
+              reasoning_details: [{ type: 'reasoning.text', text: 'first thought' }],
+              tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_classes', arguments: '{"limit":1}' } }],
+            },
+          }],
+        });
+      }
+      const body = JSON.parse(String(init?.body)) as { messages: OpenRouterMessage[] };
+      const assistant = body.messages.find((message) => message.role === 'assistant');
+      expect(assistant?.reasoning).toBe('first thought');
+      expect(assistant?.reasoning_details).toEqual([{ type: 'reasoning.text', text: 'first thought' }]);
+      return jsonResponse(200, { model: 'reason/tool', choices: [{ message: { content: 'Sonuç.', reasoning: 'second thought' } }] });
+    });
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', model: 'reason/tool', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.content).toBe('Sonuç.');
+    expect(result.reasoning).toBe('first thought\n\nsecond thought');
+    expect(result.thinkingEstimated).toBe(true);
+    expect(result.thinkingMs).toBeGreaterThanOrEqual(0);
+    expect(result.durationMs).toBeGreaterThanOrEqual(result.thinkingMs);
+    expect(result.toolCalls).toBe(1);
+  });
+
+  it('returns a reasoning-only OpenRouter answer without an empty-answer error', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {
+      model: 'reason/model', choices: [{ message: { content: '', reasoning: 'unfinished chain' } }],
+    }));
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', model: 'reason/model', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.content).toBe('');
+    expect(result.reasoning).toBe('unfinished chain');
+    expect(result.thinkingEstimated).toBe(true);
+    expect(result.toolCalls).toBe(0);
+  });
+
   it('passes tool errors back to the model and still returns an answer', async () => {
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       if (fetchMock.mock.calls.length === 1) {
@@ -372,7 +419,8 @@ describe('AI agent tool loop', () => {
 describe('Code tab AI view', () => {
   const base: CodeAiInsightController = {
     ready: true, provider: 'openrouter', running: false, phase: null, answer: '', answerProvider: null,
-    model: '', error: null, errorProvider: null, analyze: () => undefined, stop: () => undefined,
+    model: '', reasoning: '', thinkingMs: 0, thinkingEstimated: false, durationMs: 0, progress: null, startedAt: null,
+    error: null, errorProvider: null, analyze: () => undefined, stop: () => undefined,
   };
   const render = (ai: CodeAiInsightController, locale: 'tr' | 'en' = 'tr') => renderToStaticMarkup(
     createElement(I18nProvider, { locale, children: createElement(CodeAiInsightPanel, { ai, onOpenSettings: () => undefined }) }),
@@ -403,6 +451,59 @@ describe('Code tab AI view', () => {
     expect(en).toContain('AI view');
     expect(en).toContain('OpenRouter API key needed');
     expect(en).toContain('Open settings');
+  });
+
+  it('renders thinking text, thinking time, total time and live progress', () => {
+    const done = render({
+      ...base, answer: 'Cevap', reasoning: 'Adım adım düşünce', thinkingMs: 2100, thinkingEstimated: false, durationMs: 4200,
+    });
+    expect(done).toContain('Adım adım düşünce');
+    expect(done).toContain('Düşünme: 2,1 sn');
+    expect(done).toContain('Toplam: 4,2 sn');
+    expect(done).toContain('aria-expanded="true"');
+
+    const estimated = render({
+      ...base, answer: 'Cevap', reasoning: 'Tahmin', thinkingMs: 3400, thinkingEstimated: true, durationMs: 5000,
+    });
+    expect(estimated).toContain('Düşünme (tahmini): 3,4 sn');
+
+    const en = render({
+      ...base, answer: 'Answer', reasoning: 'Thought', thinkingMs: 2100, thinkingEstimated: false, durationMs: 4200,
+    }, 'en');
+    expect(en).toContain('Thought');
+    expect(en).toContain('Thinking: 2.1 s');
+    expect(en).toContain('Total: 4.2 s');
+
+    const live = render({
+      ...base, provider: 'device', running: true, phase: 'answering', startedAt: Date.now(),
+      progress: { reasoning: 'Canlı düşünce', answer: '', producedTokens: 2, maxTokens: 10, etaMs: 12000 },
+    });
+    expect(live).toContain('Canlı düşünce');
+    expect(live).toContain('Düşünüyor');
+    expect(live).toContain('Tahmini kalan');
+    expect(live).toContain('Geçen süre');
+    expect(live).not.toContain('Yanıt akışsız gelir');
+
+    const nonStreaming = render({
+      ...base, running: true, phase: 'thinking', startedAt: Date.now(), progress: null,
+    });
+    expect(nonStreaming).toContain('Yanıt akışsız gelir');
+    expect(nonStreaming).not.toContain('Tahmini kalan');
+
+    const copying = render({
+      ...base, running: true, phase: 'loading', startedAt: Date.now(),
+      progress: { reasoning: '', answer: '', loading: { copied: 50, total: 100, etaMs: 5000 } },
+    });
+    expect(copying).toContain('Kopyalanan: %50');
+    expect(copying).toContain('Tahmini kalan');
+
+    const truncated = render({
+      ...base, reasoning: 'Yarım kalan düşünce', thinkingMs: 1200, thinkingEstimated: true, durationMs: 1500,
+    });
+    expect(truncated).toContain('Yarım kalan düşünce');
+    expect(truncated).toContain('Model yanıtı tamamlayamadı');
+    expect(truncated).toContain('Düşünme (tahmini): 1,2 sn');
+    expect(truncated).toContain('Toplam: 1,5 sn');
   });
 
   it('renders local-provider missing-config, error, answer and English states', () => {

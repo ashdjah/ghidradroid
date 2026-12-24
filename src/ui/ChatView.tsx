@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react';
-import { AlertTriangle, Bot, KeyRound, Loader2, Send, Sparkles, Square, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, KeyRound, Send, Sparkles, Square, Trash2 } from 'lucide-react';
 import type { Project } from '../core/analyze';
 import type { FileAnnotation } from '../core/annotations';
 import { buildAiContext, type AiContextOptions } from '../core/ai-context';
-import { runAiAgent, type AiAgentStatus } from '../core/ai-agent';
+import { runAiAgent, type AiAgentProgress, type AiAgentStatus } from '../core/ai-agent';
 import { AiRequestError, type AiChatMessage } from '../core/ai-client';
 import { DEVICE_AI_MAX_CONTEXT_CHARS } from '../core/ai-device';
 import { loadElfCode as loadElfFunctionCode } from '../core/ai-tools';
@@ -16,6 +16,7 @@ import {
 } from '../core/settings';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
+import { AiPendingActivity, AiThinkingBlock, AiTimingMeta } from './AiThinking';
 import { AiMarkdown } from './Markdown';
 import {
   aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, aiPrivacyKey, aiProviderKey, aiSubtitleKey, type AiUiErrorCode,
@@ -75,10 +76,13 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
+  const [progress, setProgress] = useState<AiAgentProgress | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const [error, setError] = useState<{ code: AiUiErrorCode; provider: AiProvider } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
   const projectIdRef = useRef(project.id);
   projectIdRef.current = project.id;
   const extrasRef = useRef<{ projectId: string; promise: Promise<AiExtras> } | null>(null);
@@ -93,8 +97,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
 
   useEffect(() => {
     const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, sending, phase, error]);
+    if (list && stickRef.current) list.scrollTop = list.scrollHeight;
+  }, [messages, sending, phase, progress, error]);
 
   useEffect(() => {
     abortRef.current?.abort();
@@ -102,8 +106,11 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     inFlightRef.current = false;
     setSending(false);
     setPhase(null);
+    setProgress(null);
+    setStartedAt(null);
     setError(null);
     setInput('');
+    stickRef.current = true;
     extrasRef.current = null;
     elfCodeRef.current = null;
   }, [project.id]);
@@ -163,6 +170,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setInput('');
     setSending(true);
     setPhase('thinking');
+    setProgress(null);
+    setStartedAt(Date.now());
     try {
       const [extras, elfCode] = await Promise.all([getExtras(), getElfCode()]);
       const contextOptions: AiContextOptions = { locale, view, selectedKey, annotation, ...extras };
@@ -189,9 +198,19 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         onStatus: (next) => {
           if (abortRef.current === controller && projectIdRef.current === projectId) setPhase(next);
         },
+        onProgress: (next) => {
+          if (abortRef.current === controller && projectIdRef.current === projectId) setProgress(next);
+        },
       });
-      if (abortRef.current === controller && projectIdRef.current === projectId && reply.content.trim()) {
-        setMessages((prev) => [...prev.slice(-39), { role: 'assistant', content: reply.content }]);
+      if (abortRef.current === controller && projectIdRef.current === projectId && (reply.content.trim() || reply.reasoning.trim())) {
+        setMessages((prev) => [...prev.slice(-39), {
+          role: 'assistant',
+          content: reply.content,
+          reasoning: reply.reasoning,
+          thinkingMs: reply.thinkingMs,
+          thinkingEstimated: reply.thinkingEstimated,
+          durationMs: reply.durationMs,
+        }]);
       }
     } catch (caught) {
       if (projectIdRef.current === projectId) {
@@ -207,6 +226,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         inFlightRef.current = false;
         setSending(false);
         setPhase(null);
+        setProgress(null);
+        setStartedAt(null);
       }
     }
   };
@@ -233,6 +254,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     inFlightRef.current = false;
     setSending(false);
     setPhase(null);
+    setProgress(null);
+    setStartedAt(null);
     setMessages([]);
     setError(null);
   };
@@ -287,7 +310,16 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                 )}
               </div>
 
-              <div className="ai-messages" ref={listRef} role="log" aria-live="polite">
+              <div
+                className="ai-messages"
+                ref={listRef}
+                role="log"
+                aria-live="polite"
+                onScroll={(event) => {
+                  const el = event.currentTarget;
+                  stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+                }}
+              >
                 {messages.length === 0 && !sending ? (
                   <div className="ai-empty">
                     <span className="ai-empty-icon"><Bot size={21} /></span>
@@ -312,7 +344,21 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                     <article key={index} className={`ai-msg ${message.role}`}>
                       <span className="ai-msg-role">{message.role === 'user' ? t('ai.you') : t('ai.assistant')}</span>
                       {message.role === 'assistant' ? (
-                        <div className="ai-msg-body ai-msg-body-md"><AiMarkdown text={message.content} /></div>
+                        <>
+                          {message.reasoning && (
+                            <AiThinkingBlock
+                              reasoning={message.reasoning}
+                              thinkingMs={message.thinkingMs}
+                              thinkingEstimated={message.thinkingEstimated}
+                            />
+                          )}
+                          {message.content.trim() ? (
+                            <div className="ai-msg-body ai-msg-body-md"><AiMarkdown text={message.content} /></div>
+                          ) : (
+                            <p className="ai-incomplete-note">{t('ai.thinking.truncated')}</p>
+                          )}
+                          <AiTimingMeta durationMs={message.durationMs} />
+                        </>
                       ) : (
                         <div className="ai-msg-body">{message.content}</div>
                       )}
@@ -320,9 +366,17 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                   ))
                 )}
                 {sending && (
-                  <article className="ai-msg assistant pending" role="status">
+                  <article className="ai-msg assistant pending">
                     <span className="ai-msg-role">{t('ai.assistant')}</span>
-                    <div className="ai-msg-body"><Loader2 size={14} /> {t(phase === 'loading' ? 'ai.loadingModel' : phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}</div>
+                    <AiPendingActivity
+                      label={t(phase === 'loading' ? 'ai.loadingModel' : phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}
+                      startedAt={startedAt}
+                      etaMs={progress?.etaMs ?? null}
+                      loading={progress?.loading ?? null}
+                      reasoning={progress?.reasoning}
+                      answer={progress?.answer}
+                      streamed={provider === 'device'}
+                    />
                   </article>
                 )}
               </div>

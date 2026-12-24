@@ -485,6 +485,20 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.22.0-beta — AI düşünme metni ve süre gösterimi
+
+### AI thinking and timing
+- [x] `src/core/ai-thinking.ts`: `splitThinkBlocks` (açık `think` blokları, chat şablonunun önceden açtığı blok, kapanmamış blok), `formatDuration` (TR/EN), `estimateTokenEta`
+- [x] `ai-client.ts`: OpenRouter gövdesine yalnız OpenRouter için `reasoning: { enabled: true }`; `reasoning` / `reasoning_content` / `reasoning_details` (text/summary; şifreli bloklar yok sayılır) ve cevaptaki `think` etiketleri ayrıştırılır; `reasoning_details` parçaları düz `reasoning` ile çoğaltılmadan birleştirilir; OpenRouter tool-call asistan mesajında `reasoning` / `reasoning_details` korunur; yerel sunucu gövdesine yeni alan eklenmez; geçmiş yalnız rol/içerik gönderir; yalnız düşünme metni dönen yanıtlar boş yanıt hatası vermez
+- [x] `ai-device.ts` + `ai-agent.ts`: cihaz cevabı düşünme/yanıt olarak ayrılır, düşünme süresi ölçülür (`thinkingEstimated: false`), yükleme kopyalama ilerlemesi (`copied`/`total`) ve üretim ilerlemesi (`producedTokens`/`maxTokens`/`etaMs`) canlı aktarılır; OpenRouter/yerel yanıtlarda `thinkingMs` istek süresinden tahmin edilir (`thinkingEstimated: true`); sonuç `reasoning`, `thinkingMs`, `thinkingEstimated`, `durationMs` döndürür
+- [x] `src/ui/AiThinking.tsx`, `ChatView.tsx`, `CodeAiInsight.tsx`, `src/styles-ai.css`, `src/i18n/messages/ai.ts`: bekleyen durumda geçen süre, tahmini kalan süre, kopyalama yüzdesi, canlı düşünce ve canlı yanıt; akışsız sağlayıcılarda kısa not; tamamlanan cevapta açılır/kapanır düz metin düşünme bloğu, düşünme süresi (cihazda ölçülen, akışsız sağlayıcıda tahmini) ve toplam süre; yalnız düşünme metni kaldıysa yarım yanıt notu; sohbet listesi kullanıcı en altta değilse otomatik kaymaz; zamanlayıcı/canlı metin ekran okuyucuya sürekli duyurulmaz; TR/EN metinler
+- [x] `LocalAiEngine.kt` + `smali_llama_jni.cpp`: `Generation` üretilen parça sayısı, ilk belirteç zamanı ve `maxTokens` tutar; `poll` JSON'una `produced`, `maxTokens`, `genElapsedMs`; yükleme durumuna `copied`, `total` ekler; JNI `prompt_ends_inside_think`, chat şablonunun önceden açtığı `think` bloğunu algılayıp sentetik açılış etiketi gönderir (belirteç bütçesi biten yarım düşünce yanıt sanılmaz); yeni köprü metodu, izin, bağımlılık veya ağ hedefi yok
+- [x] Testler: yeni `tests/ai-thinking.test.ts` (4), `tests/ai.test.ts` (23), `tests/ai-device.test.ts` (15), `tests/ai-tools.test.ts` (21); toplam 43 dosya / 359 test; sürüm `0.22.0-beta`, versionCode 32
+- [x] Alt ajan incelemesi: yarım/yalnız düşünme yanıtı, `reasoning_details` çoğaltma, otomatik kaydırma, ekran okuyucu canlı bölgesi, akışsız sağlayıcı notu ve Code insight düşünme bloğu anahtarı düzeltildi; JNI sentetik açılış etiketi ve yeni testler eklendi
+- [x] `tsc`, 43 dosya / 359 Vitest testi, `npm run build` (`dist/index.html` 6,418,029 bayt, SHA-256 `3b356e624389503a8aa6bcd52816c262bd86a313b7a44e0d5456b9659206cb02`) ve temiz `./android/build-apk.sh` (yerel APK 45,566,057 bayt, SHA-256 `58a03582ecdb15f73c821fb8ec56677de4da3d73deeec3e151f2de708051777a`, versionCode 32 / `0.22.0-beta`, 3 ABI, izinler değişmedi, gömülü web aynı)
+- [ ] Preview-browser smoke (not run: preview browser blocked)
+- [ ] Fiziksel cihaz/emülatörde gerçek GGUF düşünme etiketi, canlı akış ve ETA (cihaz yok; gerçek OpenRouter/yerel akıl yürütme yanıtı da denenmedi)
+
 ## v0.21.1-beta — Cihazdaki GGUF modelini uygulamaya kopyalama
 
 ### Android / cihaz GGUF
