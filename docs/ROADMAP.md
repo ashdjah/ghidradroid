@@ -485,6 +485,31 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.20.0-beta — Yerel yapay zekâ sağlayıcısı ve uygulama içi güncelleme notları
+
+### Local AI provider
+- [x] `src/core/settings.ts` + `SettingsDialog.tsx` + `settings-context.tsx`: `aiProvider` (`openrouter` default | `local`), `localAiUrl`, `localAiModel`, optional `localAiApiKey`; old settings default to OpenRouter; reset keeps all AI fields; strict localhost/`.local`/private-network URL allowlist, `/v1/chat/completions` path normalization and inline validation errors; CORS note (`OLLAMA_ORIGINS=*`)
+- [x] `src/core/ai-client.ts` + `ai-agent.ts`: local requests to the validated OpenAI-compatible URL (`Content-Type: application/json`, optional bearer key only, no `X-Title`/OpenRouter headers, 180 s timeout), `local-config` error before network, `redirect: 'error'` on every AI fetch; OpenRouter behavior unchanged
+- [x] `src/ui/ai-errors.ts`, `ChatView.tsx`, `CodeAiInsight.tsx`: provider-aware readiness, provider/model chips, no-config cards, privacy notes, localized local error messages and answer/error provider tracking
+- [x] `index.html` CSP `http: https:` + Android `usesCleartextTraffic="true"` + WebView `MIXED_CONTENT_ALWAYS_ALLOW`; permissions remain `INTERNET` + `REQUEST_INSTALL_PACKAGES` only; `openExternal` and WebView navigation unchanged
+
+### In-app release notes
+- [x] `src/core/update-check.ts`: `UpdateInfo.body` (20,000-char cap), `fetchReleaseNotes(tag)`, `parseReleaseNotes(body, locale)` → Added/Removed/Upgraded (`Eklenenler/Kaldırılanlar/Yükseltilenler`), explicit headings first then keyword hints, `## Türkçe özet` selection for TR, verification/meta skipping, dedupe/clip
+- [x] `src/ui/UpdateNotesDialog.tsx` + `App.tsx` + `Markdown.tsx` (`AiInlineMarkdown`): banner button opens the in-app dialog (no GitHub redirect), cached notes shown immediately, refresh from the GitHub API, loading/error/retry/empty states, safe inline Markdown without links, 48 px mobile targets, TR/EN copy
+- [x] No browser redirect, dependency or new Android permission
+
+### Tests and checks
+- [x] `tests/update-notes.test.ts` (5 SSR tests), extended `tests/settings.test.ts`, `tests/update-check.test.ts`, `tests/ai.test.ts`, `tests/ai-tools.test.ts`; `tsc --noEmit --noUnusedLocals --noUnusedParameters` passes; 41 files / 333 tests pass; `tests/batch.test.ts` version updated
+- [x] Local `npm run build` (`dist/index.html` 6,388,158 bytes, SHA-256 `e2aa4f60…f69c8`) and `./android/build-apk.sh` (`release/SmaliAtlas-debug.apk` 3,579,423 bytes, SHA-256 `d55d5018…a4ac`, versionCode 29, versionName `0.20.0-beta`, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES`) verified locally
+- [ ] Preview-browser smoke for the local AI settings/chat/Code insight states and the release-notes dialog (not run: preview browser blocked by administrator)
+- [ ] Install and test on a physical device, including a live OpenRouter request and a live local LLM server over HTTP (no device/emulator, no real key and no local server available)
+
+### Repository
+- [x] Version `0.20.0-beta`, versionCode 29
+- [x] Pushed through the GitHub integration (temporary sync workflow run `51626478090`, bot commit `8fd15998`) and verified by CI run `51626805032` (head `405d6ec1`, web 333 tests + build, Android APK + `apksigner verify`)
+- [x] Release [v0.20.0-beta](https://github.com/ashdjah/smaliatlas/releases/tag/v0.20.0-beta) (id `496369761`, tag commit `405d6ec1`, full release, latest) and `Release APK` asset verification (run `51627428907`; asset id `935621846`, 3,578,451 bytes, SHA-256 `dea11c1b…2486`, byte-identical to the CI APK)
+- [x] Release docs updated with CI and release facts
+
 ## v0.16.3-beta — Kod sekmesi yapay zekâ görüşü
 
 ### Code tab
