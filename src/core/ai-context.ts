@@ -16,7 +16,7 @@ import type { ElfRelocationReport } from './relocs';
 import type { ResourceTableReport } from './resource-table';
 import type { Locale } from '../i18n/locale';
 
-export const MAX_AI_CONTEXT_CHARS = 32_000;
+export const MAX_AI_CONTEXT_CHARS = 64_000;
 
 export interface AiContextOptions {
   locale?: Locale;
@@ -114,10 +114,10 @@ function selectedMethodSection(project: Project, key: string, locale: Locale): {
     }
   }
   const decompiled = [decomp.signature, ...decomp.lines.map((line) => `${'  '.repeat(line.depth)}${line.text}`)].join('\n');
-  lines.push('', '### Pseudo-Java (heuristic decompiler)', '```', block(decompiled, 7_000), '```');
+  lines.push('', '### Pseudo-Java (heuristic decompiler)', '```', block(decompiled, 12_000), '```');
   const smali = [...listing.header, ...listing.lines.map((line) => line.text), ...listing.footer].join('\n');
-  lines.push('', '### Smali listing (bounded)', '```', block(smali, 3_000), '```');
-  return { body: lines.join('\n'), min: 220, max: 10_000 };
+  lines.push('', '### Smali listing (bounded)', '```', block(smali, 6_000), '```');
+  return { body: lines.join('\n'), min: 400, max: 18_500 };
 }
 
 function selectedElfSection(
@@ -148,9 +148,9 @@ function selectedElfSection(
       lines.push(`- [${signal.severity}] ${signal.title[locale]}: ${oneLine(signal.detail[locale], 450)}${evidence ? ` | evidence: ${evidence}` : ''}`);
     }
   }
-  if (disasm) lines.push('', '### Disassembly (bounded)', '```', block(disasm, 4_500), '```');
-  if (pseudo) lines.push('', '### Pseudo-code (bounded)', '```', block(pseudo, 2_500), '```');
-  return { body: lines.join('\n'), min: 220, max: 11_000 };
+  if (disasm) lines.push('', '### Disassembly (bounded)', '```', block(disasm, 8_000), '```');
+  if (pseudo) lines.push('', '### Pseudo-code (bounded)', '```', block(pseudo, 4_000), '```');
+  return { body: lines.join('\n'), min: 400, max: 16_000 };
 }
 
 /**
@@ -162,7 +162,7 @@ function finalizeContext(header: string, sections: ContextSection[], maxChars: n
   const full = [header, ...sections.map((section) => `${section.title}\n${section.body}`)].join('\n\n');
   if (full.length <= maxChars) return full;
 
-  const note = `[Context truncated: some sections were shortened to fit the ${maxChars}-character budget. If a detail is missing, say so or ask the user to select a narrower item.]`;
+  const note = `[Context truncated: some sections were shortened to fit the ${maxChars}-character budget. Call the read-only tools (search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components) to get the missing detail from local files. If the needed detail is not in the tool results either, say so plainly.]`;
   const target = Math.max(0, maxChars - note.length - 2);
   const fixed = header.length
     + 2 * sections.length
@@ -211,6 +211,7 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
     `app: SmaliAtlas; locale: ${locale}; current view: ${options.view ?? 'unknown'}`,
     `file: ${project.name}; format: ${project.formatLabel} (${project.format}); size: ${formatBytes(project.size)} (${project.size} B); arch: ${project.arch}`,
     `counts: classes=${project.classes.length}; methods=${project.methods.size}; strings=${project.strings.length}; dex files=${project.dexes.length}; duration=${project.durationMs} ms`,
+    'tools available (read-only, local): search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components',
   ].join('\n');
 
   const fileLines: string[] = [];
@@ -246,7 +247,7 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
     const components = manifest.components;
     if (components.length > 0) {
       lines.push(`components (${components.length}):`);
-      for (const component of components.slice(0, 120)) {
+      for (const component of components.slice(0, 250)) {
         const meta = [
           `kind=${component.kind}`,
           `exported=${tri(component.exported)}`,
@@ -256,28 +257,28 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
         ];
         lines.push(`- ${component.name} (${meta.join(', ')})`);
       }
-      if (components.length > 120) lines.push(`- (+${components.length - 120} more components)`);
+      if (components.length > 250) lines.push(`- (+${components.length - 250} more components; use get_components with offset)`);
     }
     const audit = manifest.lineFindings ?? [];
     if (audit.length > 0) {
       lines.push(`manifest line audit (${audit.length}):`);
-      for (const finding of audit.slice(0, 60)) {
+      for (const finding of audit.slice(0, 120)) {
         lines.push(`- line ${finding.line} [${finding.severity}] rule=${finding.rule}: ${oneLine(finding.subject, 240)}`);
       }
     }
-    addSection('## Manifest and components', lines, 140, 4_200);
+    addSection('## Manifest and components', lines, 140, 9_000);
 
     if (manifest.permissions.length > 0 && project.xrefs.all.length > 0) {
       const evidence = buildPermissionEvidence(manifest.permissions, project.xrefs, 2);
       if (evidence.length > 0) {
         const evLines = [
           'Heuristic API/caller hints only; "not-found" is not proof that the permission is unused.',
-          ...evidence.slice(0, 30).map((item) => {
+          ...evidence.slice(0, 80).map((item) => {
             const hits = item.hits.map((hit) => `${hit.api[locale]} <- ${hit.callers.map((caller) => oneLine(caller.label, 110)).join(', ')}`).join(' | ');
             return `- ${item.permission} (${item.status}, callers=${item.totalCallers}): ${hits || 'no direct API hit'}`;
           }),
         ];
-        addSection('## Permission evidence', evLines, 70, 2_400);
+        addSection('## Permission evidence', evLines, 70, 5_000);
       }
     }
   }
@@ -294,14 +295,14 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
     scanLines.push('findings: none');
   } else {
     scanLines.push(`findings (${scan.findings.length}):`);
-    for (const finding of scan.findings.slice(0, 90)) {
+    for (const finding of scan.findings.slice(0, 300)) {
       const evidenceTotal = finding.evidenceTotal ?? finding.evidence.length;
-      const evidence = finding.evidence.slice(0, 6).map((item) => oneLine(item, 160)).join('; ');
-      scanLines.push(`- [${finding.severity}] ${finding.title} (${finding.category}): ${oneLine(finding.detail, 520)}${evidence ? ` | evidence (${evidenceTotal}): ${evidence}` : ''}`);
+      const evidence = finding.evidence.slice(0, 12).map((item) => oneLine(item, 260)).join('; ');
+      scanLines.push(`- [${finding.severity}] ${finding.title} (${finding.category}): ${oneLine(finding.detail, 1_600)}${evidence ? ` | evidence (${evidenceTotal} total, ${finding.evidence.length} listed): ${evidence}` : ''}`);
     }
-    if (scan.findings.length > 90) scanLines.push(`- (+${scan.findings.length - 90} more findings omitted; ask the user to narrow the scan filter)`);
+    if (scan.findings.length > 300) scanLines.push(`- (+${scan.findings.length - 300} more findings omitted; use get_findings with offset and limit)`);
   }
-  addSection('## Scan (heuristic malware-indicator scan)', scanLines, 200, 6_000);
+  addSection('## Scan (heuristic malware-indicator scan)', scanLines, 3_000, 18_000);
 
   const decode = project.decode;
   const decodeLines: string[] = [];
@@ -314,21 +315,21 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
       decodeLines.push('items: none');
     } else {
       decodeLines.push(`items (${decode.items.length}):`);
-      for (const item of decode.items.slice(0, 60)) {
-        const parts = [`[${item.kind}]`, `algorithm=${item.algorithm}`, `chain=${item.chain.join('>') || 'none'}`, `source=${oneLine(item.source, 140)}`];
-        if (item.method) parts.push(`method=${oneLine(item.method, 160)}`);
-        if (item.key) parts.push(`key="${oneLine(item.key, 120)}"`);
-        if (item.value) parts.push(`value="${oneLine(item.value, 420)}"`);
-        if (item.matchedHash) parts.push(`matchedHash="${oneLine(item.matchedHash, 420)}"`);
+      for (const item of decode.items.slice(0, 200)) {
+        const parts = [`[${item.kind}]`, `algorithm=${item.algorithm}`, `chain=${item.chain.join('>') || 'none'}`, `source=${oneLine(item.source, 240)}`];
+        if (item.method) parts.push(`method=${oneLine(item.method, 280)}`);
+        if (item.key) parts.push(`key="${oneLine(item.key, 240)}"`);
+        if (item.value) parts.push(`value="${oneLine(item.value, 1_200)}"`);
+        if (item.matchedHash) parts.push(`matchedHash="${oneLine(item.matchedHash, 600)}"`);
         parts.push(`severity=${item.severity}`, `suspicious=${tri(item.suspicious)}`);
         if (item.reason) parts.push(`reason=${item.reason}`);
-        if (item.indicators.length > 0) parts.push(`indicators=${item.indicators.slice(0, 4).map((value) => oneLine(value, 100)).join('; ')}`);
+        if (item.indicators.length > 0) parts.push(`indicators=${item.indicators.slice(0, 6).map((value) => oneLine(value, 180)).join('; ')}`);
         decodeLines.push(`- ${parts.join(' | ')}`);
       }
-      if (decode.items.length > 60) decodeLines.push(`- (+${decode.items.length - 60} more decoder items omitted)`);
+      if (decode.items.length > 200) decodeLines.push(`- (+${decode.items.length - 200} more decoder items omitted; use get_decoder_items with offset and limit)`);
     }
   }
-  addSection('## Decoder', decodeLines, 90, 3_000);
+  addSection('## Decoder', decodeLines, 2_000, 12_000);
 
   const apk = project.apk;
   if (apk) {
@@ -344,16 +345,16 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
     const libs = apk.nativeLibs;
     if (libs.length > 0) {
       lines.push(`native libraries (${libs.length}):`);
-      for (const lib of libs.slice(0, 80)) lines.push(`- ${lib.path} (${lib.abi}, ${formatBytes(lib.size)})`);
-      if (libs.length > 80) lines.push(`- (+${libs.length - 80} more native libraries)`);
+      for (const lib of libs.slice(0, 150)) lines.push(`- ${lib.path} (${lib.abi}, ${formatBytes(lib.size)})`);
+      if (libs.length > 150) lines.push(`- (+${libs.length - 150} more native libraries)`);
     }
     if (project.archive && project.archive.entries.length > 0) {
       const files = project.archive.entries.filter((entry) => !entry.isDirectory);
       const encrypted = files.filter((entry) => entry.encrypted).length;
       lines.push(`archive entries: ${project.archive.entries.length} total, ${files.length} files, encrypted=${encrypted}`);
-      lines.push(`archive sample: ${files.slice(0, 70).map((entry) => `${entry.name} (${entry.originalSize} B${entry.encrypted ? ', encrypted' : ''})`).join('; ')}${files.length > 70 ? `; (+${files.length - 70} more)` : ''}`);
+      lines.push(`archive sample: ${files.slice(0, 120).map((entry) => `${entry.name} (${entry.originalSize} B${entry.encrypted ? ', encrypted' : ''})`).join('; ')}${files.length > 120 ? `; (+${files.length - 120} more)` : ''}`);
     }
-    addSection('## APK contents', lines, 70, 1_800);
+    addSection('## APK contents', lines, 70, 4_000);
   }
 
   const elf = project.elf;
@@ -366,17 +367,17 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
     if (elf.soname) lines.push(`soname: ${elf.soname}`);
     if (elf.needed.length > 0) lines.push(`needed: ${elf.needed.join(', ')}`);
     if (elf.imports.length > 0) {
-      const names = elf.imports.slice(0, 100).map((item) => item.name);
-      lines.push(`imports (bounded): ${names.join(', ')}${elf.imports.length > 100 ? ` (+${elf.imports.length - 100} more)` : ''}`);
+      const names = elf.imports.slice(0, 200).map((item) => item.name);
+      lines.push(`imports (bounded): ${names.join(', ')}${elf.imports.length > 200 ? ` (+${elf.imports.length - 200} more)` : ''}`);
     }
     if (elf.functions.length > 0) {
       lines.push('functions (bounded):');
-      for (const fn of elf.functions.slice(0, 80)) {
+      for (const fn of elf.functions.slice(0, 150)) {
         lines.push(`- ${fn.name || `sub_${fn.addr.toString(16)}`} @0x${fn.addr.toString(16)} size=${fn.size} exported=${tri(fn.exported)}${fn.section ? ` section=${fn.section}` : ''}`);
       }
-      if (elf.functions.length > 80) lines.push(`- (+${elf.functions.length - 80} more functions)`);
+      if (elf.functions.length > 150) lines.push(`- (+${elf.functions.length - 150} more functions)`);
     }
-    addSection('## ELF', lines, 90, 2_200);
+    addSection('## ELF', lines, 90, 5_000);
   }
 
   if (options.relocations !== undefined) {
@@ -387,12 +388,12 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
     } else {
       lines.push(`total=${report.total}; shown=${report.relocations.length}; truncated=${report.truncated}`);
       if (report.warnings.length > 0) lines.push(`warnings: ${report.warnings.slice(0, 6).map((warning) => oneLine(warning, 180)).join('; ')}`);
-      for (const relocation of report.relocations.slice(0, 60)) {
+      for (const relocation of report.relocations.slice(0, 150)) {
         lines.push(`- ${relocation.section} offset=0x${relocation.offset.toString(16)}${relocation.vaddr !== null ? ` vaddr=0x${relocation.vaddr.toString(16)}` : ''} type=${relocation.typeName} symbol=${relocation.symbol ?? '—'}${relocation.addend !== null ? ` addend=${relocation.addend}` : ''}`);
       }
-      if (report.relocations.length > 60) lines.push(`- (+${report.relocations.length - 60} more shown relocations omitted)`);
+      if (report.relocations.length > 150) lines.push(`- (+${report.relocations.length - 150} more shown relocations omitted)`);
     }
-    addSection('## ELF relocations', lines, 60, 1_500);
+    addSection('## ELF relocations', lines, 60, 3_500);
   }
 
   if (options.signing !== undefined) {
@@ -402,12 +403,12 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
       lines.push('signing certificate report not available');
     } else {
       lines.push(`schemes: ${signing.schemes.join(', ') || 'none'}; signers: ${signing.signerCount}; certificates: ${signing.certificates.length}`);
-      for (const cert of signing.certificates.slice(0, 12)) {
+      for (const cert of signing.certificates.slice(0, 20)) {
         lines.push(`- [${cert.scheme}] subject=${oneLine(cert.subject ?? '—', 160)}; issuer=${oneLine(cert.issuer ?? '—', 160)}; validity=${cert.notBefore ?? '?'}..${cert.notAfter ?? '?'}; key=${cert.key ?? '—'}; serial=${cert.serial ?? '—'}; sha256=${cert.sha256}`);
       }
       if (signing.warnings.length > 0) lines.push(`warnings: ${signing.warnings.slice(0, 6).map((warning) => oneLine(warning, 180)).join('; ')}`);
     }
-    addSection('## Signing certificates', lines, 60, 1_600);
+    addSection('## Signing certificates', lines, 60, 2_600);
   }
 
   if (options.resources !== undefined) {
@@ -417,28 +418,28 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
       lines.push('resource table report not available');
     } else {
       lines.push(`packages: ${resources.packages.map((pkg) => `${pkg.name} (${pkg.types.length} types, ${pkg.configCount} configs)`).join(', ') || 'none'}; entries: ${resources.entries.length}/${resources.totalEntries}; truncated=${resources.truncated}`);
-      for (const entry of resources.entries.slice(0, 50)) {
+      for (const entry of resources.entries.slice(0, 100)) {
         lines.push(`- ${entry.type}/${entry.name} [${entry.kind}${entry.config ? `, ${entry.config}` : ''}] = ${oneLine(entry.value, 180)}`);
       }
-      if (resources.entries.length > 50) lines.push(`- (+${resources.entries.length - 50} more entries omitted)`);
+      if (resources.entries.length > 100) lines.push(`- (+${resources.entries.length - 100} more entries omitted)`);
       if (resources.warnings.length > 0) lines.push(`warnings: ${resources.warnings.slice(0, 6).map((warning) => oneLine(warning, 180)).join('; ')}`);
     }
-    addSection('## Resource table', lines, 60, 1_700);
+    addSection('## Resource table', lines, 60, 3_000);
   }
 
-  const classNames = project.classes.slice(0, 80).map((group) => group.cls.name);
+  const classNames = project.classes.slice(0, 200).map((group) => group.cls.name);
   if (classNames.length > 0) {
-    addSection('## Classes (bounded)', [classNames.join(', ') + (project.classes.length > 80 ? ` (+${project.classes.length - 80} more)` : '')], 40, 1_000);
+    addSection('## Classes (bounded)', [classNames.join(', ') + (project.classes.length > 200 ? ` (+${project.classes.length - 200} more; use list_classes)` : '')], 40, 3_000);
   }
 
   const stringSample: string[] = [];
   for (const item of project.strings) {
-    if (stringSample.length >= 40) break;
+    if (stringSample.length >= 80) break;
     if (item.xrefs <= 0 || item.text.length < 8 || item.text.length > 300) continue;
     if (/^[A-Za-z0-9+/=]{60,}$/.test(item.text)) continue;
     stringSample.push(`- [${item.source} xrefs=${item.xrefs}] ${oneLine(item.text, 220)}`);
   }
-  if (stringSample.length > 0) addSection('## Strings sample (bounded)', stringSample, 50, 1_500);
+  if (stringSample.length > 0) addSection('## Strings sample (bounded)', stringSample, 50, 3_500);
 
   return finalizeContext(header, sections, maxChars);
 }

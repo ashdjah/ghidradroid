@@ -1,0 +1,343 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { analyzeBytes, type Project } from '../src/core/analyze';
+import { runAiAgent } from '../src/core/ai-agent';
+import { AiRequestError, type OpenRouterMessage } from '../src/core/ai-client';
+import { AI_TOOLS, executeAiTool, type AiToolEnv } from '../src/core/ai-tools';
+import { AiMarkdown, parseMarkdownBlocks } from '../src/ui/Markdown';
+
+let demo: Project;
+let lib: Project;
+
+beforeAll(async () => {
+  demo = await analyzeBytes('demo.apk', new Uint8Array(fs.readFileSync('samples/demo.apk')));
+  lib = await analyzeBytes('libdemo.so', new Uint8Array(fs.readFileSync('samples/libdemo.so')));
+});
+
+function env(project: Project, locale: 'tr' | 'en' = 'en'): AiToolEnv {
+  return { project, locale };
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+const QUESTION = 'Kodu incele ve özetle';
+
+describe('AI tool catalog and execution', () => {
+  it('exposes the read-only code and output tools', () => {
+    const names = AI_TOOLS.map((tool) => tool.function.name);
+    for (const name of [
+      'search_code', 'list_classes', 'list_class_methods', 'read_method', 'read_elf_function',
+      'search_strings', 'get_findings', 'get_decoder_items', 'get_components',
+    ]) {
+      expect(names).toContain(name);
+    }
+    for (const tool of AI_TOOLS) {
+      expect(tool.type).toBe('function');
+      expect(tool.function.parameters.type).toBe('object');
+    }
+  });
+
+  it('searches code and reads a full method with pagination', async () => {
+    const target = [...demo.methods.values()]
+      .filter((info) => info.hasCode)
+      .sort((a, b) => (b.method.code?.insns.length ?? 0) - (a.method.code?.insns.length ?? 0))[0];
+    expect(target).toBeDefined();
+    const simpleClass = target!.className.split('.').pop() ?? target!.className;
+    const search = await executeAiTool(env(demo), 'search_code', { query: simpleClass, limit: 20 });
+    expect(search).toContain('classes');
+    expect(search).toContain(simpleClass);
+    const methodLine = search.split('\n').find((line) => line.startsWith('- ') && line.includes(target!.ref));
+    expect(methodLine).toBeDefined();
+    const ref = methodLine!.slice(2).split(' | ')[0];
+    const method = demo.methods.get(ref);
+    expect(method).toBeDefined();
+
+    const full = await executeAiTool(env(demo), 'read_method', { method: ref });
+    expect(full).toContain('Pseudo-Java (heuristic decompiler)');
+    expect(full).toContain('Smali listing');
+    expect(full).toContain(method!.label);
+
+    const first = await executeAiTool(env(demo), 'read_method', { method: ref, offset: 0, limit: 200 });
+    const second = await executeAiTool(env(demo), 'read_method', { method: ref, offset: 200, limit: 200 });
+    expect(first).toContain('nextOffset=200');
+    expect(first).toContain('showing chars 0-200 of 280');
+    expect(second).toContain('.end method');
+    expect(second).not.toContain('nextOffset');
+    expect(first).not.toBe(second);
+
+    const smaliOnly = await executeAiTool(env(demo), 'read_method', { method: method!.label, format: 'smali' });
+    expect(smaliOnly).toContain('Smali listing');
+    expect(smaliOnly).not.toContain('Pseudo-Java');
+
+    const missing = await executeAiTool(env(demo), 'read_method', { method: 'no_such_method_xyz' });
+    expect(missing).toContain('No method matched');
+    const noArgs = await executeAiTool(env(demo), 'read_method', {});
+    expect(noArgs).toContain('Error: method is required');
+  });
+
+  it('lists classes and class members', async () => {
+    const classes = await executeAiTool(env(demo), 'list_classes', { query: 'MainActivity' });
+    expect(classes).toContain('classes:');
+    expect(classes).toContain('MainActivity');
+    const paged = await executeAiTool(env(demo), 'list_classes', { offset: 0, limit: 2 });
+    expect(paged).toContain('total=');
+    expect(paged.split('\n').filter((line) => line.startsWith('- '))).toHaveLength(2);
+
+    const members = await executeAiTool(env(demo), 'list_class_methods', { class: 'MainActivity' });
+    expect(members).toContain('class:');
+    expect(members).toContain('methods:');
+    expect(members).toContain('label=');
+    const notFound = await executeAiTool(env(demo), 'list_class_methods', { class: 'zzz_not_a_class_zzz' });
+    expect(notFound).toContain('No class matched');
+  });
+
+  it('returns all scan findings with evidence, filtering and paging', async () => {
+    const all = await executeAiTool(env(demo), 'get_findings', { limit: 40 });
+    expect(all).toContain(`scan findings: total=${demo.scan.findings.length}`);
+    const first = demo.scan.findings[0];
+    expect(all).toContain(first.title);
+    expect(all).toContain(`detail: ${first.detail}`);
+    if (first.evidence.length > 0) expect(all).toContain(first.evidence[0].replace(/\s+/g, ' ').slice(0, 20));
+
+    const severity = demo.scan.findings[0].severity;
+    const filtered = await executeAiTool(env(demo), 'get_findings', { severity, limit: 40 });
+    const expected = demo.scan.findings.filter((finding) => finding.severity === severity).length;
+    expect(filtered).toContain(`total=${expected}`);
+    expect(filtered).toContain(`severity=${severity}`);
+
+    const page = await executeAiTool(env(demo), 'get_findings', { offset: 1, limit: 2 });
+    expect(page).toContain(`total=${demo.scan.findings.length}; showing=2-${Math.min(demo.scan.findings.length, 3)}`);
+  });
+
+  it('returns decoder items and manifest components', async () => {
+    const decoderItems = demo.decode?.items ?? [];
+    const decode = await executeAiTool(env(demo), 'get_decoder_items', { limit: 40 });
+    expect(decode).toContain(`decoder items: total=${decoderItems.length}`);
+    if (decoderItems.length > 0) {
+      expect(decode).toContain(decoderItems[0].source.replace(/\s+/g, ' ').slice(0, 20));
+    }
+    const components = await executeAiTool(env(demo), 'get_components', { limit: 60 });
+    const expectedComponents = demo.manifest?.components ?? [];
+    expect(components).toContain('components:');
+    if (expectedComponents.length > 0) expect(components).toContain(expectedComponents[0].name);
+  });
+
+  it('searches strings with callers and reads ELF functions', async () => {
+    const target = demo.strings.find((item) => item.xrefs > 0 && item.text.length >= 10 && item.text.length < 80);
+    expect(target).toBeDefined();
+    const query = target!.text.slice(0, 10);
+    const strings = await executeAiTool(env(demo), 'search_strings', { query, limit: 10 });
+    expect(strings).toContain('strings matching');
+    expect(strings).toContain(target!.text.slice(0, 8));
+
+    const fib = lib.elf!.functions.find((fn) => fn.name === 'fib');
+    expect(fib).toBeDefined();
+    const code = await executeAiTool(env(lib), 'read_elf_function', { function: 'fib' });
+    expect(code).toContain('function: fib');
+    expect(code).toContain('### Disassembly');
+    expect(code).toContain('### Pseudo-code');
+    const byAddress = await executeAiTool(env(lib), 'read_elf_function', { function: `0x${fib!.addr.toString(16)}` });
+    expect(byAddress).toContain('function: fib');
+    const missing = await executeAiTool(env(lib), 'read_elf_function', { function: 'no_such_fn_xyz' });
+    expect(missing).toContain('No ELF function matched');
+    const notElf = await executeAiTool(env(demo), 'read_elf_function', { function: 'fib' });
+    expect(notElf).toContain('not an ELF binary');
+  });
+
+  it('reports invalid arguments and unknown tools as tool errors', async () => {
+    const unknown = await executeAiTool(env(demo), 'do_magic', {});
+    expect(unknown).toContain('Error: unknown tool');
+    const badJson = await executeAiTool(env(demo), 'search_code', '{not json');
+    expect(badJson).toContain('Error: invalid arguments');
+    const noQuery = await executeAiTool(env(demo), 'search_code', {});
+    expect(noQuery).toContain('Error: query is required');
+    const badPath = await executeAiTool(env(demo), 'read_elf_function', {});
+    expect(badPath).toContain('not an ELF binary');
+  });
+});
+
+describe('AI agent tool loop', () => {
+  it('executes requested tools, sends results back and returns the final answer', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { messages: OpenRouterMessage[]; tools?: unknown[] };
+      if (fetchMock.mock.calls.length === 1) {
+        expect(Array.isArray(body.tools)).toBe(true);
+        return jsonResponse(200, {
+          model: 'tool/model',
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [
+                { id: 'call_a', type: 'function', function: { name: 'search_code', arguments: JSON.stringify({ query: 'MainActivity' }) } },
+                { id: 'call_b', type: 'function', function: { name: 'get_findings', arguments: JSON.stringify({ limit: 3 }) } },
+              ],
+            },
+          }],
+        });
+      }
+      const toolMessages = body.messages.filter((message) => message.role === 'tool');
+      expect(toolMessages).toHaveLength(2);
+      expect(toolMessages[0].tool_call_id).toBe('call_a');
+      expect(toolMessages[0].name).toBe('search_code');
+      expect(toolMessages[0].content).toContain('MainActivity');
+      expect(toolMessages[1].tool_call_id).toBe('call_b');
+      expect(toolMessages[1].content).toContain('scan findings');
+      const assistant = body.messages.find((message) => message.role === 'assistant');
+      expect(assistant?.tool_calls).toHaveLength(2);
+      return jsonResponse(200, { model: 'tool/model', choices: [{ message: { content: '## Özet\n\n- **Bulgu** doğrulandı.' } }] });
+    });
+    const statuses: string[] = [];
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret',
+      model: 'tool/model',
+      locale: 'tr',
+      context: 'CTX',
+      history: [],
+      question: QUESTION,
+      env: env(demo, 'tr'),
+      fetchImpl: fetchMock as typeof fetch,
+      onStatus: (status) => statuses.push(status),
+    });
+    expect(result.content).toBe('## Özet\n\n- **Bulgu** doğrulandı.');
+    expect(result.toolCalls).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(statuses).toContain('tools');
+    expect(statuses[statuses.length - 1]).toBe('answering');
+  });
+
+  it('passes tool errors back to the model and still returns an answer', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (fetchMock.mock.calls.length === 1) {
+        return jsonResponse(200, {
+          choices: [{ message: { tool_calls: [{ id: 'bad', type: 'function', function: { name: 'read_method', arguments: '{}' } }] } }],
+        });
+      }
+      const body = JSON.parse(String(init?.body)) as { messages: OpenRouterMessage[] };
+      const tool = body.messages.find((message) => message.role === 'tool');
+      expect(tool?.content).toContain('Error: method is required');
+      return jsonResponse(200, { choices: [{ message: { content: 'Argüman eksikti.' } }] });
+    });
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.content).toBe('Argüman eksikti.');
+    expect(result.toolCalls).toBe(1);
+  });
+
+  it('retries once without tools when the provider rejects tool use', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { messages: OpenRouterMessage[]; tools?: unknown[] };
+      if (fetchMock.mock.calls.length === 1) {
+        expect(body.tools).toBeDefined();
+        return jsonResponse(404, { error: { message: 'No endpoints found that support tool use.' } });
+      }
+      expect(body.tools).toBeUndefined();
+      expect(body.messages[0].content).toContain('Tool calling is not available');
+      return jsonResponse(200, { choices: [{ message: { content: 'Araçsız yanıt.' } }] });
+    });
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.content).toBe('Araçsız yanıt.');
+    expect(result.toolCalls).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry authentication errors or after a successful first round', async () => {
+    const authMock = vi.fn(async () => jsonResponse(401, { error: { message: 'bad key' } }));
+    try {
+      await runAiAgent({
+        apiKey: 'sk-or-v1-secret', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+        env: env(demo, 'tr'), fetchImpl: authMock as typeof fetch,
+      });
+      throw new Error('expected failure');
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(AiRequestError);
+      expect((caught as AiRequestError).code).toBe('invalid-key');
+    }
+    expect(authMock).toHaveBeenCalledTimes(1);
+
+    const laterMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const call = laterMock.mock.calls.length;
+      if (call === 1) {
+        return jsonResponse(200, {
+          choices: [{ message: { tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_classes', arguments: '{"limit":1}' } }] } }],
+        });
+      }
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown[] };
+      expect(body.tools).toBeDefined();
+      return jsonResponse(400, { error: { message: 'bad request' } });
+    });
+    try {
+      await runAiAgent({
+        apiKey: 'sk-or-v1-secret', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+        env: env(demo, 'tr'), fetchImpl: laterMock as typeof fetch,
+      });
+      throw new Error('expected failure');
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(AiRequestError);
+      expect((caught as AiRequestError).code).toBe('server');
+    }
+    expect(laterMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AI Markdown renderer', () => {
+  it('renders headings, inline styles, lists, code blocks and escapes HTML', () => {
+    const source = [
+      '## Başlık',
+      '',
+      '**Kalın** ve *eğik* ve `kod` satırı, [bağlantı](https://example.com/a).',
+      '',
+      '- birinci',
+      '  - alt madde',
+      '- ikinci',
+      '',
+      '1. sıra bir',
+      '2. sıra iki',
+      '',
+      '```js',
+      'const x = 1 < 2;',
+      '```',
+      '',
+      '> alıntı',
+      '',
+      '<script>alert(1)</script>',
+    ].join('\n');
+    const blocks = parseMarkdownBlocks(source);
+    expect(blocks.map((block) => block.type)).toEqual([
+      'heading', 'paragraph', 'list', 'list', 'code', 'quote', 'paragraph',
+    ]);
+    const html = renderToStaticMarkup(createElement(AiMarkdown, { text: source }));
+    expect(html).toContain('<h3 class="ai-md-h ai-md-h2">Başlık</h3>');
+    expect(html).toContain('<strong>Kalın</strong>');
+    expect(html).toContain('<em>eğik</em>');
+    expect(html).toContain('<code class="ai-md-code">kod</code>');
+    expect(html).toContain('bağlantı (https://example.com/a)');
+    expect(html).not.toContain('href=');
+    expect(html).toContain('<ul class="ai-md-list">');
+    expect(html).toContain('class="ai-md-sub"');
+    expect(html).toContain('<ol class="ai-md-list" start="1">');
+    expect(html).toContain('<pre class="ai-md-pre"><code>const x = 1 &lt; 2;</code></pre>');
+    expect(html).toContain('<blockquote class="ai-md-quote">alıntı</blockquote>');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('**Kalın**');
+  });
+
+  it('handles unclosed fences and underscore bold safely', () => {
+    const blocks = parseMarkdownBlocks('__Dikkat__\n\n```\nplain code\nmore code');
+    expect(blocks).toEqual([
+      { type: 'paragraph', text: '__Dikkat__' },
+      { type: 'code', lang: '', text: 'plain code\nmore code' },
+    ]);
+    const html = renderToStaticMarkup(createElement(AiMarkdown, { text: '__Dikkat__' }));
+    expect(html).toContain('<strong>Dikkat</strong>');
+  });
+});

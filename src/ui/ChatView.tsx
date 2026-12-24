@@ -1,20 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react';
 import { AlertTriangle, Bot, KeyRound, Loader2, Send, Sparkles, Square, Trash2 } from 'lucide-react';
-import { disassembleElfFunction, type Project } from '../core/analyze';
+import type { Project } from '../core/analyze';
 import type { FileAnnotation } from '../core/annotations';
 import { buildAiContext, type AiContextOptions } from '../core/ai-context';
-import {
-  AiRequestError, buildOpenRouterMessages, requestOpenRouterChat,
-  type AiChatMessage, type AiErrorCode,
-} from '../core/ai-client';
+import { runAiAgent, type AiAgentStatus } from '../core/ai-agent';
+import { AiRequestError, type AiChatMessage, type AiErrorCode } from '../core/ai-client';
+import { loadElfCode as loadElfFunctionCode } from '../core/ai-tools';
 import type { ApkSigningInfo } from '../core/certificate';
-import type { ArchKey } from '../core/capstone';
-import { buildElfCfg, elfPseudoCode } from '../core/elf-cfg';
 import { parseElfRelocations, type ElfRelocationReport } from '../core/relocs';
 import type { ResourceTableReport } from '../core/resource-table';
 import { normalizeOpenRouterKey } from '../core/settings';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
+import { AiMarkdown } from './Markdown';
 import '../styles-ai.css';
 
 interface Props {
@@ -83,29 +81,12 @@ function loadRelocations(project: Project): ElfRelocationReport | null {
   }
 }
 
-async function loadElfCode(project: Project, key: string): Promise<ElfCode | null> {
-  const elf = project.elf;
-  const fn = elf?.functionByKey.get(key);
-  if (!elf || !fn) return null;
-  try {
-    const lines = await disassembleElfFunction(project.bytes, elf, fn);
-    const arch: ArchKey = fn.thumb ? 'thumb' : (elf.arch ?? 'x86-64');
-    const blocks = buildElfCfg(lines, arch, 2000);
-    const pseudo = elfPseudoCode(fn.name || `sub_${fn.addr.toString(16)}`, blocks).join('\n');
-    const disasm = lines.map((line) =>
-      `${line.address.toString(16).padStart(4, '0')}  ${line.mnemonic} ${line.opStr}${line.comment ? ` ; ${line.comment}` : ''}`,
-    ).join('\n');
-    return { disasm, pseudo };
-  } catch {
-    return null;
-  }
-}
-
 export default function ChatView({ project, view, selectedKey, annotation, messages, setMessages, onOpenSettings }: Props) {
   const { t, n, locale } = useI18n();
   const { settings } = useSettings();
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [phase, setPhase] = useState<AiAgentStatus | null>(null);
   const [error, setError] = useState<UiErrorCode | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
@@ -121,13 +102,14 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, sending, error]);
+  }, [messages, sending, phase, error]);
 
   useEffect(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     inFlightRef.current = false;
     setSending(false);
+    setPhase(null);
     setError(null);
     setInput('');
     extrasRef.current = null;
@@ -170,7 +152,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     if (!project.elf || !selectedKey || !project.elf.functionByKey.has(selectedKey)) return Promise.resolve(null);
     const cached = elfCodeRef.current;
     if (cached && cached.projectId === project.id && cached.key === selectedKey) return cached.promise;
-    const promise = loadElfCode(project, selectedKey);
+    const fn = project.elf.functionByKey.get(selectedKey);
+    const promise = fn ? loadElfFunctionCode(project, fn) : Promise.resolve(null);
     elfCodeRef.current = { projectId: project.id, key: selectedKey, promise };
     return promise;
   };
@@ -187,6 +170,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setMessages([...history, { role: 'user', content: question }]);
     setInput('');
     setSending(true);
+    setPhase('thinking');
     try {
       const [extras, elfCode] = await Promise.all([getExtras(), getElfCode()]);
       const contextOptions: AiContextOptions = { locale, view, selectedKey, annotation, ...extras };
@@ -195,14 +179,20 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         contextOptions.elfPseudo = elfCode.pseudo;
       }
       const context = buildAiContext(project, contextOptions);
-      const payload = buildOpenRouterMessages(locale, context, history, question);
-      const reply = await requestOpenRouterChat({
+      const reply = await runAiAgent({
         apiKey,
         model: settings.aiModel,
-        messages: payload,
+        locale,
+        context,
+        history,
+        question,
+        env: { project, locale, annotation, ...extras },
         signal: controller.signal,
+        onStatus: (next) => {
+          if (abortRef.current === controller && projectIdRef.current === projectId) setPhase(next);
+        },
       });
-      if (abortRef.current === controller && projectIdRef.current === projectId) {
+      if (abortRef.current === controller && projectIdRef.current === projectId && reply.content.trim()) {
         setMessages((prev) => [...prev.slice(-39), { role: 'assistant', content: reply.content }]);
       }
     } catch (caught) {
@@ -218,6 +208,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         abortRef.current = null;
         inFlightRef.current = false;
         setSending(false);
+        setPhase(null);
       }
     }
   };
@@ -243,6 +234,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     abortRef.current = null;
     inFlightRef.current = false;
     setSending(false);
+    setPhase(null);
     setMessages([]);
     setError(null);
   };
@@ -317,14 +309,18 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                   messages.map((message, index) => (
                     <article key={index} className={`ai-msg ${message.role}`}>
                       <span className="ai-msg-role">{message.role === 'user' ? t('ai.you') : t('ai.assistant')}</span>
-                      <div className="ai-msg-body">{message.content}</div>
+                      {message.role === 'assistant' ? (
+                        <div className="ai-msg-body ai-msg-body-md"><AiMarkdown text={message.content} /></div>
+                      ) : (
+                        <div className="ai-msg-body">{message.content}</div>
+                      )}
                     </article>
                   ))
                 )}
                 {sending && (
                   <article className="ai-msg assistant pending" role="status">
                     <span className="ai-msg-role">{t('ai.assistant')}</span>
-                    <div className="ai-msg-body"><Loader2 size={14} /> {t('ai.sending')}</div>
+                    <div className="ai-msg-body"><Loader2 size={14} /> {t(phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}</div>
                   </article>
                 )}
               </div>

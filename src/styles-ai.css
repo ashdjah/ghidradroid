@@ -255,6 +255,68 @@
   background: var(--panel-2);
   border-bottom-left-radius: 4px;
 }
+.ai-msg-body-md { white-space: normal; width: 100%; }
+
+.ai-md { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ai-md > :first-child { margin-top: 0; }
+.ai-md > :last-child { margin-bottom: 0; }
+.ai-md-p { margin: 0; line-height: 1.6; }
+.ai-md-h { margin: 4px 0 0; font-weight: 700; line-height: 1.35; color: var(--text); }
+.ai-md-h1, .ai-md-h2 { font-size: 14px; }
+.ai-md-h3, .ai-md-h4 { font-size: 13px; color: var(--text-2); }
+.ai-md-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.ai-md-list li { line-height: 1.55; padding-left: 1px; }
+.ai-md-list li::marker { color: var(--accent-strong); }
+.ai-md-list li.ai-md-sub { margin-left: 12px; color: var(--text-2); }
+.ai-md-code {
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent-strong);
+  background: var(--bg-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.ai-md-codeblock {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--bg-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ai-md-lang {
+  padding: 3px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border-soft);
+}
+.ai-md-pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-width: 100%;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre;
+}
+.ai-md-pre code { font-family: inherit; }
+.ai-md-quote {
+  margin: 0;
+  padding: 5px 9px;
+  color: var(--text-2);
+  border-left: 3px solid var(--accent-border);
+  background: var(--bg-2);
+  border-radius: 0 8px 8px 0;
+}
+.ai-md-hr { margin: 2px 0; border: 0; border-top: 1px solid var(--border-soft); }
+.ai-md strong { font-weight: 700; color: var(--text); }
+.ai-md em { font-style: italic; }
+.ai-md-link { color: var(--text-2); overflow-wrap: anywhere; }
 .ai-msg.pending .ai-msg-body {
   display: inline-flex;
   align-items: center;

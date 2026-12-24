@@ -1,0 +1,160 @@
+/**
+ * Runs the OpenRouter tool-calling loop for the AI chat. A round is one
+ * request to OpenRouter. The model can request read-only local tools; their
+ * results are appended as `tool` messages and sent back to the same endpoint
+ * until the model gives a final text answer or the call limits are reached.
+ */
+
+import {
+  AiRequestError, buildOpenRouterMessages, requestOpenRouterTurn,
+  type AiChatMessage, type OpenRouterMessage, type OpenRouterToolCall,
+} from './ai-client';
+import {
+  AI_TOOLS, AI_TOOL_MAX_RESULT_CHARS, executeAiTool, type AiToolEnv,
+} from './ai-tools';
+import type { Locale } from '../i18n/locale';
+
+export const AI_MAX_TOOL_ROUNDS = 6;
+export const AI_MAX_TOOL_CALLS = 16;
+export const AI_MAX_TOTAL_TOOL_CHARS = 32_000;
+
+export type AiAgentStatus = 'thinking' | 'tools' | 'answering';
+
+export interface AiAgentOptions {
+  apiKey: string;
+  model?: string;
+  locale: Locale;
+  context: string;
+  history: readonly AiChatMessage[];
+  question: string;
+  env: AiToolEnv;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  onStatus?: (status: AiAgentStatus) => void;
+}
+
+export interface AiAgentResult {
+  content: string;
+  model: string;
+  /** Number of tool calls that were executed. */
+  toolCalls: number;
+}
+
+function clipToolResult(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(0, max - 80))}…\n[Tool result clipped; call the tool again with a smaller range or higher offset.]`;
+}
+
+/**
+ * Runs the model loop. When the provider rejects tool use on the first round,
+ * the same question is retried once without tools so non-tool models still
+ * answer from the enlarged analysis context.
+ */
+export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult> {
+  const messages: OpenRouterMessage[] = buildOpenRouterMessages(
+    options.locale,
+    options.context,
+    options.history,
+    options.question,
+  );
+  let toolsEnabled = true;
+  let executed = 0;
+  let toolChars = 0;
+  let usedModel = options.model ?? '';
+  options.onStatus?.('thinking');
+
+  const request = async (useTools: boolean): Promise<{ content: string; model: string; toolCalls: OpenRouterToolCall[]; assistantMessage: OpenRouterMessage }> => {
+    return requestOpenRouterTurn({
+      apiKey: options.apiKey,
+      model: options.model,
+      messages,
+      tools: useTools ? AI_TOOLS : undefined,
+      signal: options.signal,
+      fetchImpl: options.fetchImpl,
+      timeoutMs: options.timeoutMs,
+    });
+  };
+
+  const retryWithoutTools = async (caught: unknown, wasFirstRound: boolean): Promise<Awaited<ReturnType<typeof request>>> => {
+    if (caught instanceof AiRequestError && caught.code === 'aborted') throw caught;
+    if (!toolsEnabled || !wasFirstRound) throw caught;
+    const unsupported = caught instanceof AiRequestError
+      && (caught.code === 'model' || caught.code === 'server')
+      && (caught.status === 400 || caught.status === 404 || caught.status === 422);
+    if (!unsupported) throw caught;
+    toolsEnabled = false;
+    const system = messages[0];
+    if (system && system.role === 'system' && typeof system.content === 'string') {
+      system.content += '\n\nNOTE: Tool calling is not available for this model or provider. Answer from the analysis context above. If a detail is missing, say clearly that you could not inspect it and what the user can open manually.';
+    }
+    options.onStatus?.('answering');
+    try {
+      return await request(false);
+    } catch (retryError) {
+      if (retryError instanceof AiRequestError && retryError.code === 'server' && (retryError.status === 400 || retryError.status === 404)) {
+        // A 400/404 from a tool-capable request can also mean the model itself is unknown.
+        throw caught;
+      }
+      throw retryError;
+    }
+  };
+
+  for (let round = 0; round <= AI_MAX_TOOL_ROUNDS; round++) {
+    if (options.signal?.aborted) throw new AiRequestError('aborted');
+    const useTools = toolsEnabled && round < AI_MAX_TOOL_ROUNDS && executed < AI_MAX_TOOL_CALLS;
+    options.onStatus?.(round === 0 ? 'thinking' : 'answering');
+    let turn: Awaited<ReturnType<typeof request>>;
+    try {
+      turn = await request(useTools);
+    } catch (caught) {
+      if (round === 0 && useTools) turn = await retryWithoutTools(caught, true);
+      else throw caught;
+    }
+    usedModel = turn.model;
+    if (turn.toolCalls.length === 0 || !useTools) {
+      if (!turn.content) throw new AiRequestError('empty');
+      return { content: turn.content, model: usedModel, toolCalls: executed };
+    }
+    if (executed >= AI_MAX_TOOL_CALLS) {
+      return { content: turn.content || '', model: usedModel, toolCalls: executed };
+    }
+
+    messages.push(turn.assistantMessage);
+    const available = AI_MAX_TOOL_CALLS - executed;
+    const calls = turn.toolCalls.slice(0, available);
+    options.onStatus?.('tools');
+    for (const call of calls) {
+      if (options.signal?.aborted) throw new AiRequestError('aborted');
+      const output = await executeAiTool(options.env, call.function.name, call.function.arguments);
+      executed++;
+      const room = AI_MAX_TOTAL_TOOL_CHARS - toolChars;
+      const content = room < 500
+        ? '[Tool output omitted: total tool-output budget for this question is reached. Answer from the data already gathered or request a narrower range.]'
+        : clipToolResult(output, Math.min(AI_TOOL_MAX_RESULT_CHARS, room));
+      toolChars += content.length;
+      messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        name: call.function.name,
+        content,
+      });
+    }
+    if (turn.toolCalls.length > available) {
+      messages.push({
+        role: 'user',
+        content: 'Tool call limit reached. Give your final answer now using the data already gathered.',
+      });
+    }
+  }
+
+  // All tool rounds were used. Ask once more without tools for a final answer.
+  options.onStatus?.('answering');
+  messages.push({
+    role: 'user',
+    content: 'Tool call limit reached. Give your final answer now using the data already gathered. Do not request more tools.',
+  });
+  const finalTurn = await request(false);
+  if (!finalTurn.content) throw new AiRequestError('empty');
+  return { content: finalTurn.content, model: finalTurn.model || usedModel, toolCalls: executed };
+}

@@ -5,7 +5,7 @@ import { buildAiContext, MAX_AI_CONTEXT_CHARS } from '../src/core/ai-context';
 import { parseElfRelocations } from '../src/core/relocs';
 import {
   AI_MAX_HISTORY_MESSAGES, AiRequestError, OPENROUTER_CHAT_URL, buildAiSystemPrompt, buildOpenRouterMessages,
-  requestOpenRouterChat, type AiChatMessage, type OpenRouterMessage,
+  requestOpenRouterChat, requestOpenRouterTurn, type AiChatMessage, type OpenRouterMessage,
 } from '../src/core/ai-client';
 
 let demo: Project;
@@ -49,8 +49,11 @@ describe('AI analysis context', () => {
       selectedKey: method!.key,
       annotation: { title: 'Release check', note: 'Inspect the loader first' },
     });
+    expect(MAX_AI_CONTEXT_CHARS).toBeGreaterThanOrEqual(64_000);
     expect(context.length).toBeLessThanOrEqual(MAX_AI_CONTEXT_CHARS);
     expect(context).toContain('SMALIATLAS ANALYSIS CONTEXT');
+    expect(context).toContain('read_method');
+    expect(context).toContain('get_findings');
     expect(context).toContain('file: demo.apk');
     expect(context).toContain('## File notes and warnings');
     expect(context).toContain('## Manifest and components');
@@ -119,6 +122,8 @@ describe('AI analysis context', () => {
     expect(en).toContain('untrusted data');
     expect(en).toContain('Default to English');
     expect(en).toContain('definitive malware verdict');
+    expect(en).toContain('read_method');
+    expect(en).toContain('Markdown');
     expect(en).toContain('CTX');
     const tr = buildAiSystemPrompt('tr', 'CTX');
     expect(tr).toContain('Default to Turkish');
@@ -132,10 +137,10 @@ describe('OpenRouter message building', () => {
     history.push({ role: 'assistant', content: 'x'.repeat(9_000) });
     const messages = buildOpenRouterMessages('en', 'CONTEXT', history, '  final question?  ');
     expect(messages[0].role).toBe('system');
-    expect(messages[0].content).toContain('CONTEXT');
+    expect(messages[0].content ?? '').toContain('CONTEXT');
     expect(messages).toHaveLength(2 + AI_MAX_HISTORY_MESSAGES);
     expect(messages[1].content).toBe('message 9');
-    expect(messages[messages.length - 2].content.length).toBeLessThanOrEqual(6_000);
+    expect((messages[messages.length - 2].content ?? '').length).toBeLessThanOrEqual(6_000);
     expect(messages[messages.length - 1]).toEqual({ role: 'user', content: 'final question?' });
   });
 });
@@ -160,6 +165,30 @@ describe('OpenRouter request', () => {
     expect(body.model).toBe('openai/gpt-4o-mini');
     expect(body.messages).toEqual(MESSAGES);
     expect(body.max_tokens).toBeGreaterThan(0);
+  });
+
+  it('sends tools when requested and parses tool calls', async () => {
+    const tools = [{ type: 'function' as const, function: { name: 'read_method', description: 'Read a method', parameters: { type: 'object', properties: {} } } }];
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => jsonResponse(200, {
+      model: 'tool/model',
+      choices: [{
+        message: {
+          content: null,
+          tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read_method', arguments: '{"method":"L/a;->b()V"}' } }],
+        },
+      }],
+    }));
+    const result = await requestOpenRouterTurn({
+      apiKey: 'sk-or-v1-secret', model: 'tool/model', messages: MESSAGES, tools, fetchImpl: fetchMock as typeof fetch,
+    });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as { tools?: unknown[]; max_tokens: number };
+    expect(body.tools).toEqual(tools);
+    expect(body.max_tokens).toBeGreaterThanOrEqual(2_000);
+    expect(result.content).toBe('');
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.toolCalls[0].function.name).toBe('read_method');
+    expect(result.assistantMessage.role).toBe('assistant');
+    expect(result.assistantMessage.tool_calls).toHaveLength(1);
   });
 
   it('joins array content parts and falls back to the requested model', async () => {
