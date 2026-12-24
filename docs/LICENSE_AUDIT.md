@@ -39,7 +39,7 @@ Obligations taken on by this project:
 | lucide-react | 1.94.0 | ISC | Lucide Icons and Contributors |
 | @fontsource-variable/inter | 5.3.2 | SIL OFL 1.1 | Inter Project Authors |
 | @fontsource-variable/jetbrains-mono | 5.3.1 | SIL OFL 1.1 | JetBrains Mono Project Authors |
-| androidx.webkit:webkit | 12.1.1 | Apache-2.0 | The Android Open Source Project |
+| androidx.webkit:webkit | 1.12.1 | Apache-2.0 | The Android Open Source Project |
 | androidx.core:core (transitive via webkit; used for FileProvider) | 1.1.0 | Apache-2.0 | The Android Open Source Project |
 | Kotlin standard library / kotlinx | 2.0.21 | Apache-2.0 | JetBrains |
 | llama.cpp (`llama` + `ggml`, static in `libsmali_llama.so`) | v1.2.0 | MIT | Copyright (c) 2023-2026 The ggml authors |
