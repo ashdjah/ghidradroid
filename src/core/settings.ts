@@ -6,6 +6,7 @@ export type AccentId = 'blue' | 'teal' | 'violet' | 'green';
 export type LocalePreference = 'auto' | 'tr' | 'en';
 export type ThemePreference = 'dark' | 'light' | 'system';
 export type EffectiveTheme = 'dark' | 'light';
+export type AiProvider = 'openrouter' | 'local';
 
 export interface AppSettings {
   sound: boolean;
@@ -14,15 +15,25 @@ export interface AppSettings {
   accent: AccentId;
   locale: LocalePreference;
   theme: ThemePreference;
+  /** Active chat provider: OpenRouter (BYOK) or a local OpenAI-compatible server. */
+  aiProvider: AiProvider;
   /** User-provided OpenRouter API key; stored in the app-private settings file. */
   openRouterApiKey: string;
   /** OpenRouter model id; `openrouter/free` routes only to free models. */
   aiModel: string;
+  /** Base URL of the local OpenAI-compatible server (loopback or private network only). */
+  localAiUrl: string;
+  /** Model name on the local server; empty until the user sets one. */
+  localAiModel: string;
+  /** Optional bearer token for the local server; sent only to the configured local URL. */
+  localAiApiKey: string;
 }
 
 export const DEFAULT_AI_MODEL = 'openrouter/free';
 export const MAX_AI_KEY_CHARS = 256;
 export const MAX_AI_MODEL_CHARS = 120;
+export const MAX_LOCAL_AI_URL_CHARS = 300;
+export const LOCAL_AI_URL_PLACEHOLDER = 'http://192.168.1.10:11434/v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   sound: true,
@@ -31,8 +42,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accent: 'blue',
   locale: 'auto',
   theme: 'dark',
+  aiProvider: 'openrouter',
   openRouterApiKey: '',
   aiModel: DEFAULT_AI_MODEL,
+  localAiUrl: '',
+  localAiModel: '',
+  localAiApiKey: '',
 };
 
 export const SETTINGS_STORAGE_KEY = 'smaliatlas.settings';
@@ -72,6 +87,7 @@ export const ACCENTS: Record<AccentId, AccentPalette> = {
 const ACCENT_IDS: readonly AccentId[] = ['blue', 'teal', 'violet', 'green'];
 const LOCALE_PREFS: readonly LocalePreference[] = ['auto', 'tr', 'en'];
 const THEME_PREFS: readonly ThemePreference[] = ['dark', 'light', 'system'];
+const AI_PROVIDERS: readonly AiProvider[] = ['openrouter', 'local'];
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
 
 function isAccentId(value: unknown): value is AccentId {
@@ -86,13 +102,24 @@ function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === 'string' && (THEME_PREFS as readonly string[]).includes(value);
 }
 
-/** Trims a pasted key and rejects control characters or oversized input. */
-export function normalizeOpenRouterKey(value: unknown): string {
+function normalizeAiProvider(value: unknown): AiProvider {
+  return typeof value === 'string' && (AI_PROVIDERS as readonly string[]).includes(value)
+    ? value as AiProvider
+    : 'openrouter';
+}
+
+/** Trims a pasted API key and rejects control characters or oversized input. */
+export function normalizeAiApiKey(value: unknown): string {
   if (typeof value !== 'string') return '';
   const cleaned = value.trim();
   if (cleaned.length === 0 || cleaned.length > MAX_AI_KEY_CHARS) return '';
   if (/[\s\u0000-\u001f\u007f]/.test(cleaned)) return '';
   return cleaned;
+}
+
+/** Trims a pasted OpenRouter key; same rules as any other AI API key. */
+export function normalizeOpenRouterKey(value: unknown): string {
+  return normalizeAiApiKey(value);
 }
 
 /** Accepts OpenRouter-style model ids and falls back to the free router. */
@@ -102,6 +129,122 @@ export function normalizeAiModel(value: unknown): string {
   if (cleaned.length === 0 || cleaned.length > MAX_AI_MODEL_CHARS) return DEFAULT_AI_MODEL;
   if (!/^[A-Za-z0-9._~:/-]+$/.test(cleaned)) return DEFAULT_AI_MODEL;
   return cleaned;
+}
+
+/** Accepts a local model id (for example `qwen2.5-coder:7b`); empty means not configured. */
+export function normalizeLocalAiModel(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.trim();
+  if (cleaned.length === 0 || cleaned.length > MAX_AI_MODEL_CHARS) return '';
+  if (!/^[A-Za-z0-9._~:/-]+$/.test(cleaned)) return '';
+  return cleaned;
+}
+
+function parseIpv4Octets(host: string): number[] | null {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return null;
+  const octets = match.slice(1).map(Number);
+  return octets.every((part) => part >= 0 && part <= 255) ? octets : null;
+}
+
+/** Loopback, link-local, CGNAT/Tailscale and RFC 1918 ranges only. */
+function isPrivateIpv4(octets: number[]): boolean {
+  const [a, b] = octets;
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function isPrivateIpv6(host: string): boolean {
+  if (host === '::1') return true;
+  const mappedDotted = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
+  if (mappedDotted) {
+    const octets = parseIpv4Octets(mappedDotted[1]);
+    return octets !== null && isPrivateIpv4(octets);
+  }
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16);
+    const lo = parseInt(mappedHex[2], 16);
+    return isPrivateIpv4([hi >> 8, hi & 0xff, lo >> 8, lo & 0xff]);
+  }
+  if (/^f[cd][0-9a-f]{0,2}:/.test(host)) return true;
+  if (/^fe[89ab][0-9a-f]?:/.test(host)) return true;
+  return false;
+}
+
+/** True only for localhost, `.local`/`.localhost` names and loopback/private IP literals. */
+export function isLocalAiHostname(hostname: string): boolean {
+  let host = hostname.trim().toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  if (host.includes(':')) return isPrivateIpv6(host);
+  const octets = parseIpv4Octets(host);
+  return octets !== null && isPrivateIpv4(octets);
+}
+
+/**
+ * Validates and normalizes the base URL of a local OpenAI-compatible server.
+ * Only http/https URLs without credentials, query or fragment on localhost,
+ * `.local` names or private IP literals are accepted; anything else returns ''.
+ */
+export function normalizeLocalAiBaseUrl(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.trim();
+  if (cleaned.length === 0 || cleaned.length > MAX_LOCAL_AI_URL_CHARS) return '';
+  if (/[\s\u0000-\u001f\u007f]/.test(cleaned)) return '';
+  let url: URL;
+  try {
+    url = new URL(cleaned);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+  if (url.username || url.password) return '';
+  if (url.search || url.hash) return '';
+  if (!isLocalAiHostname(url.hostname)) return '';
+  const rawPath = url.pathname.replace(/\/+$/, '');
+  const path = rawPath === '' ? '/' : rawPath;
+  if (path !== '/' && !/^\/[A-Za-z0-9._~/-]+$/.test(path)) return '';
+  if (path.split('/').some((segment) => segment === '..' || segment === '.')) return '';
+  return path === '/' ? url.origin : `${url.origin}${path}`;
+}
+
+/** Builds the `/v1/chat/completions` URL for a valid local base URL, or '' when invalid. */
+export function buildLocalAiChatUrl(value: unknown): string {
+  const base = normalizeLocalAiBaseUrl(value);
+  if (!base) return '';
+  let url: URL;
+  try {
+    url = new URL(base);
+    const path = url.pathname.replace(/\/+$/, '');
+    let fullPath: string;
+    if (/\/chat\/completions$/i.test(path)) fullPath = path;
+    else if (/\/v1$/i.test(path)) fullPath = `${path}/chat/completions`;
+    else fullPath = `${path}/v1/chat/completions`;
+    return `${url.origin}${fullPath}`;
+  } catch {
+    return '';
+  }
+}
+
+/** True when the active AI provider has everything it needs to send a request. */
+export function isAiConfigured(settings: AppSettings): boolean {
+  if (settings.aiProvider === 'local') {
+    return normalizeLocalAiBaseUrl(settings.localAiUrl) !== '' && normalizeLocalAiModel(settings.localAiModel) !== '';
+  }
+  return normalizeOpenRouterKey(settings.openRouterApiKey) !== '';
+}
+
+/** Model shown in the chat chips for the active provider. */
+export function activeAiModel(settings: AppSettings): string {
+  if (settings.aiProvider === 'local') return normalizeLocalAiModel(settings.localAiModel) || '—';
+  return normalizeAiModel(settings.aiModel);
 }
 
 /** True when the device asks for a light colour scheme; missing media queries mean dark. */
@@ -139,8 +282,12 @@ export function parseSettings(raw: string | null | undefined): AppSettings {
   if (isAccentId(obj.accent)) out.accent = obj.accent;
   if (isLocalePreference(obj.locale)) out.locale = obj.locale;
   if (isThemePreference(obj.theme)) out.theme = obj.theme;
+  out.aiProvider = normalizeAiProvider(obj.aiProvider);
   out.openRouterApiKey = normalizeOpenRouterKey(obj.openRouterApiKey);
   out.aiModel = normalizeAiModel(obj.aiModel);
+  out.localAiUrl = normalizeLocalAiBaseUrl(obj.localAiUrl);
+  out.localAiModel = normalizeLocalAiModel(obj.localAiModel);
+  out.localAiApiKey = normalizeAiApiKey(obj.localAiApiKey);
   return out;
 }
 
@@ -152,8 +299,12 @@ export function serializeSettings(settings: AppSettings): string {
     accent: isAccentId(settings.accent) ? settings.accent : DEFAULT_SETTINGS.accent,
     locale: isLocalePreference(settings.locale) ? settings.locale : DEFAULT_SETTINGS.locale,
     theme: isThemePreference(settings.theme) ? settings.theme : DEFAULT_SETTINGS.theme,
+    aiProvider: normalizeAiProvider(settings.aiProvider),
     openRouterApiKey: normalizeOpenRouterKey(settings.openRouterApiKey),
     aiModel: normalizeAiModel(settings.aiModel),
+    localAiUrl: normalizeLocalAiBaseUrl(settings.localAiUrl),
+    localAiModel: normalizeLocalAiModel(settings.localAiModel),
+    localAiApiKey: normalizeAiApiKey(settings.localAiApiKey),
   };
   return JSON.stringify(clean);
 }

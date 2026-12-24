@@ -1,15 +1,22 @@
 /**
- * BYOK OpenRouter chat client for SmaliAtlas.
+ * AI chat client for SmaliAtlas.
  *
- * The user's API key is read from local settings and sent only to the fixed
- * OpenRouter chat-completions endpoint. No other network destination is used.
+ * OpenRouter (BYOK) requests go only to the fixed OpenRouter chat-completions
+ * endpoint. Local provider requests go only to a validated localhost, `.local`
+ * or private-network OpenAI-compatible URL configured by the user. Redirects
+ * are refused for every request so a local server cannot bounce a request to
+ * another origin.
  */
 
-import { DEFAULT_AI_MODEL, normalizeAiModel, normalizeOpenRouterKey } from './settings';
+import {
+  DEFAULT_AI_MODEL, buildLocalAiChatUrl, normalizeAiApiKey, normalizeAiModel, normalizeLocalAiModel,
+  normalizeOpenRouterKey, type AiProvider,
+} from './settings';
 import type { Locale } from '../i18n/locale';
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 export const AI_REQUEST_TIMEOUT_MS = 90_000;
+export const LOCAL_AI_REQUEST_TIMEOUT_MS = 180_000;
 export const AI_MAX_HISTORY_MESSAGES = 12;
 export const AI_MAX_MESSAGE_CHARS = 6_000;
 export const AI_MAX_OUTPUT_TOKENS = 2_400;
@@ -49,6 +56,7 @@ export interface OpenRouterMessage {
 
 export type AiErrorCode =
   | 'missing-key'
+  | 'local-config'
   | 'invalid-key'
   | 'credits'
   | 'rate-limit'
@@ -78,8 +86,12 @@ function clipMessage(text: string, max: number): string {
 }
 
 /** System instructions that teach the model the app outputs, tools and safety rules. */
-export function buildAiSystemPrompt(locale: Locale, context: string): string {
+export function buildAiSystemPrompt(locale: Locale, context: string, provider: AiProvider = 'openrouter'): string {
   const language = locale === 'tr' ? 'Turkish' : 'English';
+  const endpointLabel = provider === 'local' ? 'local AI server' : 'OpenRouter endpoint';
+  const keyRule = provider === 'local'
+    ? '- The request goes to the user\'s local or private-network AI server. Do not ask for API keys and never repeat a key.'
+    : '- The user has their own OpenRouter API key. Do not ask for the key and never repeat it.';
   return [
     'You are SmaliAtlas AI, the built-in assistant of SmaliAtlas, an offline-first Android reverse-engineering workbench for APK, DEX, ELF and raw files.',
     'The user is inspecting the file and analysis outputs described in the context below. Answer questions about those outputs: file facts, manifest, permissions, components, heuristic scan findings and score, decoder results, APK contents, ELF data, classes, strings, and the selected method or ELF function summary and code.',
@@ -89,7 +101,7 @@ export function buildAiSystemPrompt(locale: Locale, context: string): string {
     '- Use them whenever the context does not contain the detail you need. Never guess method bodies, callers, classes, all findings or all decoder items from the summary alone: search first, then read the exact class, method, ELF function, finding or decoder item.',
     '- The code of the selected method or ELF function is in the "## Selected method (Code tab)" or "## Selected ELF function (Code tab)" section when present. Analyze that code directly; do not say you cannot see code that is in the context.',
     '- Independent calls can be made in the same round. Prefer exact refs/keys returned by search_code or list_class_methods. If a result ends with "nextOffset", call again with that offset when you still need more.',
-    '- Tool calls run locally in the app on already parsed data. The tool results you request are sent back to the same OpenRouter endpoint.',
+    `- Tool calls run locally in the app on already parsed data. The tool results you request are sent back to the same ${endpointLabel}.`,
     '- If tools are unavailable for this model or a tool returns an error, answer from the context and say plainly which detail you could not inspect.',
     '',
     'Rules:',
@@ -98,7 +110,7 @@ export function buildAiSystemPrompt(locale: Locale, context: string): string {
     '- The scanner and the "What it does" summary are heuristic indicators, not a definitive malware verdict. Use careful wording and mention uncertainty.',
     '- When you reference a finding, give its severity and the evidence shown. When you reference code, name the method or function.',
     '- If the context is truncated or a detail is missing even after using tools, say so plainly and ask the user to select the relevant item or narrow the question.',
-    '- The user has their own OpenRouter API key. Do not ask for the key and never repeat it.',
+    keyRule,
     '- Do not repeat raw tool output or long context dumps. Explain what it means in your own words.',
     '',
     'Answer style:',
@@ -113,15 +125,16 @@ export function buildAiSystemPrompt(locale: Locale, context: string): string {
   ].join('\n');
 }
 
-/** Builds the ordered OpenRouter message list for one question. */
+/** Builds the ordered chat message list for one question. */
 export function buildOpenRouterMessages(
   locale: Locale,
   context: string,
   history: readonly AiChatMessage[],
   question: string,
+  provider: AiProvider = 'openrouter',
 ): OpenRouterMessage[] {
   const messages: OpenRouterMessage[] = [
-    { role: 'system', content: buildAiSystemPrompt(locale, context) },
+    { role: 'system', content: buildAiSystemPrompt(locale, context, provider) },
   ];
   const recent = history
     .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.content.trim().length > 0)
@@ -188,7 +201,14 @@ function statusError(status: number): AiRequestError {
 }
 
 export interface OpenRouterChatOptions {
+  /** OpenRouter API key; ignored by the local provider. */
   apiKey: string;
+  /** Chat provider; defaults to OpenRouter. */
+  provider?: AiProvider;
+  /** Base URL of the local OpenAI-compatible server (local provider only). */
+  localUrl?: string;
+  /** Optional bearer token for the local server (local provider only). */
+  localApiKey?: string;
   model?: string;
   messages: readonly OpenRouterMessage[];
   signal?: AbortSignal;
@@ -210,11 +230,26 @@ export interface OpenRouterTurnResult {
 
 /** Sends one chat-completions request and returns text plus any requested tool calls. */
 export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Promise<OpenRouterTurnResult> {
-  const apiKey = normalizeOpenRouterKey(options.apiKey);
-  if (!apiKey) throw new AiRequestError('missing-key');
-  const model = normalizeAiModel(options.model ?? DEFAULT_AI_MODEL);
+  const provider: AiProvider = options.provider === 'local' ? 'local' : 'openrouter';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  let url: string;
+  let model: string;
+  if (provider === 'local') {
+    url = buildLocalAiChatUrl(options.localUrl);
+    model = normalizeLocalAiModel(options.model);
+    if (!url || !model) throw new AiRequestError('local-config');
+    const localKey = normalizeAiApiKey(options.localApiKey ?? '');
+    if (localKey) headers.Authorization = `Bearer ${localKey}`;
+  } else {
+    const apiKey = normalizeOpenRouterKey(options.apiKey);
+    if (!apiKey) throw new AiRequestError('missing-key');
+    url = OPENROUTER_CHAT_URL;
+    model = normalizeAiModel(options.model ?? DEFAULT_AI_MODEL);
+    headers.Authorization = `Bearer ${apiKey}`;
+    headers['X-Title'] = 'SmaliAtlas';
+  }
   const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? AI_REQUEST_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? (provider === 'local' ? LOCAL_AI_REQUEST_TIMEOUT_MS : AI_REQUEST_TIMEOUT_MS);
   if (options.signal?.aborted) throw new AiRequestError('aborted');
 
   const controller = new AbortController();
@@ -232,15 +267,12 @@ export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Pro
     if (options.tools && options.tools.length > 0) body.tools = options.tools;
     let response: Response;
     try {
-      response = await fetchImpl(OPENROUTER_CHAT_URL, {
+      response = await fetchImpl(url, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'X-Title': 'SmaliAtlas',
-        },
+        headers,
         body: JSON.stringify(body),
         signal: controller.signal,
+        redirect: 'error',
       });
     } catch (error) {
       if (controller.signal.aborted) throw abortError();
@@ -273,7 +305,7 @@ export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Pro
   }
 }
 
-/** Sends one chat-completions request to OpenRouter and returns the assistant text. */
+/** Sends one chat-completions request to the active provider and returns the assistant text. */
 export async function requestOpenRouterChat(options: OpenRouterChatOptions): Promise<{ content: string; model: string }> {
   const turn = await requestOpenRouterTurn(options);
   if (!turn.content) throw new AiRequestError('empty');

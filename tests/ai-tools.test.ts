@@ -288,6 +288,48 @@ describe('AI agent tool loop', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('routes the agent loop to the local server with the tool-less retry', async () => {
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(url)).toBe('http://127.0.0.1:11434/v1/chat/completions');
+      const body = JSON.parse(String(init?.body)) as { messages: OpenRouterMessage[]; tools?: unknown[] };
+      if (fetchMock.mock.calls.length === 1) {
+        expect(body.tools).toBeDefined();
+        return jsonResponse(400, { error: { message: 'tools not supported' } });
+      }
+      expect(body.tools).toBeUndefined();
+      expect(body.messages[0].content).toContain('local AI server');
+      return jsonResponse(200, { choices: [{ message: { content: 'Yerel yanıt.' } }] });
+    });
+    const result = await runAiAgent({
+      apiKey: '', provider: 'local', localUrl: 'http://127.0.0.1:11434', localApiKey: '',
+      model: 'qwen2.5-coder:7b', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.content).toBe('Yerel yanıt.');
+    expect(result.toolCalls).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers.Authorization).toBeUndefined();
+    expect(headers['X-Title']).toBeUndefined();
+    expect(fetchMock.mock.calls[0][1]?.redirect).toBe('error');
+  });
+
+  it('does not retry an invalid local configuration', async () => {
+    const fetchMock = vi.fn();
+    try {
+      await runAiAgent({
+        apiKey: '', provider: 'local', localUrl: 'http://example.com/v1', model: 'qwen2.5-coder:7b',
+        locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+        env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+      });
+      throw new Error('expected failure');
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(AiRequestError);
+      expect((caught as AiRequestError).code).toBe('local-config');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('does not retry authentication errors or after a successful first round', async () => {
     const authMock = vi.fn(async () => jsonResponse(401, { error: { message: 'bad key' } }));
     try {
@@ -329,8 +371,8 @@ describe('AI agent tool loop', () => {
 
 describe('Code tab AI view', () => {
   const base: CodeAiInsightController = {
-    hasKey: true, running: false, phase: null, answer: '', model: '', error: null,
-    analyze: () => undefined, stop: () => undefined,
+    ready: true, provider: 'openrouter', running: false, phase: null, answer: '', answerProvider: null,
+    model: '', error: null, errorProvider: null, analyze: () => undefined, stop: () => undefined,
   };
   const render = (ai: CodeAiInsightController, locale: 'tr' | 'en' = 'tr') => renderToStaticMarkup(
     createElement(I18nProvider, { locale, children: createElement(CodeAiInsightPanel, { ai, onOpenSettings: () => undefined }) }),
@@ -357,10 +399,44 @@ describe('Code tab AI view', () => {
     expect(done).toContain('free/model');
     expect(done).toContain('OpenRouter’a gönderilir');
 
-    const en = render({ ...base, hasKey: false }, 'en');
+    const en = render({ ...base, ready: false }, 'en');
     expect(en).toContain('AI view');
     expect(en).toContain('OpenRouter API key needed');
     expect(en).toContain('Open settings');
+  });
+
+  it('renders local-provider missing-config, error, answer and English states', () => {
+    const missing = render({ ...base, ready: false, provider: 'local' });
+    expect(missing).toContain('Yerel yapay zekâ ayarları gerekli');
+    expect(missing).toContain('Ayarları aç');
+    expect(missing).not.toContain('OpenRouter API anahtarı gerekli');
+
+    const failed = render({ ...base, provider: 'local', error: 'network' });
+    expect(failed).toContain('Yerel sunucuya ulaşılamadı');
+    expect(failed).not.toContain('OpenRouter’a ulaşılamadı');
+
+    const badConfig = render({ ...base, provider: 'local', error: 'local-config' });
+    expect(badConfig).toContain('Yerel sunucu adresi veya model adı eksik');
+
+    const serverError = render({ ...base, provider: 'local', error: 'server' });
+    expect(serverError).toContain('Yerel sunucu isteği reddetti veya hata döndürdü');
+
+    const done = render({ ...base, provider: 'local', answer: 'Tamam.', model: 'qwen2.5-coder:7b' });
+    expect(done).toContain('qwen2.5-coder:7b');
+    expect(done).toContain('yerel yapay zekâ sunucusuna gönderilir');
+    expect(done).not.toContain('OpenRouter’a gönderilir');
+
+    const en = render({ ...base, ready: false, provider: 'local' }, 'en');
+    expect(en).toContain('Local AI settings needed');
+    expect(en).toContain('Open settings');
+    const enDone = render({ ...base, provider: 'local', answer: 'Done.', model: 'qwen2.5-coder:7b' }, 'en');
+    expect(enDone).toContain('sent to the local AI server');
+
+    const switched = render({ ...base, provider: 'local', answer: 'Old answer.', answerProvider: 'openrouter' });
+    expect(switched).toContain('OpenRouter’a gönderilir');
+    expect(switched).not.toContain('yerel yapay zekâ sunucusuna gönderilir');
+    const switchedError = render({ ...base, provider: 'local', error: 'network', errorProvider: 'openrouter' });
+    expect(switchedError).toContain('OpenRouter’a ulaşılamadı');
   });
 });
 

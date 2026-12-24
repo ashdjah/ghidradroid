@@ -9,7 +9,10 @@ import { loadElfCode as loadElfFunctionCode } from '../core/ai-tools';
 import type { ApkSigningInfo } from '../core/certificate';
 import { parseElfRelocations, type ElfRelocationReport } from '../core/relocs';
 import type { ResourceTableReport } from '../core/resource-table';
-import { normalizeOpenRouterKey } from '../core/settings';
+import {
+  activeAiModel, isAiConfigured, normalizeLocalAiBaseUrl, normalizeLocalAiModel, normalizeOpenRouterKey,
+  type AiProvider,
+} from '../core/settings';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { AiMarkdown } from './Markdown';
@@ -69,7 +72,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
-  const [error, setError] = useState<AiUiErrorCode | null>(null);
+  const [error, setError] = useState<{ code: AiUiErrorCode; provider: AiProvider } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -77,8 +80,12 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   projectIdRef.current = project.id;
   const extrasRef = useRef<{ projectId: string; promise: Promise<AiExtras> } | null>(null);
   const elfCodeRef = useRef<{ projectId: string; key: string; promise: Promise<ElfCode | null> } | null>(null);
+  const provider: AiProvider = settings.aiProvider;
   const apiKey = normalizeOpenRouterKey(settings.openRouterApiKey);
-  const hasKey = apiKey.length > 0;
+  const localUrl = normalizeLocalAiBaseUrl(settings.localAiUrl);
+  const localModel = normalizeLocalAiModel(settings.localAiModel);
+  const ready = isAiConfigured(settings);
+  const modelLabel = activeAiModel(settings);
   const selected = useMemo(() => selectedLabel(project, selectedKey), [project, selectedKey]);
 
   useEffect(() => {
@@ -142,7 +149,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
 
   const ask = async (raw: string) => {
     const question = raw.trim();
-    if (!question || inFlightRef.current || !hasKey) return;
+    if (!question || inFlightRef.current || !ready) return;
     inFlightRef.current = true;
     const projectId = project.id;
     setError(null);
@@ -163,7 +170,10 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
       const context = buildAiContext(project, contextOptions);
       const reply = await runAiAgent({
         apiKey,
-        model: settings.aiModel,
+        provider,
+        localUrl,
+        localApiKey: settings.localAiApiKey,
+        model: provider === 'local' ? localModel : settings.aiModel,
         locale,
         context,
         history,
@@ -180,9 +190,9 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     } catch (caught) {
       if (projectIdRef.current === projectId) {
         if (caught instanceof AiRequestError) {
-          if (caught.code !== 'aborted') setError(caught.code);
+          if (caught.code !== 'aborted') setError({ code: caught.code, provider });
         } else {
-          setError('generic');
+          setError({ code: 'generic', provider });
         }
       }
     } finally {
@@ -226,19 +236,23 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
       <div className="view-head">
         <div>
           <h2 className="view-title">{t('ai.title')}</h2>
-          <p className="view-sub">{t('ai.subtitle')}</p>
+          <p className="view-sub">{t(provider === 'local' ? 'ai.subtitle.local' : 'ai.subtitle')}</p>
         </div>
         <div className="view-tools">
-          <span className="viewbar-chip">{t('ai.model', { model: settings.aiModel })}</span>
+          <span className="viewbar-chip">{t(provider === 'local' ? 'ai.provider.local' : 'ai.provider.openrouter')}</span>
+          <span className="viewbar-chip mono">{t('ai.model', { model: modelLabel })}</span>
         </div>
       </div>
       <div className="view-body ai-body">
-        {!hasKey ? (
+        {!ready ? (
           <section className="ai-key-card">
-            <div className="ai-key-card-head"><KeyRound size={17} /> {t('ai.noKey.title')}</div>
-            <p>{t('ai.noKey.body')}</p>
+            <div className="ai-key-card-head">
+              {provider === 'local' ? <Bot size={17} /> : <KeyRound size={17} />}
+              {t(provider === 'local' ? 'ai.noLocal.title' : 'ai.noKey.title')}
+            </div>
+            <p>{t(provider === 'local' ? 'ai.noLocal.body' : 'ai.noKey.body')}</p>
             <button type="button" className="btn btn-primary" onClick={onOpenSettings}>
-              <KeyRound size={15} /> {t('ai.openSettings')}
+              {provider === 'local' ? <Bot size={15} /> : <KeyRound size={15} />} {t('ai.openSettings')}
             </button>
           </section>
         ) : (
@@ -259,7 +273,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
 
             <section className="ai-chat-panel" aria-label={t('ai.title')}>
               <div className="ai-chat-toolbar">
-                <span className="ai-model-chip">{t('ai.model', { model: settings.aiModel })}</span>
+                <span className="ai-model-chip">{t('ai.model', { model: modelLabel })}</span>
                 {messages.length > 0 && (
                   <button type="button" className="btn btn-small btn-ghost" onClick={clear} disabled={sending}>
                     <Trash2 size={13} /> {t('ai.clear')}
@@ -310,7 +324,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
               {error && (
                 <div className="ai-error" role="alert">
                   <AlertTriangle size={15} />
-                  <span>{t(aiErrorKey(error))}</span>
+                  <span>{t(aiErrorKey(error.code, error.provider))}</span>
                 </div>
               )}
 
@@ -330,7 +344,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                     <Square size={13} /> {t('ai.stop')}
                   </button>
                 ) : (
-                  <button type="submit" className="btn btn-primary" disabled={!input.trim() || !hasKey}>
+                  <button type="submit" className="btn btn-primary" disabled={!input.trim() || !ready}>
                     <Send size={14} /> {t('ai.send')}
                   </button>
                 )}
@@ -338,7 +352,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
             </section>
 
             <div className="ai-footnotes">
-              <p>{t('ai.privacy')}</p>
+              <p>{t(provider === 'local' ? 'ai.privacy.local' : 'ai.privacy')}</p>
               <p>{t('ai.disclaimer')}</p>
             </div>
           </>

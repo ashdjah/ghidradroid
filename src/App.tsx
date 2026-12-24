@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  Archive, ArrowLeftRight, Binary, BookOpen, Bot, Code2, Cpu, Download, ExternalLink, FileCode, FileText, KeyRound,
+  Archive, ArrowLeftRight, Binary, BookOpen, Bot, Code2, Cpu, Download, FileCode, FileText, KeyRound,
   LayoutDashboard, Lock, MoreHorizontal, PanelLeft, Palette, RefreshCw, Search, Settings as SettingsIcon,
   ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
@@ -42,6 +42,7 @@ import CompareView from './ui/CompareView';
 import ArchiveView from './ui/ArchiveView';
 import BatchDialog from './ui/BatchDialog';
 import RuleDictionaryDialog from './ui/RuleDictionaryDialog';
+import UpdateNotesDialog from './ui/UpdateNotesDialog';
 import ChatView from './ui/ChatView';
 import type { AiChatMessage } from './core/ai-client';
 import { useSettings } from './ui/settings-context';
@@ -142,6 +143,7 @@ export default function App() {
   const [iconStyle, setIconStyle] = useState<IconStyle>('default');
   const [annotations, setAnnotations] = useState<AnnotationMap>({});
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updateClosing, setUpdateClosing] = useState(false);
   const updateCloseTimerRef = useRef<number | null>(null);
@@ -847,22 +849,14 @@ export default function App() {
                   </button>
                 </>
               )}
-              <a
+              <button
+                type="button"
                 className={`btn update-banner-link${canOta ? '' : ' btn-primary'}`}
-                href={update.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => {
-                  const b = window.AndroidBridge;
-                  if (b?.openExternal) {
-                    e.preventDefault();
-                    b.openExternal(update.url);
-                  }
-                }}
+                onClick={() => setNotesOpen(true)}
               >
                 {t('app.banner.notes')}
-                <ExternalLink size={14} />
-              </a>
+                <FileText size={14} />
+              </button>
             </div>
             <button
               type="button"
@@ -1107,6 +1101,7 @@ export default function App() {
         onSelectKey={handleSelectKey}
         onOpenString={handleOpenString}
       />
+      <UpdateNotesDialog open={notesOpen} update={update} onClose={() => setNotesOpen(false)} />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <IconDialog open={iconOpen} onClose={() => setIconOpen(false)} current={iconStyle} onSelect={chooseIcon} />
       <SettingsDialog open={settingsOpen} onClose={closeSettings} />

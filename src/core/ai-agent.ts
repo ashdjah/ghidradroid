@@ -1,8 +1,9 @@
 /**
- * Runs the OpenRouter tool-calling loop for the AI chat. A round is one
- * request to OpenRouter. The model can request read-only local tools; their
- * results are appended as `tool` messages and sent back to the same endpoint
- * until the model gives a final text answer or the call limits are reached.
+ * Runs the tool-calling loop for the AI chat. A round is one request to the
+ * active provider (OpenRouter or the user's local server). The model can
+ * request read-only local tools; their results are appended as `tool`
+ * messages and sent back to the same endpoint until the model gives a final
+ * text answer or the call limits are reached.
  */
 
 import {
@@ -12,6 +13,7 @@ import {
 import {
   AI_TOOLS, AI_TOOL_MAX_RESULT_CHARS, executeAiTool, type AiToolEnv,
 } from './ai-tools';
+import type { AiProvider } from './settings';
 import type { Locale } from '../i18n/locale';
 
 export const AI_MAX_TOOL_ROUNDS = 6;
@@ -21,7 +23,14 @@ export const AI_MAX_TOTAL_TOOL_CHARS = 32_000;
 export type AiAgentStatus = 'thinking' | 'tools' | 'answering';
 
 export interface AiAgentOptions {
+  /** OpenRouter API key; ignored by the local provider. */
   apiKey: string;
+  /** Chat provider; defaults to OpenRouter. */
+  provider?: AiProvider;
+  /** Base URL of the local OpenAI-compatible server (local provider only). */
+  localUrl?: string;
+  /** Optional bearer token for the local server (local provider only). */
+  localApiKey?: string;
   model?: string;
   locale: Locale;
   context: string;
@@ -52,11 +61,13 @@ function clipToolResult(text: string, max: number): string {
  * answer from the enlarged analysis context.
  */
 export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult> {
+  const provider: AiProvider = options.provider === 'local' ? 'local' : 'openrouter';
   const messages: OpenRouterMessage[] = buildOpenRouterMessages(
     options.locale,
     options.context,
     options.history,
     options.question,
+    provider,
   );
   let toolsEnabled = true;
   let executed = 0;
@@ -67,6 +78,9 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
   const request = async (useTools: boolean): Promise<{ content: string; model: string; toolCalls: OpenRouterToolCall[]; assistantMessage: OpenRouterMessage }> => {
     return requestOpenRouterTurn({
       apiKey: options.apiKey,
+      provider,
+      localUrl: options.localUrl,
+      localApiKey: options.localApiKey,
       model: options.model,
       messages,
       tools: useTools ? AI_TOOLS : undefined,

@@ -212,6 +212,11 @@ function headingTag(level: number): 'h3' | 'h4' | 'h5' {
   return 'h5';
 }
 
+/** Renders inline Markdown (bold, code, links as plain text) for compact lists. */
+export function AiInlineMarkdown({ text }: { text: string }): ReactNode {
+  return <>{renderInline(text)}</>;
+}
+
 export function AiMarkdown({ text }: { text: string }): ReactNode {
   const blocks = useMemo(() => parseMarkdownBlocks(text), [text]);
   return (

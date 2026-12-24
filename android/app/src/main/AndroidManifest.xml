@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Used only for the launch-time GitHub release check, opening release notes in the browser and downloading the release APK. -->
+    <!-- Used for the GitHub release check, in-app release notes, in-app update download and optional requests to a user-configured local AI server. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Lets the app hand the downloaded, verified release APK to the system installer (user confirmation). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Cleartext HTTP is allowed only so the WebView can reach a local/private-network AI server
+         configured by the user in Settings (Ollama, LM Studio, llama.cpp, etc.). Built-in services
+         (GitHub, OpenRouter), external links and OTA downloads stay HTTPS; JS validates the local URL. -->
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"

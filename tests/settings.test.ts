@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  ACCENTS, DEFAULT_AI_MODEL, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, applyAppearance, loadSettings,
-  normalizeAiModel, normalizeOpenRouterKey, parseSettings, resolveLocale, resolveTheme, saveSettings,
+  ACCENTS, DEFAULT_AI_MODEL, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, applyAppearance, buildLocalAiChatUrl,
+  isAiConfigured, isLocalAiHostname, loadSettings, normalizeAiApiKey, normalizeAiModel, normalizeLocalAiBaseUrl,
+  normalizeLocalAiModel, normalizeOpenRouterKey, parseSettings, resolveLocale, resolveTheme, saveSettings,
   serializeSettings, systemPrefersLight,
 } from '../src/core/settings';
 
@@ -53,7 +54,8 @@ describe('settings parsing', () => {
   it('round-trips through serializeSettings', () => {
     const settings = {
       sound: false, haptics: false, motion: false, accent: 'green', locale: 'tr', theme: 'system',
-      openRouterApiKey: 'sk-or-v1-test-key', aiModel: 'openai/gpt-4o-mini',
+      aiProvider: 'local', openRouterApiKey: 'sk-or-v1-test-key', aiModel: 'openai/gpt-4o-mini',
+      localAiUrl: 'http://192.168.1.10:11434/v1', localAiModel: 'qwen2.5-coder:7b', localAiApiKey: 'local-test-key',
     } as const;
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
     expect(JSON.parse(serializeSettings(settings))).toEqual(settings);
@@ -61,8 +63,91 @@ describe('settings parsing', () => {
 
   it('defaults AI fields for settings saved before they existed', () => {
     const parsed = parseSettings(JSON.stringify({ sound: false, accent: 'teal' }));
+    expect(parsed.aiProvider).toBe('openrouter');
     expect(parsed.openRouterApiKey).toBe('');
     expect(parsed.aiModel).toBe(DEFAULT_AI_MODEL);
+    expect(parsed.localAiUrl).toBe('');
+    expect(parsed.localAiModel).toBe('');
+    expect(parsed.localAiApiKey).toBe('');
+  });
+
+  it('validates and normalizes local AI settings', () => {
+    expect(normalizeLocalAiBaseUrl('  http://192.168.1.10:11434/v1/ ')).toBe('http://192.168.1.10:11434/v1');
+    expect(normalizeLocalAiBaseUrl('http://localhost:11434')).toBe('http://localhost:11434');
+    expect(normalizeLocalAiBaseUrl('http://127.0.0.1:11434/api/')).toBe('http://127.0.0.1:11434/api');
+    expect(normalizeLocalAiBaseUrl('https://box.local:8443/v1')).toBe('https://box.local:8443/v1');
+    expect(normalizeLocalAiBaseUrl('http://10.0.2.2:11434')).toBe('http://10.0.2.2:11434');
+    expect(normalizeLocalAiBaseUrl('http://172.16.0.5:11434')).toBe('http://172.16.0.5:11434');
+    expect(normalizeLocalAiBaseUrl('http://172.31.255.254:11434')).toBe('http://172.31.255.254:11434');
+    expect(normalizeLocalAiBaseUrl('http://100.64.0.10:11434')).toBe('http://100.64.0.10:11434');
+    expect(normalizeLocalAiBaseUrl('http://169.254.1.2:11434')).toBe('http://169.254.1.2:11434');
+    expect(normalizeLocalAiBaseUrl('http://[::1]:11434/v1')).toBe('http://[::1]:11434/v1');
+    expect(normalizeLocalAiBaseUrl('http://[fd00::1]:11434')).toBe('http://[fd00::1]:11434');
+
+    const bad = [
+      '', 'localhost:11434', 'ftp://localhost/x', 'http://8.8.8.8/v1', 'http://example.com/v1',
+      'https://evil.local.example/v1', 'http://172.32.0.1/v1', 'http://172.15.0.1/v1', 'http://0.0.0.0:11434',
+      'http://user:pass@localhost:11434', 'http://localhost:11434/?x=1', 'http://localhost:11434/#x',
+      'http://localhost:11434/bad path', 'http://localhost:11434/bad$path', 'http://localhost:11434%2F.evil/v1',
+      'x'.repeat(301),
+    ];
+    for (const value of bad) expect(normalizeLocalAiBaseUrl(value)).toBe('');
+
+    expect(isLocalAiHostname('localhost')).toBe(true);
+    expect(isLocalAiHostname('dev.local')).toBe(true);
+    expect(isLocalAiHostname('[::1]')).toBe(true);
+    expect(isLocalAiHostname('::ffff:192.168.1.5')).toBe(true);
+    expect(isLocalAiHostname('::ffff:8.8.8.8')).toBe(false);
+    expect(isLocalAiHostname('fe80::1')).toBe(true);
+    expect(isLocalAiHostname('2001:db8::1')).toBe(false);
+    expect(isLocalAiHostname('example.com')).toBe(false);
+
+    expect(buildLocalAiChatUrl('http://192.168.1.10:11434')).toBe('http://192.168.1.10:11434/v1/chat/completions');
+    expect(buildLocalAiChatUrl('http://192.168.1.10:11434/v1')).toBe('http://192.168.1.10:11434/v1/chat/completions');
+    expect(buildLocalAiChatUrl('http://192.168.1.10:11434/api/v1/')).toBe('http://192.168.1.10:11434/api/v1/chat/completions');
+    expect(buildLocalAiChatUrl('http://localhost:11434/v1/chat/completions')).toBe('http://localhost:11434/v1/chat/completions');
+    expect(buildLocalAiChatUrl('https://box.local/custom/chat/completions')).toBe('https://box.local/custom/chat/completions');
+    expect(buildLocalAiChatUrl('http://8.8.8.8')).toBe('');
+
+    expect(normalizeLocalAiModel(' qwen2.5-coder:7b ')).toBe('qwen2.5-coder:7b');
+    expect(normalizeLocalAiModel('llama3.2')).toBe('llama3.2');
+    expect(normalizeLocalAiModel('')).toBe('');
+    expect(normalizeLocalAiModel('bad model')).toBe('');
+    expect(normalizeLocalAiModel(null)).toBe('');
+    expect(normalizeAiApiKey('  local-secret ')).toBe('local-secret');
+
+    const stored = parseSettings(JSON.stringify({
+      aiProvider: 'local', localAiUrl: ' http://192.168.1.10:11434 ', localAiModel: ' qwen2.5-coder:7b ',
+      localAiApiKey: ' local-key ',
+    }));
+    expect(stored.aiProvider).toBe('local');
+    expect(stored.localAiUrl).toBe('http://192.168.1.10:11434');
+    expect(stored.localAiModel).toBe('qwen2.5-coder:7b');
+    expect(stored.localAiApiKey).toBe('local-key');
+    expect(parseSettings(JSON.stringify({ aiProvider: 'other' })).aiProvider).toBe('openrouter');
+    const invalid = parseSettings(JSON.stringify({
+      aiProvider: 'local', localAiUrl: 'http://8.8.8.8/v1', localAiModel: 'bad model', localAiApiKey: 'bad key',
+    }));
+    expect(invalid.localAiUrl).toBe('');
+    expect(invalid.localAiModel).toBe('');
+    expect(invalid.localAiApiKey).toBe('');
+    const serialized = JSON.parse(serializeSettings({ ...stored, localAiUrl: 'http://user:pass@localhost:11434' })) as { localAiUrl: string };
+    expect(serialized.localAiUrl).toBe('');
+  });
+
+  it('checks readiness for the active provider only', () => {
+    expect(isAiConfigured(DEFAULT_SETTINGS)).toBe(false);
+    expect(isAiConfigured({ ...DEFAULT_SETTINGS, openRouterApiKey: 'sk-or-v1-key' })).toBe(true);
+    expect(isAiConfigured({ ...DEFAULT_SETTINGS, aiProvider: 'local', openRouterApiKey: 'sk-or-v1-key' })).toBe(false);
+    expect(isAiConfigured({
+      ...DEFAULT_SETTINGS, aiProvider: 'local', localAiUrl: 'http://localhost:11434', localAiModel: 'qwen2.5-coder:7b',
+    })).toBe(true);
+    expect(isAiConfigured({
+      ...DEFAULT_SETTINGS, aiProvider: 'local', localAiUrl: 'http://localhost:11434', localAiModel: '',
+    })).toBe(false);
+    expect(isAiConfigured({
+      ...DEFAULT_SETTINGS, aiProvider: 'local', localAiUrl: 'http://example.com/v1', localAiModel: 'qwen2.5-coder:7b',
+    })).toBe(false);
   });
 
   it('normalizes the OpenRouter key and model and rejects bad values', () => {

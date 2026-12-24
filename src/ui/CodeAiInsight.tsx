@@ -5,19 +5,27 @@ import { AI_CODE_INSIGHT_MAX_CHARS, buildAiContext, type AiContextOptions } from
 import { runAiAgent, type AiAgentStatus } from '../core/ai-agent';
 import { AiRequestError } from '../core/ai-client';
 import { loadElfCode } from '../core/ai-tools';
-import { normalizeOpenRouterKey } from '../core/settings';
+import {
+  isAiConfigured, normalizeLocalAiBaseUrl, normalizeLocalAiModel, normalizeOpenRouterKey, type AiProvider,
+} from '../core/settings';
 import { useI18n } from '../i18n';
 import { useSettings } from './settings-context';
 import { AiMarkdown } from './Markdown';
 import { aiErrorKey, type AiUiErrorCode } from './ai-errors';
 
 export interface CodeAiInsightController {
-  hasKey: boolean;
+  /** True when the active provider (OpenRouter key or local URL + model) is configured. */
+  ready: boolean;
+  provider: AiProvider;
   running: boolean;
   phase: AiAgentStatus | null;
   answer: string;
+  /** Provider that produced the current answer, so its privacy note stays accurate after switching. */
+  answerProvider: AiProvider | null;
   model: string;
   error: AiUiErrorCode | null;
+  /** Provider that produced the current error. */
+  errorProvider: AiProvider | null;
   analyze: () => void;
   stop: () => void;
 }
@@ -37,11 +45,16 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   const [running, setRunning] = useState(false);
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
   const [answer, setAnswer] = useState('');
+  const [answerProvider, setAnswerProvider] = useState<AiProvider | null>(null);
   const [model, setModel] = useState('');
   const [error, setError] = useState<AiUiErrorCode | null>(null);
+  const [errorProvider, setErrorProvider] = useState<AiProvider | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const provider: AiProvider = settings.aiProvider;
   const apiKey = normalizeOpenRouterKey(settings.openRouterApiKey);
-  const hasKey = apiKey.length > 0;
+  const localUrl = normalizeLocalAiBaseUrl(settings.localAiUrl);
+  const localModel = normalizeLocalAiModel(settings.localAiModel);
+  const ready = isAiConfigured(settings);
 
   useEffect(() => () => {
     abortRef.current?.abort();
@@ -49,7 +62,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   }, []);
 
   const analyze = () => {
-    if (running || !hasKey) return;
+    if (running || !ready) return;
     const method = project.methods.get(selectedKey);
     const fn = project.elf?.functionByKey.get(selectedKey);
     if (!method && !fn) return;
@@ -58,7 +71,9 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
     setRunning(true);
     setPhase('thinking');
     setError(null);
+    setErrorProvider(null);
     setAnswer('');
+    setAnswerProvider(null);
     setModel('');
     const controller = new AbortController();
     abortRef.current = controller;
@@ -82,7 +97,10 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
         const question = t(promptKey, { label: clip(label, 160) });
         const reply = await runAiAgent({
           apiKey,
-          model: settings.aiModel,
+          provider,
+          localUrl,
+          localApiKey: settings.localAiApiKey,
+          model: provider === 'local' ? localModel : settings.aiModel,
           locale,
           context,
           history: [],
@@ -95,14 +113,19 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
         });
         if (abortRef.current === controller && reply.content.trim()) {
           setAnswer(reply.content);
+          setAnswerProvider(provider);
           setModel(reply.model);
         }
       } catch (caught) {
         if (abortRef.current === controller) {
           if (caught instanceof AiRequestError) {
-            if (caught.code !== 'aborted') setError(caught.code);
+            if (caught.code !== 'aborted') {
+              setError(caught.code);
+              setErrorProvider(provider);
+            }
           } else {
             setError('generic');
+            setErrorProvider(provider);
           }
         }
       } finally {
@@ -124,7 +147,9 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
     setPhase(null);
   };
 
-  return { hasKey, running, phase, answer, model, error, analyze, stop };
+  return {
+    ready, provider, running, phase, answer, answerProvider, model, error, errorProvider, analyze, stop,
+  };
 }
 
 /** Inline AI analysis card shown between the code tabs content. */
@@ -140,17 +165,20 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
         <Sparkles size={13} />
         <span>{t('ai.code.title')}</span>
         <span className="method-summary-tag">AI</span>
-        {ai.hasKey && !ai.running && (
+        {ai.ready && !ai.running && (
           <button type="button" className="btn btn-small code-ai-run" onClick={ai.analyze}>
             {ai.answer ? <RefreshCw size={12} /> : <Bot size={13} />} {t(ai.answer ? 'ai.code.reanalyze' : 'ai.code.analyze')}
           </button>
         )}
       </div>
-      {!ai.hasKey ? (
+      {!ai.ready ? (
         <div className="code-ai-nokey">
-          <p><strong>{t('ai.noKey.title')}</strong> {t('ai.noKey.body')}</p>
+          <p>
+            <strong>{t(ai.provider === 'local' ? 'ai.noLocal.title' : 'ai.noKey.title')}</strong>{' '}
+            {t(ai.provider === 'local' ? 'ai.noLocal.body' : 'ai.noKey.body')}
+          </p>
           <button type="button" className="btn btn-small" onClick={onOpenSettings}>
-            <KeyRound size={13} /> {t('ai.openSettings')}
+            {ai.provider === 'local' ? <Bot size={13} /> : <KeyRound size={13} />} {t('ai.openSettings')}
           </button>
         </div>
       ) : (
@@ -168,7 +196,7 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
           {ai.error && (
             <div className="ai-error" role="alert">
               <AlertTriangle size={15} />
-              <span>{t(aiErrorKey(ai.error))}</span>
+              <span>{t(aiErrorKey(ai.error, ai.errorProvider ?? ai.provider))}</span>
             </div>
           )}
           {ai.answer && (
@@ -177,7 +205,7 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
                 <AiMarkdown text={ai.answer} />
               </div>
               <div className="code-ai-foot">
-                <span>{t('ai.code.note')}</span>
+                <span>{t((ai.answerProvider ?? ai.provider) === 'local' ? 'ai.code.note.local' : 'ai.code.note')}</span>
                 {ai.model && <span className="mono">{t('ai.model', { model: ai.model })}</span>}
                 <span>{t('ai.disclaimer')}</span>
               </div>

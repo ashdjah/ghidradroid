@@ -167,6 +167,8 @@ displayZoomControls = false
 allowFileAccess = false
 allowContentAccess = false
 textZoom = 100
+// Local AI servers may be plain HTTP on localhost/private networks; JS validates the URL first.
+mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
 }
 view.addJavascriptInterface(Bridge(), "AndroidBridge")
 view.webViewClient = object : WebViewClient() {

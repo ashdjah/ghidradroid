@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_UPDATE_APK_BYTES,
+  MAX_UPDATE_NOTES_CHARS,
   RELEASES_API_URL,
   checkForUpdate,
   checkForUpdateResult,
   compareReleaseVersions,
+  fetchReleaseNotes,
   isAllowedDownloadUrl,
   isAllowedReleaseUrl,
   isVersionNewer,
+  parseReleaseNotes,
   parseReleaseVersion,
   parseSha256Digest,
   pickNewestRelease,
@@ -114,8 +117,18 @@ describe('pickNewestRelease', () => {
       version: '0.5.0-wip',
       url: 'https://github.com/ashdjah/smaliatlas/releases/tag/v0.5.0-wip',
       prerelease: true,
+      body: '',
       download: null,
     });
+  });
+
+  it('carries the release body and clips it to the notes limit', () => {
+    const short = pickNewestRelease([release('v0.5.0-wip', { body: '## Notes\n- One item' })], '0.4.2-wip');
+    expect(short?.body).toBe('## Notes\n- One item');
+    const long = pickNewestRelease([release('v0.5.0-wip', { body: 'x'.repeat(MAX_UPDATE_NOTES_CHARS + 50) })], '0.4.2-wip');
+    expect(long?.body).toHaveLength(MAX_UPDATE_NOTES_CHARS);
+    const weird = pickNewestRelease([release('v0.5.0-wip', { body: 42 })], '0.4.2-wip');
+    expect(weird?.body).toBe('');
   });
 
   it('picks the highest version, not the first entry', () => {
@@ -220,6 +233,180 @@ describe('checkForUpdate', () => {
 
     const badJson = (async () => new Response('not json', { status: 200 })) as typeof fetch;
     expect(await checkForUpdate('0.4.2-wip', badJson)).toBeNull();
+  });
+});
+
+describe('fetchReleaseNotes', () => {
+  it('fetches the matching non-draft release body from the releases API', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const payload = [
+      release('v0.20.0-beta', { draft: true, body: 'draft body' }),
+      release('v0.20.0-beta', { html_url: 'https://evil.example/releases/tag/v0.20.0-beta', body: 'foreign' }),
+      release('v0.19.0-beta', { body: 'older' }),
+      release('v0.20.0-beta', { body: '## SmaliAtlas v0.20.0-beta\n- Fresh notes' }),
+    ];
+    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return new Response(JSON.stringify(payload), { status: 200 });
+    }) as typeof fetch;
+
+    const result = await fetchReleaseNotes('v0.20.0-beta', fakeFetch);
+    expect(result).toEqual({ ok: true, notes: '## SmaliAtlas v0.20.0-beta\n- Fresh notes' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(RELEASES_API_URL);
+    expect(new Headers(calls[0].init?.headers).get('Accept')).toBe('application/vnd.github+json');
+    expect(calls[0].init?.cache).toBe('no-store');
+  });
+
+  it('returns an empty body, missing release and failure states safely', async () => {
+    const empty = (async () => new Response(JSON.stringify([release('v0.20.0-beta', { body: '' })]), { status: 200 })) as typeof fetch;
+    expect(await fetchReleaseNotes('v0.20.0-beta', empty)).toEqual({ ok: true, notes: '' });
+    const missing = (async () => new Response(JSON.stringify([release('v0.19.0-beta', { body: 'x' })]), { status: 200 })) as typeof fetch;
+    expect(await fetchReleaseNotes('v0.20.0-beta', missing)).toEqual({ ok: true, notes: null });
+    const noBody = (async () => new Response(JSON.stringify([release('v0.20.0-beta', { body: null })]), { status: 200 })) as typeof fetch;
+    expect(await fetchReleaseNotes('v0.20.0-beta', noBody)).toEqual({ ok: true, notes: '' });
+
+    const limited = (async () => new Response('rate limited', { status: 403 })) as typeof fetch;
+    expect(await fetchReleaseNotes('v0.20.0-beta', limited)).toEqual({ ok: false, notes: null });
+    const badJson = (async () => new Response('not json', { status: 200 })) as typeof fetch;
+    expect(await fetchReleaseNotes('v0.20.0-beta', badJson)).toEqual({ ok: false, notes: null });
+    const notArray = (async () => new Response(JSON.stringify({ message: 'x' }), { status: 200 })) as typeof fetch;
+    expect(await fetchReleaseNotes('v0.20.0-beta', notArray)).toEqual({ ok: false, notes: null });
+    const offline = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
+    expect(await fetchReleaseNotes('v0.20.0-beta', offline)).toEqual({ ok: false, notes: null });
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await fetchReleaseNotes('v0.20.0-beta', offline, aborted.signal)).toEqual({ ok: false, notes: null });
+
+    const neverCalled = (async () => { throw new Error('should not run'); }) as typeof fetch;
+    expect(await fetchReleaseNotes('not-a-tag', neverCalled)).toEqual({ ok: false, notes: null });
+  });
+});
+
+describe('parseReleaseNotes', () => {
+  const body = [
+    '## SmaliAtlas v0.20.0-beta',
+    '',
+    '### Added',
+    '- Local AI server support with `/v1/chat/completions`.',
+    '- In-app release notes.',
+    '### Removed',
+    '- The notes button no longer opens GitHub.',
+    '### Upgraded',
+    '- Network permissions now support local HTTP.',
+    '### Verification',
+    '- 310 tests passed.',
+    '',
+    '## Türkçe özet',
+    '',
+    '### Eklenenler',
+    '- Yerel yapay zekâ sunucu desteği.',
+    '### Kaldırılanlar',
+    '- Notlar düğmesinin GitHub yönlendirmesi kaldırıldı.',
+    '### Yükseltilenler',
+    '- Ağ izinleri güncellendi.',
+  ].join('\n');
+
+  it('splits explicit English headings into added, removed and upgraded lists', () => {
+    const sections = parseReleaseNotes(body, 'en');
+    expect(sections.added).toEqual([
+      'Local AI server support with `/v1/chat/completions`.',
+      'In-app release notes.',
+    ]);
+    expect(sections.removed).toEqual(['The notes button no longer opens GitHub.']);
+    expect(sections.upgraded).toEqual(['Network permissions now support local HTTP.']);
+    expect(JSON.stringify(sections)).not.toContain('tests passed');
+    expect(JSON.stringify(sections)).not.toContain('Yerel yapay zekâ');
+  });
+
+  it('uses the Turkish summary for Turkish readers without duplicating English notes', () => {
+    const sections = parseReleaseNotes(body, 'tr');
+    expect(sections.added).toEqual(['Yerel yapay zekâ sunucu desteği.']);
+    expect(sections.removed).toEqual(['Notlar düğmesinin GitHub yönlendirmesi kaldırıldı.']);
+    expect(sections.upgraded).toEqual(['Ağ izinleri güncellendi.']);
+    expect(JSON.stringify(sections)).not.toContain('In-app release notes');
+  });
+
+  it('falls back to keyword hints for older bullet-only release notes', () => {
+    const old = [
+      '## SmaliAtlas v0.16.3-beta',
+      '### AI insight in the Code tab',
+      '- The Code tab now shows an AI insight card.',
+      '- Nothing is sent automatically.',
+      '- The old OpenRouter limit was removed.',
+      '### Verification',
+      '- Android assembleDebug passed.',
+    ].join('\n');
+    const en = parseReleaseNotes(old, 'en');
+    expect(en.added).toEqual(['Nothing is sent automatically.']);
+    expect(en.removed).toEqual(['The old OpenRouter limit was removed.']);
+    expect(en.upgraded).toEqual(['The Code tab now shows an AI insight card.']);
+    expect(JSON.stringify(en)).not.toContain('assembleDebug');
+    const tr = parseReleaseNotes(old, 'tr');
+    expect(tr.upgraded.length + tr.added.length + tr.removed.length).toBeGreaterThan(0);
+  });
+
+  it('deduplicates bullets, keeps inline markdown, joins continuations and skips meta bullets', () => {
+    const notes = [
+      '### Notes',
+      '- **Bold** item',
+      '- **Bold** item',
+      '  continuation text',
+      '  - nested bullet detail',
+      '- Verification: all checks passed.',
+      '- `<script>alert(1)</script>` is shown as text.',
+    ].join('\n');
+    const sections = parseReleaseNotes(notes, 'en');
+    expect(sections.added).toEqual([
+      '**Bold** item continuation text — nested bullet detail',
+      '`<script>alert(1)</script>` is shown as text.',
+    ]);
+    expect(parseReleaseNotes('', 'en')).toEqual({ added: [], removed: [], upgraded: [] });
+  });
+
+  it('handles wrapped lines, nested details, explicit-heading verification bullets and Changes headings', () => {
+    const notes = [
+      '## SmaliAtlas v0.16.3-beta',
+      '### AI insight in the Code tab',
+      '- The Code tab now shows an AI insight',
+      'in the ELF summary.',
+      '- Nothing is sent automatically.',
+      '  - nested detail stays with its bullet',
+      '### Changes',
+      '- Release checks were adjusted.',
+      '### Added',
+      '- Verification flow now shows a badge.',
+    ].join('\n');
+    const sections = parseReleaseNotes(notes, 'en');
+    expect(sections.upgraded).toEqual([
+      'The Code tab now shows an AI insight in the ELF summary.',
+      'Release checks were adjusted.',
+    ]);
+    expect(sections.added).toEqual([
+      'Nothing is sent automatically. — nested detail stays with its bullet',
+      'Verification flow now shows a badge.',
+    ]);
+  });
+
+  it('falls back from an empty Turkish summary to the English part and supports paragraph-only notes', () => {
+    const body = '## SmaliAtlas v1.0.0\n### Added\n- New local provider.\n## Türkçe özet\n';
+    expect(parseReleaseNotes(body, 'tr').added).toEqual(['New local provider.']);
+
+    const paragraphs = [
+      '### Added',
+      'Local AI support was added.',
+      '### Removed',
+      'The old browser redirect was removed.',
+      '### Upgraded',
+      'The timeout was updated.',
+      '### Verification',
+      'Tests passed.',
+    ].join('\n');
+    expect(parseReleaseNotes(paragraphs, 'en')).toEqual({
+      added: ['Local AI support was added.'],
+      removed: ['The old browser redirect was removed.'],
+      upgraded: ['The timeout was updated.'],
+    });
   });
 });
 

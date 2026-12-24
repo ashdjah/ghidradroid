@@ -1,4 +1,4 @@
-/* BYOK OpenRouter chat view and AI settings fields. */
+/* AI chat view (OpenRouter or local server), AI settings fields and release notes. */
 
 .ai-view-main[hidden] { display: none !important; }
 
@@ -46,6 +46,17 @@
 .settings-field > label {
   font-size: 11.5px;
   color: var(--muted);
+}
+.settings-providers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.settings-field > input[aria-invalid="true"] { border-color: var(--red); }
+.settings-field-error {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--red);
 }
 .settings-field-desc {
   font-size: 11px;
@@ -431,7 +442,112 @@
 .code-ai-nokey p { margin: 0; flex: 1 1 220px; }
 .code-ai-nokey strong { color: var(--text); }
 
+/* In-app release notes dialog. */
+.update-notes-modal { max-width: 620px; }
+.update-notes-modal:focus { outline: none; }
+.update-notes-tag {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+.update-notes-body { gap: 14px; }
+.update-notes-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.update-notes-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--red);
+  border-radius: 12px;
+}
+.update-notes-error svg { flex: none; color: var(--red); }
+.update-notes-error span { flex: 1 1 220px; min-width: 0; }
+.update-notes-section { display: flex; flex-direction: column; gap: 6px; }
+.update-notes-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.update-notes-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 7px;
+}
+.update-notes-section.removed .update-notes-icon {
+  color: var(--red);
+  background: rgba(255, 107, 107, 0.1);
+  border-color: rgba(255, 107, 107, 0.3);
+}
+.update-notes-section.upgraded .update-notes-icon {
+  color: var(--cyan);
+  background: var(--cyan-soft);
+  border-color: rgba(93, 170, 255, 0.3);
+}
+.update-notes-count {
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.update-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.update-notes-list li::marker { color: var(--accent); }
+.update-notes-section.removed .update-notes-list li::marker { color: var(--red); }
+.update-notes-section.upgraded .update-notes-list li::marker { color: var(--cyan); }
+.update-notes-none,
+.update-notes-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.update-notes-source {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 @media (max-width: 720px) {
+  .settings-providers .settings-locale { min-height: 48px; }
+  .update-notes-modal .icon-btn { width: 48px; height: 48px; }
+  .update-notes-error .btn { min-height: 48px; }
+  .update-notes-list { font-size: 13px; }
   .ai-body { gap: 10px; }
   .code-ai { margin: 0 12px 10px; }
   .code-ai .btn { min-height: 48px; }

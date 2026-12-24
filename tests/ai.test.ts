@@ -4,8 +4,9 @@ import { analyzeBytes, type Project } from '../src/core/analyze';
 import { buildAiContext, MAX_AI_CONTEXT_CHARS } from '../src/core/ai-context';
 import { parseElfRelocations } from '../src/core/relocs';
 import {
-  AI_MAX_HISTORY_MESSAGES, AiRequestError, OPENROUTER_CHAT_URL, buildAiSystemPrompt, buildOpenRouterMessages,
-  requestOpenRouterChat, requestOpenRouterTurn, type AiChatMessage, type OpenRouterMessage,
+  AI_MAX_HISTORY_MESSAGES, AI_REQUEST_TIMEOUT_MS, LOCAL_AI_REQUEST_TIMEOUT_MS, AiRequestError, OPENROUTER_CHAT_URL,
+  buildAiSystemPrompt, buildOpenRouterMessages, requestOpenRouterChat, requestOpenRouterTurn,
+  type AiChatMessage, type OpenRouterMessage,
 } from '../src/core/ai-client';
 
 let demo: Project;
@@ -128,6 +129,30 @@ describe('AI analysis context', () => {
     const tr = buildAiSystemPrompt('tr', 'CTX');
     expect(tr).toContain('Default to Turkish');
   });
+
+  it('describes the local endpoint in the system prompt for the local provider', () => {
+    const local = buildAiSystemPrompt('en', 'CTX', 'local');
+    expect(local).toContain('local AI server');
+    expect(local).toContain('local or private-network AI server');
+    expect(local).not.toContain('OpenRouter endpoint');
+    expect(buildAiSystemPrompt('en', 'CTX')).toContain('OpenRouter endpoint');
+  });
+});
+
+describe('local AI network permissions', () => {
+  it('keeps CSP, cleartext WebView and the two Android permissions in sync', () => {
+    const html = fs.readFileSync('index.html', 'utf8');
+    expect(html).toMatch(/connect-src[^"]*http: https:/);
+    expect(html).not.toMatch(/connect-src[^"]*\bhttp:\s+https:\s+http:/);
+    const manifest = fs.readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+    expect(manifest).toContain('android:usesCleartextTraffic="true"');
+    expect(manifest).toContain('android:allowBackup="false"');
+    const permissions = [...manifest.matchAll(/<uses-permission android:name="([^"]+)"/g)].map((match) => match[1]);
+    expect(permissions).toEqual(['android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES']);
+    const activity = fs.readFileSync('android/app/src/main/java/com/smaliatlas/app/MainActivity.kt', 'utf8');
+    expect(activity).toContain('mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW');
+    expect(activity).toContain('url.scheme != "https" || url.host != "appassets.androidplatform.net"');
+  });
 });
 
 describe('OpenRouter message building', () => {
@@ -145,6 +170,80 @@ describe('OpenRouter message building', () => {
   });
 });
 
+describe('Local AI request', () => {
+  it('posts to the local OpenAI-compatible endpoint without OpenRouter headers', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      jsonResponse(200, { model: 'qwen2.5-coder:7b', choices: [{ message: { content: '  local answer  ' } }] }));
+    const result = await requestOpenRouterChat({
+      apiKey: '', provider: 'local', localUrl: 'http://192.168.1.10:11434', model: 'qwen2.5-coder:7b',
+      messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result).toEqual({ content: 'local answer', model: 'qwen2.5-coder:7b' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://192.168.1.10:11434/v1/chat/completions');
+    expect(init?.method).toBe('POST');
+    expect(init?.redirect).toBe('error');
+    const headers = init?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(headers.Authorization).toBeUndefined();
+    expect(headers['X-Title']).toBeUndefined();
+    const body = JSON.parse(String(init?.body)) as { model: string };
+    expect(body.model).toBe('qwen2.5-coder:7b');
+    expect(LOCAL_AI_REQUEST_TIMEOUT_MS).toBeGreaterThan(AI_REQUEST_TIMEOUT_MS);
+  });
+
+  it('normalizes local paths and sends the optional local bearer key', async () => {
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => {
+      urls.push(String(url));
+      return jsonResponse(200, { choices: [{ message: { content: 'ok' } }] });
+    });
+    for (const localUrl of ['http://localhost:11434/v1', 'http://localhost:11434/v1/chat/completions', 'http://localhost:11434/api/']) {
+      await requestOpenRouterChat({
+        apiKey: '', provider: 'local', localUrl, localApiKey: ' secret ', model: 'qwen2.5-coder:7b',
+        messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+      });
+    }
+    expect(urls).toEqual([
+      'http://localhost:11434/v1/chat/completions',
+      'http://localhost:11434/v1/chat/completions',
+      'http://localhost:11434/api/v1/chat/completions',
+    ]);
+    const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer secret');
+    expect(headers['X-Title']).toBeUndefined();
+  });
+
+  it('rejects missing, invalid or non-local configuration without touching the network', async () => {
+    const fetchMock = vi.fn();
+    const bad: { localUrl?: string; model?: string }[] = [
+      { localUrl: '', model: 'qwen2.5-coder:7b' },
+      { localUrl: 'http://localhost:11434', model: '' },
+      { localUrl: 'http://localhost:11434', model: 'bad model' },
+      { localUrl: 'http://example.com/v1', model: 'qwen2.5-coder:7b' },
+      { localUrl: 'http://8.8.8.8/v1', model: 'qwen2.5-coder:7b' },
+      { localUrl: 'http://user:pass@localhost:11434', model: 'qwen2.5-coder:7b' },
+      { localUrl: 'http://localhost:11434/v1?x=1', model: 'qwen2.5-coder:7b' },
+    ];
+    for (const entry of bad) {
+      await expectCode(requestOpenRouterChat({
+        apiKey: '', provider: 'local', ...entry, messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+      }), 'local-config');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps requiring the OpenRouter key when the provider is OpenRouter', async () => {
+    const fetchMock = vi.fn();
+    await expectCode(requestOpenRouterChat({
+      apiKey: '', provider: 'openrouter', localUrl: 'http://localhost:11434', model: 'qwen2.5-coder:7b',
+      messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+    }), 'missing-key');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('OpenRouter request', () => {
   it('posts to the fixed endpoint with the bearer key and reads string content', async () => {
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
@@ -158,6 +257,7 @@ describe('OpenRouter request', () => {
     expect(url).toBe(OPENROUTER_CHAT_URL);
     expect(init?.method).toBe('POST');
     const headers = init?.headers as Record<string, string>;
+    expect(init?.redirect).toBe('error');
     expect(headers.Authorization).toBe('Bearer sk-or-v1-secret');
     expect(headers['Content-Type']).toBe('application/json');
     expect(headers['X-Title']).toBe('SmaliAtlas');
