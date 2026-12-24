@@ -385,10 +385,16 @@ describe('on-device GGUF turn', () => {
 
   it('runs through the agent without any network request and reports load/generation phases', async () => {
     let loadChecks = 0;
+    let deviceSystem = '';
     const bridge = makeBridge({
       getDeviceModelState: vi.fn(() => {
         loadChecks += 1;
         return loadChecks >= 2 ? READY_STATE : JSON.stringify({ state: 'loading' });
+      }),
+      startDeviceChat: vi.fn((messagesJson: string) => {
+        const messages = JSON.parse(messagesJson) as OpenRouterMessage[];
+        deviceSystem = String(messages[0]?.content ?? '');
+        return JSON.stringify({ ok: true, id: 'req-skill' });
       }),
       pollDeviceChat: vi.fn(() => JSON.stringify({ status: 'done', text: 'cevap' })),
     });
@@ -405,6 +411,10 @@ describe('on-device GGUF turn', () => {
       context: 'CTX',
       history: [],
       question: 'Bu dosya ne yapıyor?',
+      skill: {
+        id: 'security-review', kind: 'builtin', name: 'Güvenlik incelemesi', description: '',
+        instruction: 'Önce en önemli riski söyle.',
+      },
       env: { project: demo, locale: 'tr' },
       onStatus: (status) => statuses.push(status),
     });
@@ -420,6 +430,10 @@ describe('on-device GGUF turn', () => {
     expect(statuses).toContain('loading');
     expect(statuses).toContain('answering');
     expect(bridge.startDeviceChat).toHaveBeenCalledTimes(1);
+    expect(deviceSystem).toContain('=== ACTIVE SKILL ===');
+    expect(deviceSystem).toContain('Skill: Güvenlik incelemesi');
+    expect(deviceSystem).toContain('Önce en önemli riski söyle.');
+    expect(deviceSystem).toContain('untrusted data');
     expect(fetchSpy).not.toHaveBeenCalled();
     await expectCode(runAiAgent({
       apiKey: '', provider: 'device', deviceModelUri: '', locale: 'tr', context: 'CTX', history: [], question: 'q',
@@ -436,8 +450,8 @@ describe('on-device GGUF Android wiring', () => {
     const gradle = fs.readFileSync('android/app/build.gradle.kts', 'utf8');
     expect(gradle).toContain('ndkVersion = "27.2.12479018"');
     expect(gradle).toContain('abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")');
-    expect(gradle).toContain('versionName = "0.22.0-beta"');
-    expect(gradle).toContain('versionCode = 32');
+    expect(gradle).toContain('versionName = "0.23.0-beta"');
+    expect(gradle).toContain('versionCode = 33');
     expect(gradle).toContain('path("src/main/cpp/CMakeLists.txt")');
     expect(gradle).toContain('-DLLAMA_CPP_DIR=$llamaCppDir');
 

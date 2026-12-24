@@ -6,6 +6,7 @@ import { runAiAgent, type AiAgentProgress, type AiAgentStatus } from '../core/ai
 import { AiRequestError } from '../core/ai-client';
 import { DEVICE_AI_MAX_CONTEXT_CHARS } from '../core/ai-device';
 import { loadElfCode } from '../core/ai-tools';
+import { listAiSkills, resolveAiSkill, type AiSkill } from '../core/ai-skills';
 import {
   isAiConfigured, normalizeLocalAiBaseUrl, normalizeLocalAiModel, normalizeOpenRouterKey, type AiProvider,
 } from '../core/settings';
@@ -13,6 +14,7 @@ import { useI18n } from '../i18n';
 import { useSettings } from './settings-context';
 import { AiPendingActivity, AiThinkingBlock, AiTimingMeta } from './AiThinking';
 import { AiMarkdown } from './Markdown';
+import AiSkillPicker from './AiSkillPicker';
 import {
   aiCodeNoteKey, aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, type AiUiErrorCode,
 } from './ai-errors';
@@ -27,6 +29,14 @@ export interface CodeAiInsightController {
   /** Provider that produced the current answer, so its privacy note stays accurate after switching. */
   answerProvider: AiProvider | null;
   model: string;
+  /** Skills available for selection (built-in + user-defined). */
+  skills: AiSkill[];
+  /** Currently selected skill id; empty for normal answers. */
+  skillId: string;
+  activeSkill: AiSkill | null;
+  /** Localized name of the skill that shaped the current answer; empty when none was used. */
+  answerSkill: string;
+  setSkillId: (skillId: string) => void;
   reasoning: string;
   thinkingMs: number;
   thinkingEstimated: boolean;
@@ -53,6 +63,8 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   const { t, locale } = useI18n();
   const { settings } = useSettings();
   const [running, setRunning] = useState(false);
+  const [skillId, setSkillId] = useState('');
+  const [answerSkill, setAnswerSkill] = useState('');
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
   const [answer, setAnswer] = useState('');
   const [answerProvider, setAnswerProvider] = useState<AiProvider | null>(null);
@@ -71,6 +83,9 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   const localUrl = normalizeLocalAiBaseUrl(settings.localAiUrl);
   const localModel = normalizeLocalAiModel(settings.localAiModel);
   const ready = isAiConfigured(settings);
+  const customSkills = settings.customAiSkills;
+  const skills = listAiSkills(customSkills, locale);
+  const activeSkill = resolveAiSkill(customSkills, skillId, locale);
 
   useEffect(() => () => {
     abortRef.current?.abort();
@@ -84,12 +99,14 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
     if (!method && !fn) return;
     const label = method ? method.label : (fn!.name || `sub_${fn!.addr.toString(16)}`);
     const promptKey = method ? 'ai.code.promptMethod' : 'ai.code.promptElf';
+    const skillForQuestion = activeSkill;
     setRunning(true);
     setPhase('thinking');
     setError(null);
     setErrorProvider(null);
     setAnswer('');
     setAnswerProvider(null);
+    setAnswerSkill('');
     setModel('');
     setReasoning('');
     setThinkingMs(0);
@@ -129,6 +146,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
           context,
           history: [],
           question,
+          skill: skillForQuestion,
           env: { project, locale },
           signal: controller.signal,
           onStatus: (next) => {
@@ -141,6 +159,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
         if (abortRef.current === controller && (reply.content.trim() || reply.reasoning.trim())) {
           setAnswer(reply.content);
           setAnswerProvider(provider);
+          setAnswerSkill(skillForQuestion?.name ?? '');
           setModel(reply.model);
           setReasoning(reply.reasoning);
           setThinkingMs(reply.thinkingMs);
@@ -183,7 +202,8 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   };
 
   return {
-    ready, provider, running, phase, answer, answerProvider, model, reasoning, thinkingMs, thinkingEstimated,
+    ready, provider, running, phase, answer, answerProvider, model, skills, skillId, activeSkill, answerSkill, setSkillId,
+    reasoning, thinkingMs, thinkingEstimated,
     durationMs, progress, startedAt, error, errorProvider, analyze, stop,
   };
 }
@@ -201,10 +221,21 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
         <Sparkles size={13} />
         <span>{t('ai.code.title')}</span>
         <span className="method-summary-tag">AI</span>
-        {ai.ready && !ai.running && (
-          <button type="button" className="btn btn-small code-ai-run" onClick={ai.analyze}>
-            {ai.answer ? <RefreshCw size={12} /> : <Bot size={13} />} {t(ai.answer ? 'ai.code.reanalyze' : 'ai.code.analyze')}
-          </button>
+        {ai.ready && (
+          <div className="code-ai-actions">
+            <AiSkillPicker
+              id="code-ai-skill"
+              skills={ai.skills}
+              value={ai.activeSkill?.id ?? ''}
+              onChange={ai.setSkillId}
+              disabled={ai.running}
+            />
+            {!ai.running && (
+              <button type="button" className="btn btn-small code-ai-run" onClick={ai.analyze}>
+                {ai.answer ? <RefreshCw size={12} /> : <Bot size={13} />} {t(ai.answer ? 'ai.code.reanalyze' : 'ai.code.analyze')}
+              </button>
+            )}
+          </div>
         )}
       </div>
       {!ai.ready ? (
@@ -219,7 +250,12 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
         </div>
       ) : (
         <>
-          {!ai.running && !ai.answer && !ai.error && <p className="code-ai-hint">{t('ai.code.hint')}</p>}
+          {!ai.running && !ai.answer && !ai.error && (
+            <>
+              <p className="code-ai-hint">{t('ai.code.hint')}</p>
+              {ai.activeSkill && <p className="code-ai-skill-hint"><Sparkles size={11} aria-hidden="true" /> {ai.activeSkill.description}</p>}
+            </>
+          )}
           {ai.running && (
             <div className="code-ai-activity">
               <AiPendingActivity
@@ -257,6 +293,7 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
               )}
               <AiTimingMeta durationMs={ai.durationMs} />
               <div className="code-ai-foot">
+                {ai.answerSkill && <span className="code-ai-skill-applied">{t('ai.skills.applied', { name: ai.answerSkill })}</span>}
                 <span>{t(aiCodeNoteKey(ai.answerProvider ?? ai.provider))}</span>
                 {ai.model && <span className="mono">{t('ai.model', { model: ai.model })}</span>}
                 <span>{t('ai.disclaimer')}</span>

@@ -7,6 +7,7 @@ import { runAiAgent, type AiAgentProgress, type AiAgentStatus } from '../core/ai
 import { AiRequestError, type AiChatMessage } from '../core/ai-client';
 import { DEVICE_AI_MAX_CONTEXT_CHARS } from '../core/ai-device';
 import { loadElfCode as loadElfFunctionCode } from '../core/ai-tools';
+import { listAiSkills, resolveAiSkill } from '../core/ai-skills';
 import type { ApkSigningInfo } from '../core/certificate';
 import { parseElfRelocations, type ElfRelocationReport } from '../core/relocs';
 import type { ResourceTableReport } from '../core/resource-table';
@@ -18,6 +19,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { AiPendingActivity, AiThinkingBlock, AiTimingMeta } from './AiThinking';
 import { AiMarkdown } from './Markdown';
+import AiSkillPicker from './AiSkillPicker';
 import {
   aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, aiPrivacyKey, aiProviderKey, aiSubtitleKey, type AiUiErrorCode,
 } from './ai-errors';
@@ -74,6 +76,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   const { t, n, locale } = useI18n();
   const { settings } = useSettings();
   const [input, setInput] = useState('');
+  const [skillId, setSkillId] = useState('');
+  const [pendingSkillName, setPendingSkillName] = useState('');
   const [sending, setSending] = useState(false);
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
   const [progress, setProgress] = useState<AiAgentProgress | null>(null);
@@ -94,6 +98,9 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   const ready = isAiConfigured(settings);
   const modelLabel = activeAiModel(settings);
   const selected = useMemo(() => selectedLabel(project, selectedKey), [project, selectedKey]);
+  const customSkills = settings.customAiSkills;
+  const skills = useMemo(() => listAiSkills(customSkills, locale), [customSkills, locale]);
+  const activeSkill = useMemo(() => resolveAiSkill(customSkills, skillId, locale), [customSkills, skillId, locale]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -108,6 +115,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setPhase(null);
     setProgress(null);
     setStartedAt(null);
+    setPendingSkillName('');
     setError(null);
     setInput('');
     stickRef.current = true;
@@ -162,6 +170,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     if (!question || inFlightRef.current || !ready) return;
     inFlightRef.current = true;
     const projectId = project.id;
+    const skillForQuestion = activeSkill;
     setError(null);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -172,6 +181,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setPhase('thinking');
     setProgress(null);
     setStartedAt(Date.now());
+    setPendingSkillName(skillForQuestion?.name ?? '');
     try {
       const [extras, elfCode] = await Promise.all([getExtras(), getElfCode()]);
       const contextOptions: AiContextOptions = { locale, view, selectedKey, annotation, ...extras };
@@ -193,6 +203,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         context,
         history,
         question,
+        skill: skillForQuestion,
         env: { project, locale, annotation, ...extras },
         signal: controller.signal,
         onStatus: (next) => {
@@ -210,6 +221,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
           thinkingMs: reply.thinkingMs,
           thinkingEstimated: reply.thinkingEstimated,
           durationMs: reply.durationMs,
+          ...(skillForQuestion ? { skill: skillForQuestion.name } : {}),
         }]);
       }
     } catch (caught) {
@@ -228,6 +240,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         setPhase(null);
         setProgress(null);
         setStartedAt(null);
+        setPendingSkillName('');
       }
     }
   };
@@ -256,6 +269,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setPhase(null);
     setProgress(null);
     setStartedAt(null);
+    setPendingSkillName('');
     setMessages([]);
     setError(null);
   };
@@ -303,12 +317,22 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
             <section className="ai-chat-panel" aria-label={t('ai.title')}>
               <div className="ai-chat-toolbar">
                 <span className="ai-model-chip">{t('ai.model', { model: modelLabel })}</span>
+                <AiSkillPicker
+                  id="ai-chat-skill"
+                  skills={skills}
+                  value={activeSkill?.id ?? ''}
+                  onChange={setSkillId}
+                  disabled={sending}
+                />
                 {messages.length > 0 && (
                   <button type="button" className="btn btn-small btn-ghost" onClick={clear} disabled={sending}>
                     <Trash2 size={13} /> {t('ai.clear')}
                   </button>
                 )}
               </div>
+              {activeSkill && (
+                <p className="ai-skill-hint"><Sparkles size={11} aria-hidden="true" /> {activeSkill.description}</p>
+              )}
 
               <div
                 className="ai-messages"
@@ -343,6 +367,9 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                   messages.map((message, index) => (
                     <article key={index} className={`ai-msg ${message.role}`}>
                       <span className="ai-msg-role">{message.role === 'user' ? t('ai.you') : t('ai.assistant')}</span>
+                      {message.role === 'assistant' && message.skill && (
+                        <span className="ai-msg-skill">{t('ai.skills.applied', { name: message.skill })}</span>
+                      )}
                       {message.role === 'assistant' ? (
                         <>
                           {message.reasoning && (
@@ -368,6 +395,9 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                 {sending && (
                   <article className="ai-msg assistant pending">
                     <span className="ai-msg-role">{t('ai.assistant')}</span>
+                    {pendingSkillName && (
+                      <span className="ai-msg-skill">{t('ai.skills.applied', { name: pendingSkillName })}</span>
+                    )}
                     <AiPendingActivity
                       label={t(phase === 'loading' ? 'ai.loadingModel' : phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}
                       startedAt={startedAt}

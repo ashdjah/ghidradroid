@@ -3,8 +3,8 @@ import {
   ACCENTS, DEFAULT_AI_MODEL, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, activeAiModel, applyAppearance, buildLocalAiChatUrl,
   isAiConfigured, isLocalAiHostname, loadSettings, normalizeAiApiKey, normalizeAiModel, normalizeDeviceModelName,
   normalizeDeviceModelSize, normalizeDeviceModelUri, normalizeLocalAiBaseUrl,
-  normalizeLocalAiModel, normalizeOpenRouterKey, parseSettings, resolveLocale, resolveTheme, saveSettings,
-  serializeSettings, systemPrefersLight,
+  normalizeLocalAiModel, normalizeOpenRouterKey, parseSettings, resetAppearanceSettings, resolveLocale, resolveTheme,
+  saveSettings, serializeSettings, systemPrefersLight,
 } from '../src/core/settings';
 
 function makeRoot(): { root: HTMLElement; props: Map<string, string> } {
@@ -54,17 +54,75 @@ describe('settings parsing', () => {
 
   it('round-trips through serializeSettings', () => {
     const settings = {
-      sound: false, haptics: false, motion: false, accent: 'green', locale: 'tr', theme: 'system',
-      aiProvider: 'local', openRouterApiKey: 'sk-or-v1-test-key', aiModel: 'openai/gpt-4o-mini',
+      ...DEFAULT_SETTINGS,
+      sound: false, haptics: false, motion: false, accent: 'green' as const, locale: 'tr' as const, theme: 'system' as const,
+      aiProvider: 'local' as const, openRouterApiKey: 'sk-or-v1-test-key', aiModel: 'openai/gpt-4o-mini',
       localAiUrl: 'http://192.168.1.10:11434/v1', localAiModel: 'qwen2.5-coder:7b', localAiApiKey: 'local-test-key',
-      deviceModelUri: '', deviceModelName: '', deviceModelSize: 0,
-    } as const;
+      customAiSkills: [{ id: 'custom-1', name: 'Hızlı tarama', description: 'Kısa özet', instruction: 'Üç kısa başlık kullan.' }],
+    };
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
     expect(JSON.parse(serializeSettings(settings))).toEqual(settings);
   });
 
+  it('keeps five custom skills with maximum fields under the 16 KiB settings limit', () => {
+    const emoji = '\u{1F600}';
+    const skills = [1, 2, 3, 4, 5].map((index) => ({
+      id: `custom-${index}`,
+      name: emoji.repeat(40),
+      description: emoji.repeat(60),
+      instruction: emoji.repeat(360),
+    }));
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      openRouterApiKey: 'k'.repeat(256),
+      localAiUrl: `http://192.168.1.10:11434/${'a'.repeat(250)}`,
+      localAiModel: 'm'.repeat(120),
+      localAiApiKey: 'l'.repeat(256),
+      deviceModelUri: `content://${'d'.repeat(2037)}`,
+      deviceModelName: `${'ş'.repeat(195)}.gguf`,
+      deviceModelSize: 999_000_000,
+      customAiSkills: skills,
+    };
+    const json = serializeSettings(settings);
+    const bytes = new TextEncoder().encode(json).length;
+    expect(bytes).toBeLessThanOrEqual(16 * 1024);
+    const parsed = parseSettings(json);
+    expect(parsed.customAiSkills).toHaveLength(5);
+    expect(parsed.customAiSkills[0].instruction).toHaveLength(720);
+    expect(parsed.deviceModelUri).toBe(settings.deviceModelUri);
+    expect(parsed.deviceModelName).toBe(settings.deviceModelName);
+    expect(parsed.localAiUrl).toBe(settings.localAiUrl);
+  });
+
+  it('keeps every AI field and custom skill when appearance is reset', () => {
+    const skill = { id: 'custom-1', name: 'Denetim', description: '', instruction: 'Kanıt ekle.' };
+    const prev = {
+      ...DEFAULT_SETTINGS, sound: false, motion: false, accent: 'teal' as const, theme: 'light' as const,
+      aiProvider: 'device' as const, openRouterApiKey: 'sk-or-v1-keep', aiModel: 'openai/keep',
+      localAiUrl: 'http://localhost:11434', localAiModel: 'qwen2.5-coder:7b', localAiApiKey: 'local-keep',
+      deviceModelUri: 'content://models/1', deviceModelName: 'model.gguf', deviceModelSize: 1234,
+      customAiSkills: [skill],
+    };
+    const next = resetAppearanceSettings(prev);
+    expect(next.sound).toBe(true);
+    expect(next.motion).toBe(true);
+    expect(next.accent).toBe('blue');
+    expect(next.theme).toBe('dark');
+    expect(next.aiProvider).toBe('device');
+    expect(next.openRouterApiKey).toBe('sk-or-v1-keep');
+    expect(next.aiModel).toBe('openai/keep');
+    expect(next.localAiUrl).toBe('http://localhost:11434');
+    expect(next.localAiModel).toBe('qwen2.5-coder:7b');
+    expect(next.localAiApiKey).toBe('local-keep');
+    expect(next.deviceModelUri).toBe('content://models/1');
+    expect(next.deviceModelName).toBe('model.gguf');
+    expect(next.deviceModelSize).toBe(1234);
+    expect(next.customAiSkills).toEqual([skill]);
+  });
+
   it('defaults AI fields for settings saved before they existed', () => {
     const parsed = parseSettings(JSON.stringify({ sound: false, accent: 'teal' }));
+    expect(parsed.customAiSkills).toEqual([]);
     expect(parsed.aiProvider).toBe('openrouter');
     expect(parsed.openRouterApiKey).toBe('');
     expect(parsed.aiModel).toBe(DEFAULT_AI_MODEL);

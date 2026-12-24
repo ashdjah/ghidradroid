@@ -485,6 +485,20 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.23.0-beta — AI skill'leri
+
+### AI skills
+- [x] `src/core/ai-skills.ts`: beş hazır skill (`security-review`, `explain-smali`, `decode-secrets`, `report-writing`, `apk-compare`; ad/açıklama TR/EN, talimat İngilizce) ve özel skill normalizasyonu (`MAX_CUSTOM_AI_SKILLS=5`, ad 40, açıklama 60, talimat 360 karakter, `custom-N` kimlikleri); `buildSkillPromptSection` seçili skill'i `=== ACTIVE SKILL ===` bloğu olarak ekler, çekirdek kuralları değiştiremeyeceğini söyler ve özel metindeki `=== ... ===` satırları ile `SMALIATLAS ANALYSIS CONTEXT` ifadesini etkisizleştirir
+- [x] `ai-client.ts`, `ai-device.ts`, `ai-agent.ts`: `buildAiSystemPrompt` / `buildOpenRouterMessages` / `buildDeviceMessages` / `runAiAgent` isteğe bağlı skill parametresi alır; skill bloğu OpenRouter, yerel ve cihaz sağlayıcısında analiz bağlamından önce sistem istemine girer; skill adı sohbet geçmişine/API'ye geri gönderilmez
+- [x] `settings.ts` + `settings-context.tsx`: `customAiSkills` ayarı; `parseSettings`/`serializeSettings` normalize eder, `resetAppearanceSettings` (Görünümü sıfırla) AI alanlarıyla birlikte korur; `saveSettings` 16 KiB sınırını UTF-8 bayt olarak denetler; en kötü durumda 5 özel skill + azami alanlar 16 KiB altında kalır
+- [x] `AiSkillPicker.tsx`, `AiSkillSettings.tsx`, `ChatView.tsx`, `CodeAiInsight.tsx`, `SettingsDialog.tsx`, `i18n/messages/ai.ts`, `styles-ai.css`: sohbet araç çubuğu ve Kod görüşü başlığında skill seçici (istek sürerken devre dışı), seçili skill açıklaması, yanıtlarda skill rozeti, Ayarlar > Yapay zekâ bölümünde özel skill ekleme/düzenleme/silme (iki adımlı silme onayı), TR/EN metinler, mobilde 48px hedefler; gizlilik notları seçili skill talimatlarının gönderildiğini belirtir; `apk-compare` skill'i ikinci APK verisi yoksa fark uydurmaz, eksik veriyi ister/Karşılaştır sekmesini işaret eder; yeni izin, ağ hedefi, bağımlılık veya köprü metodu yok
+- [x] Testler: yeni `tests/ai-skills.test.ts` (10), `tests/ai-tools.test.ts` (23), `tests/settings.test.ts` (27), `tests/ai-device.test.ts` (15); toplam 44 dosya / 373 test; sürüm `0.23.0-beta`, versionCode 33
+- [x] Alt ajan incelemesi: APK karşılaştırma skill'inin kapsamı ve açıklaması netleştirildi; gizlilik notlarına skill talimatları eklendi; özel skill silme iki adımlı onay aldı; bekleyen yanıt rozeti istek anındaki skill adını kullanır; özel talimatlarda ayırıcı satırlar etkisizleştirildi; 16 KiB testi geçerli cihaz alanlarıyla düzeltildi; `resetAppearanceSettings`, cihaz ajanı skill aktarımı, Chat view rozeti ve ayırıcı testleri eklendi
+- [ ] GitHub integration ile gönderim, CI ve release (yayın sonrası bu bölüme eklenecek)
+- [x] `tsc`, 44 dosya / 373 Vitest testi, `npm run build` (`dist/index.html` 6,439,975 bayt, SHA-256 `359bbda4d6679dda364a227ebb2332467c32d7a609f09c1f477759835f876bc8`) ve temiz `./android/build-apk.sh` (yerel APK 45,571,869 bayt, SHA-256 `880855844703fc8b0eba9a4e211f2cb455a367b26af119ada8d27d352866d1a8`, versionCode 33 / `0.23.0-beta`, 3 ABI, izinler değişmedi, gömülü web aynı)
+- [ ] Preview-browser smoke (not run: preview browser blocked)
+- [ ] Fiziksel cihaz/emülatörde skill seçimi, özel skill ekleme/düzenleme/silme ve sohbet/Kod görüşü isteği (cihaz yok; gerçek OpenRouter/yerel/GGUF isteği denenmedi)
+
 ## v0.22.0-beta — AI düşünme metni ve süre gösterimi
 
 ### AI thinking and timing

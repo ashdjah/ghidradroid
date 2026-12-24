@@ -6,6 +6,7 @@ import { analyzeBytes, type Project } from '../src/core/analyze';
 import { runAiAgent } from '../src/core/ai-agent';
 import { AiRequestError, type OpenRouterMessage } from '../src/core/ai-client';
 import { AI_TOOLS, executeAiTool, type AiToolEnv } from '../src/core/ai-tools';
+import { listAiSkills, resolveAiSkill } from '../src/core/ai-skills';
 import { AiMarkdown, parseMarkdownBlocks } from '../src/ui/Markdown';
 import CodeAiInsightPanel, { type CodeAiInsightController } from '../src/ui/CodeAiInsight';
 import { I18nProvider } from '../src/i18n';
@@ -219,6 +220,26 @@ describe('AI agent tool loop', () => {
     expect(statuses[statuses.length - 1]).toBe('answering');
   });
 
+  it('adds the selected skill to the system prompt and keeps core safety rules', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      jsonResponse(200, { model: 'tool/model', choices: [{ message: { content: 'Rapor.' } }] }));
+    const custom = [{ id: 'custom-1', name: 'Denetim notu', description: 'Kısa', instruction: 'Her bulguya kanıt ekle.' }];
+    const skill = resolveAiSkill(custom, 'custom-1', 'tr');
+    expect(skill?.name).toBe('Denetim notu');
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', model: 'tool/model', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch, skill,
+    });
+    expect(result.content).toBe('Rapor.');
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as { messages: OpenRouterMessage[] };
+    const system = String(body.messages[0].content);
+    expect(system).toContain('=== ACTIVE SKILL ===');
+    expect(system).toContain('Skill: Denetim notu');
+    expect(system).toContain('Her bulguya kanıt ekle.');
+    expect(system).toContain('untrusted data');
+    expect(system.indexOf('=== ACTIVE SKILL ===')).toBeLessThan(system.indexOf('=== SMALIATLAS ANALYSIS CONTEXT ==='));
+  });
+
   it('collects reasoning across tool rounds and marks non-streaming thinking time as estimated', async () => {
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       if (fetchMock.mock.calls.length === 1) {
@@ -419,7 +440,8 @@ describe('AI agent tool loop', () => {
 describe('Code tab AI view', () => {
   const base: CodeAiInsightController = {
     ready: true, provider: 'openrouter', running: false, phase: null, answer: '', answerProvider: null,
-    model: '', reasoning: '', thinkingMs: 0, thinkingEstimated: false, durationMs: 0, progress: null, startedAt: null,
+    model: '', skills: listAiSkills([], 'tr'), skillId: '', activeSkill: null, answerSkill: '', setSkillId: () => undefined,
+    reasoning: '', thinkingMs: 0, thinkingEstimated: false, durationMs: 0, progress: null, startedAt: null,
     error: null, errorProvider: null, analyze: () => undefined, stop: () => undefined,
   };
   const render = (ai: CodeAiInsightController, locale: 'tr' | 'en' = 'tr') => renderToStaticMarkup(
@@ -451,6 +473,23 @@ describe('Code tab AI view', () => {
     expect(en).toContain('AI view');
     expect(en).toContain('OpenRouter API key needed');
     expect(en).toContain('Open settings');
+  });
+
+  it('renders the skill picker, selected skill hint and applied skill label', () => {
+    const custom = [{ id: 'custom-1', name: 'Denetim notu', description: 'Kısa kontrol', instruction: 'Kanıt ekle.' }];
+    const skills = listAiSkills(custom, 'tr');
+    const active = resolveAiSkill(custom, 'explain-smali', 'tr');
+    const html = render({ ...base, skills, skillId: 'explain-smali', activeSkill: active });
+    expect(html).toContain('id="code-ai-skill"');
+    expect(html).toContain('Skill yok (normal)');
+    expect(html).toContain('Güvenlik incelemesi');
+    expect(html).toContain('Smali/DEX açıklama');
+    expect(html).toContain('Denetim notu');
+    expect(html).toContain(active!.description);
+    const done = render({ ...base, skills, answer: 'Cevap', answerSkill: 'Rapor yazma' });
+    expect(done).toContain('Skill: Rapor yazma');
+    const running = render({ ...base, skills, running: true, phase: 'thinking' });
+    expect(running).toContain('id="code-ai-skill" disabled=""');
   });
 
   it('renders thinking text, thinking time, total time and live progress', () => {

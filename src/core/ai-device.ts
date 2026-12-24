@@ -10,6 +10,7 @@
 import { AiRequestError, buildAiSystemPrompt, type OpenRouterMessage } from './ai-client';
 import type { AiChatMessage } from './ai-client';
 import { estimateTokenEta, splitThinkBlocks } from './ai-thinking';
+import type { AiSkill } from './ai-skills';
 import { normalizeDeviceModelUri, normalizeDeviceModelName, normalizeDeviceModelSize, type AiProvider } from './settings';
 import type { AndroidFileBridge } from './platform-source';
 import type { Locale } from '../i18n/locale';
@@ -201,9 +202,10 @@ export function buildDeviceMessages(
   context: string,
   history: readonly AiChatMessage[],
   question: string,
+  skill: AiSkill | null = null,
 ): OpenRouterMessage[] {
   const messages: OpenRouterMessage[] = [
-    { role: 'system', content: buildAiSystemPrompt(locale, context, 'device') },
+    { role: 'system', content: buildAiSystemPrompt(locale, context, 'device', skill) },
   ];
   const recent = history
     .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.content.trim().length > 0)

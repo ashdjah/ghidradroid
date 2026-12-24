@@ -15,8 +15,8 @@ android {
         applicationId = "com.smaliatlas.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.22.0-beta"
+        versionCode = 33
+        versionName = "0.23.0-beta"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

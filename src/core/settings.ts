@@ -1,6 +1,7 @@
 /** In-app preferences: sound, haptics, motion, theme, accent colour and language. */
 
 import { detectLocale, type Locale } from '../i18n/locale';
+import { normalizeCustomAiSkills, type CustomAiSkill } from './ai-skills';
 
 export type AccentId = 'blue' | 'teal' | 'violet' | 'green';
 export type LocalePreference = 'auto' | 'tr' | 'en';
@@ -33,6 +34,8 @@ export interface AppSettings {
   deviceModelName: string;
   /** Size of the selected GGUF file in bytes when known. */
   deviceModelSize: number;
+  /** User-defined AI skills, kept in the app-private settings file. */
+  customAiSkills: CustomAiSkill[];
 }
 
 export const DEFAULT_AI_MODEL = 'openrouter/free';
@@ -59,6 +62,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   deviceModelUri: '',
   deviceModelName: '',
   deviceModelSize: 0,
+  customAiSkills: [],
 };
 
 export const SETTINGS_STORAGE_KEY = 'smaliatlas.settings';
@@ -288,6 +292,23 @@ export function activeAiModel(settings: AppSettings): string {
   return normalizeAiModel(settings.aiModel);
 }
 
+/** Resets look-and-feel preferences while keeping every AI field, including custom skills. */
+export function resetAppearanceSettings(prev: AppSettings): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    aiProvider: prev.aiProvider,
+    openRouterApiKey: prev.openRouterApiKey,
+    aiModel: prev.aiModel,
+    localAiUrl: prev.localAiUrl,
+    localAiModel: prev.localAiModel,
+    localAiApiKey: prev.localAiApiKey,
+    deviceModelUri: prev.deviceModelUri,
+    deviceModelName: prev.deviceModelName,
+    deviceModelSize: prev.deviceModelSize,
+    customAiSkills: prev.customAiSkills,
+  };
+}
+
 /** True when the device asks for a light colour scheme; missing media queries mean dark. */
 export function systemPrefersLight(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -336,6 +357,7 @@ export function parseSettings(raw: string | null | undefined): AppSettings {
     out.deviceModelName = deviceName;
     out.deviceModelSize = normalizeDeviceModelSize(obj.deviceModelSize);
   }
+  out.customAiSkills = normalizeCustomAiSkills(obj.customAiSkills);
   return out;
 }
 
@@ -356,6 +378,7 @@ export function serializeSettings(settings: AppSettings): string {
     deviceModelUri: normalizeDeviceModelUri(settings.deviceModelUri),
     deviceModelName: normalizeDeviceModelName(settings.deviceModelName),
     deviceModelSize: normalizeDeviceModelSize(settings.deviceModelSize),
+    customAiSkills: normalizeCustomAiSkills(settings.customAiSkills),
   };
   if (!clean.deviceModelUri || !clean.deviceModelName) {
     clean.deviceModelUri = '';
@@ -398,7 +421,10 @@ export function loadSettings(): AppSettings {
 /** Persists preferences; returns false when neither the bridge nor localStorage works. */
 export function saveSettings(settings: AppSettings): boolean {
   const json = serializeSettings(settings);
-  if (json.length > MAX_SETTINGS_JSON_BYTES) return false;
+  const jsonBytes = typeof TextEncoder !== 'undefined'
+    ? new TextEncoder().encode(json).length
+    : json.length;
+  if (jsonBytes > MAX_SETTINGS_JSON_BYTES) return false;
   const bridge = settingsBridge();
   if (typeof bridge?.saveSettings === 'function') {
     try {

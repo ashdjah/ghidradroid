@@ -15,6 +15,7 @@ import {
   AI_TOOLS, AI_TOOL_MAX_RESULT_CHARS, executeAiTool, type AiToolEnv,
 } from './ai-tools';
 import type { AiProvider } from './settings';
+import type { AiSkill } from './ai-skills';
 import type { Locale } from '../i18n/locale';
 
 export const AI_MAX_TOOL_ROUNDS = 6;
@@ -62,6 +63,8 @@ export interface AiAgentOptions {
   onStatus?: (status: AiAgentStatus) => void;
   /** Live progress for providers that can stream (the device provider); unused for request/response providers. */
   onProgress?: (progress: AiAgentProgress) => void;
+  /** Optional skill selected by the user; adds task focus and output format to the system prompt. */
+  skill?: AiSkill | null;
 }
 
 export interface AiAgentResult {
@@ -96,7 +99,7 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
     // On-device GGUF runs without tool calling: the model answers from the bounded analysis context.
     const uri = (options.deviceModelUri ?? '').trim();
     if (!uri) throw new AiRequestError('device-config');
-    const messages = buildDeviceMessages(options.locale, options.context, options.history, options.question);
+    const messages = buildDeviceMessages(options.locale, options.context, options.history, options.question, options.skill ?? null);
     options.onStatus?.('thinking');
     const reply = await requestDeviceTurn({
       uri,
@@ -133,6 +136,7 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
     options.history,
     options.question,
     provider,
+    options.skill ?? null,
   );
   let toolsEnabled = true;
   let executed = 0;

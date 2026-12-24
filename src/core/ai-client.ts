@@ -14,6 +14,7 @@ import {
 } from './settings';
 import type { Locale } from '../i18n/locale';
 import { splitThinkBlocks } from './ai-thinking';
+import { buildSkillPromptSection, type AiSkill } from './ai-skills';
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 export const AI_REQUEST_TIMEOUT_MS = 90_000;
@@ -33,6 +34,8 @@ export interface AiChatMessage {
   thinkingEstimated?: boolean;
   /** Total time from question to final answer in milliseconds. */
   durationMs?: number;
+  /** Localized name of the skill that shaped this answer; never sent back in history. */
+  skill?: string;
 }
 
 export interface OpenRouterToolFunction {
@@ -107,8 +110,14 @@ function clipMessage(text: string, max: number): string {
 }
 
 /** System instructions that teach the model the app outputs, tools and safety rules. */
-export function buildAiSystemPrompt(locale: Locale, context: string, provider: AiProvider = 'openrouter'): string {
+export function buildAiSystemPrompt(
+  locale: Locale,
+  context: string,
+  provider: AiProvider = 'openrouter',
+  skill: AiSkill | null = null,
+): string {
   const language = locale === 'tr' ? 'Turkish' : 'English';
+  const skillSection = buildSkillPromptSection(skill);
   if (provider === 'device') {
     return [
       'You are SmaliAtlas AI, the built-in assistant of SmaliAtlas, an offline-first Android reverse-engineering workbench for APK, DEX, ELF and raw files.',
@@ -118,6 +127,7 @@ export function buildAiSystemPrompt(locale: Locale, context: string, provider: A
       'If a detail is missing from the context, say so plainly and ask the user to open the relevant item or narrow the question.',
       `Default to ${language}. If the user writes in the other supported language, answer in the language they used.`,
       'Answer style: start with one or two plain sentences that answer the question directly, then short sections or bullet points. Use Markdown correctly: "##" for headings, "-" for bullets, "**bold**" for labels and fenced code blocks for code. Do not dump long context or generic disclaimers.',
+      ...(skillSection ? [skillSection] : []),
       '=== SMALIATLAS ANALYSIS CONTEXT ===',
       context,
     ].join('\n');
@@ -153,6 +163,7 @@ export function buildAiSystemPrompt(locale: Locale, context: string, provider: A
     '- Use Markdown correctly: "##" for section headings, "-" for bullets, "**bold**" for labels, and fenced code blocks for code. Do not mix bold markers into the middle of words. Do not indent bullets with extra spaces.',
     '- Keep each bullet short (one idea per bullet). Put long evidence or code in a separate code block instead of a bullet.',
     '- Be direct. Avoid giant pasted code or long generic disclaimers unless the user asks for them.',
+    ...(skillSection ? ['', skillSection] : []),
     '',
     '=== SMALIATLAS ANALYSIS CONTEXT ===',
     context,
@@ -166,9 +177,10 @@ export function buildOpenRouterMessages(
   history: readonly AiChatMessage[],
   question: string,
   provider: AiProvider = 'openrouter',
+  skill: AiSkill | null = null,
 ): OpenRouterMessage[] {
   const messages: OpenRouterMessage[] = [
-    { role: 'system', content: buildAiSystemPrompt(locale, context, provider) },
+    { role: 'system', content: buildAiSystemPrompt(locale, context, provider, skill) },
   ];
   const recent = history
     .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.content.trim().length > 0)

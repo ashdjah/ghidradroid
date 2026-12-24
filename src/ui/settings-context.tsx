@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  applyAppearance, DEFAULT_SETTINGS, loadSettings, resolveLocale, saveSettings, type AppSettings,
+  applyAppearance, loadSettings, resetAppearanceSettings, resolveLocale, saveSettings, type AppSettings,
 } from '../core/settings';
 import { I18nProvider } from '../i18n';
 
@@ -53,19 +53,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetSettings = useCallback(() => {
-    // Keep every AI field (provider, keys, models, local URL, selected GGUF) when only the look/feel is reset.
-    setSettings((prev) => ({
-      ...DEFAULT_SETTINGS,
-      aiProvider: prev.aiProvider,
-      openRouterApiKey: prev.openRouterApiKey,
-      aiModel: prev.aiModel,
-      localAiUrl: prev.localAiUrl,
-      localAiModel: prev.localAiModel,
-      localAiApiKey: prev.localAiApiKey,
-      deviceModelUri: prev.deviceModelUri,
-      deviceModelName: prev.deviceModelName,
-      deviceModelSize: prev.deviceModelSize,
-    }));
+    // Keep every AI field (provider, keys, models, local URL, selected GGUF, custom skills) when only the look/feel is reset.
+    setSettings((prev) => resetAppearanceSettings(prev));
   }, []);
 
   const value = useMemo<SettingsContextValue>(

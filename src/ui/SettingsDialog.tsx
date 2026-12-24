@@ -14,6 +14,7 @@ import { formatBytes } from '../core/analyze';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { morphIn } from './motion';
+import AiSkillSettings from './AiSkillSettings';
 
 interface Props {
   open: boolean;
@@ -453,6 +454,7 @@ export default function SettingsDialog({ open, onClose }: Props) {
                 <p className="settings-ai-note">{t('settings.ai.note')}</p>
               </>
             )}
+            <AiSkillSettings />
           </section>
 
           <div className="settings-footer">
