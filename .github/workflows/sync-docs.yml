@@ -22,8 +22,16 @@ jobs:
           cat .sync/docspart-* | tr -d '\n\r ' | base64 -d | xz -d > /tmp/sync.patch
           echo "PATCH_SHA256=$(sha256sum /tmp/sync.patch | cut -d' ' -f1)"
           test "$(sha256sum /tmp/sync.patch | cut -d' ' -f1)" = "5228422dc09a508a2be75a77ddf3352861f96de4078a54cdd4d6e9a9aa238c7b"
-          git apply --whitespace=nowarn /tmp/sync.patch
-          git checkout HEAD -- .github/workflows/ci.yml .github/workflows/release.yml
+          python3 - <<'PY'
+          import re
+          src = open('/tmp/sync.patch').read()
+          parts = re.split(r'(?m)^(?=--- a/)', src)
+          kept = [p for p in parts if p and not p.startswith('--- a/.github/workflows/')]
+          out = ''.join(kept)
+          print('KEPT_FILES', len(re.findall(r'(?m)^\+\+\+ b/', out)))
+          open('/tmp/sync2.patch', 'w').write(out)
+          PY
+          git apply --whitespace=nowarn /tmp/sync2.patch
           rm -rf .sync .github/workflows/sync-docs.yml
           git status --short
       - name: Commit and push
