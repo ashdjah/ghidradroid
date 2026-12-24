@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Check, RotateCcw, Settings as SettingsIcon, X } from 'lucide-react';
-import { ACCENTS, type AccentId, type LocalePreference, type ThemePreference } from '../core/settings';
+import { Check, Eye, EyeOff, RotateCcw, Settings as SettingsIcon, X } from 'lucide-react';
+import {
+  ACCENTS, DEFAULT_AI_MODEL, MAX_AI_KEY_CHARS, MAX_AI_MODEL_CHARS, normalizeAiModel, normalizeOpenRouterKey,
+  type AccentId, type LocalePreference, type ThemePreference,
+} from '../core/settings';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { morphIn } from './motion';
@@ -56,6 +59,7 @@ export default function SettingsDialog({ open, onClose }: Props) {
   const { t } = useI18n();
   const { settings, updateSettings, resetSettings } = useSettings();
   const [resetDone, setResetDone] = useState(false);
+  const [showKey, setShowKey] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -63,7 +67,10 @@ export default function SettingsDialog({ open, onClose }: Props) {
   }, [open]);
 
   useEffect(() => {
-    if (open) setResetDone(false);
+    if (open) {
+      setResetDone(false);
+      setShowKey(false);
+    }
   }, [open]);
 
   useEffect(() => {
@@ -180,6 +187,56 @@ export default function SettingsDialog({ open, onClose }: Props) {
                 );
               })}
             </div>
+          </section>
+
+          <section className="settings-section" aria-labelledby="settings-ai">
+            <h3 id="settings-ai">{t('settings.section.ai')}</h3>
+            <div className="settings-field">
+              <label htmlFor="settings-ai-key">{t('settings.ai.keyLabel')}</label>
+              <span className="settings-input-wrap">
+                <input
+                  id="settings-ai-key"
+                  type={showKey ? 'text' : 'password'}
+                  value={settings.openRouterApiKey}
+                  onChange={(e) => updateSettings({ openRouterApiKey: e.target.value })}
+                  onBlur={() => updateSettings({ openRouterApiKey: normalizeOpenRouterKey(settings.openRouterApiKey) })}
+                  placeholder={t('settings.ai.keyPlaceholder')}
+                  aria-describedby="settings-ai-key-desc"
+                  maxLength={MAX_AI_KEY_CHARS}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="icon-btn settings-input-btn"
+                  onClick={() => setShowKey((visible) => !visible)}
+                  aria-label={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
+                  title={showKey ? t('settings.ai.hideKey') : t('settings.ai.showKey')}
+                >
+                  {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </span>
+              <span id="settings-ai-key-desc" className="settings-field-desc">{t('settings.ai.keyDesc')}</span>
+            </div>
+            <div className="settings-field">
+              <label htmlFor="settings-ai-model">{t('settings.ai.modelLabel')}</label>
+              <input
+                id="settings-ai-model"
+                type="text"
+                value={settings.aiModel}
+                onChange={(e) => updateSettings({ aiModel: e.target.value })}
+                onBlur={() => updateSettings({ aiModel: normalizeAiModel(settings.aiModel) })}
+                placeholder={DEFAULT_AI_MODEL}
+                aria-describedby="settings-ai-model-desc"
+                maxLength={MAX_AI_MODEL_CHARS}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+              <span id="settings-ai-model-desc" className="settings-field-desc">{t('settings.ai.modelDesc')}</span>
+            </div>
+            <p className="settings-ai-note">{t('settings.ai.note')}</p>
           </section>
 
           <div className="settings-footer">

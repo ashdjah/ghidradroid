@@ -691,6 +691,9 @@ button.use-row:hover { background: var(--hover); border-color: var(--border-stro
 .reloc-wrap { max-height: 420px; overflow: auto; margin-bottom: 10px; }
 .resource-wrap .data-table td,
 .reloc-wrap .data-table td { vertical-align: top; }
+.resource-wrap .data-table th,
+.resource-wrap .data-table td { white-space: nowrap; }
+.resource-wrap .data-table td.wrap { overflow-wrap: normal; word-break: normal; }
 .data-table.compact th,
 .data-table.compact td { padding: 5px 8px; font-size: 11.5px; }
 .split-table { min-width: 620px; }

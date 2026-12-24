@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  Archive, ArrowLeftRight, Binary, BookOpen, Code2, Cpu, Download, ExternalLink, FileCode, FileText, KeyRound,
+  Archive, ArrowLeftRight, Binary, BookOpen, Bot, Code2, Cpu, Download, ExternalLink, FileCode, FileText, KeyRound,
   LayoutDashboard, Lock, MoreHorizontal, PanelLeft, Palette, RefreshCw, Search, Settings as SettingsIcon,
   ShieldAlert, Smartphone, Type, Upload, X,
 } from 'lucide-react';
@@ -42,12 +42,14 @@ import CompareView from './ui/CompareView';
 import ArchiveView from './ui/ArchiveView';
 import BatchDialog from './ui/BatchDialog';
 import RuleDictionaryDialog from './ui/RuleDictionaryDialog';
+import ChatView from './ui/ChatView';
+import type { AiChatMessage } from './core/ai-client';
 import { useSettings } from './ui/settings-context';
 import {
   installPressFeedback, installTouchFeedback, morphIn, setMotionEnabled, setTouchFeedbackOptions,
 } from './ui/motion';
 
-type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex' | 'compare' | 'archive';
+type ViewKey = 'overview' | 'scan' | 'decoder' | 'code' | 'strings' | 'hex' | 'compare' | 'archive' | 'ai';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
@@ -122,6 +124,7 @@ export default function App() {
   const busy = progress !== null;
   const [view, setView] = useState<ViewKey>('overview');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [aiMessages, setAiMessages] = useState<AiChatMessage[]>([]);
   const [hexTarget, setHexTarget] = useState<{ offset: number; len?: number; nonce: number } | null>(null);
   const [stringFocus, setStringFocus] = useState<{ text: string; nonce: number } | null>(null);
   const sourceRef = useRef<ByteSource | null>(null);
@@ -404,6 +407,7 @@ export default function App() {
       setProject(p);
       setCompareProject(null);
       setReportOpen(false);
+      setAiMessages([]);
       setSelectedKey(null);
       setHexTarget(null);
       setStringFocus(null);
@@ -471,6 +475,7 @@ export default function App() {
     setCompareProject(null);
     setReportOpen(false);
     setSettingsOpen(false);
+    setAiMessages([]);
     setSelectedKey(null);
     setHexTarget(null);
     setStringFocus(null);
@@ -830,14 +835,17 @@ export default function App() {
                 </button>
               )}
               {canOta && otaState?.status === 'done' && bridge?.uninstallAndInstall && (
-                <button
-                  type="button"
-                  className="btn update-banner-uninstall"
-                  onClick={launchUninstallAndInstall}
-                >
-                  <RefreshCw size={14} />
-                  {t('app.ota.uninstallAndInstall')}
-                </button>
+                <>
+                  <span className="update-banner-warn">{t('app.ota.uninstallDataWarning')}</span>
+                  <button
+                    type="button"
+                    className="btn update-banner-uninstall"
+                    onClick={launchUninstallAndInstall}
+                  >
+                    <RefreshCw size={14} />
+                    {t('app.ota.uninstallAndInstall')}
+                  </button>
+                </>
               )}
               <a
                 className={`btn update-banner-link${canOta ? '' : ' btn-primary'}`}
@@ -882,6 +890,7 @@ export default function App() {
               active={view === 'scan'}
               onClick={() => setView('scan')}
             />
+            <IconTab icon={<Bot size={14} />} label={t('app.tab.ai')} active={view === 'ai'} onClick={() => setView('ai')} />
             {project.decode && (
               <IconTab
                 icon={<KeyRound size={14} />}
@@ -936,47 +945,61 @@ export default function App() {
             <Sidebar key={project.id} project={project} selectedKey={selectedKey} onSelect={handleSelectKey} />
           </aside>
           {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
-          <main key={view} className="main view-enter">
-            {view === 'overview' && (
-              <Overview
-                project={project}
-                onSelectKey={handleSelectKey}
-                vt={vt}
-                annotation={activeAnnotation}
-                onSaveAnnotation={saveAnnotation}
-              />
-            )}
-            {view === 'scan' && <ScanView project={project} vt={vt} />}
-            {view === 'decoder' && <DecoderView project={project} />}
-            {view === 'code' && (
-              <CodeView
-                project={project}
-                selectedKey={selectedKey}
-                onSelectKey={handleSelectKey}
-                onOpenString={handleOpenString}
-                onShowHex={handleShowHex}
-              />
-            )}
-            {view === 'strings' && (
-              <StringsView
-                key={project.id}
-                project={project}
-                focus={stringFocus}
-                onOpenHex={handleShowHex}
-                onSelectKey={handleSelectKey}
-              />
-            )}
-            {view === 'hex' && <HexView key={project.id} project={project} target={hexTarget} />}
-            {view === 'archive' && project.archive && <ArchiveView project={project} />}
-            {view === 'compare' && compareProject && (
-              <CompareView
-                key={`${project.id}:${compareProject.id}`}
-                project={project}
-                other={compareProject}
-                onPickOther={openComparePicker}
-                onClose={() => { setCompareProject(null); setView('overview'); }}
-              />
-            )}
+          {view !== 'ai' && (
+            <main key={view} className="main view-enter">
+              {view === 'overview' && (
+                <Overview
+                  project={project}
+                  onSelectKey={handleSelectKey}
+                  vt={vt}
+                  annotation={activeAnnotation}
+                  onSaveAnnotation={saveAnnotation}
+                />
+              )}
+              {view === 'scan' && <ScanView project={project} vt={vt} />}
+              {view === 'decoder' && <DecoderView project={project} />}
+              {view === 'code' && (
+                <CodeView
+                  project={project}
+                  selectedKey={selectedKey}
+                  onSelectKey={handleSelectKey}
+                  onOpenString={handleOpenString}
+                  onShowHex={handleShowHex}
+                />
+              )}
+              {view === 'strings' && (
+                <StringsView
+                  key={project.id}
+                  project={project}
+                  focus={stringFocus}
+                  onOpenHex={handleShowHex}
+                  onSelectKey={handleSelectKey}
+                />
+              )}
+              {view === 'hex' && <HexView key={project.id} project={project} target={hexTarget} />}
+              {view === 'archive' && project.archive && <ArchiveView project={project} />}
+              {view === 'compare' && compareProject && (
+                <CompareView
+                  key={`${project.id}:${compareProject.id}`}
+                  project={project}
+                  other={compareProject}
+                  onPickOther={openComparePicker}
+                  onClose={() => { setCompareProject(null); setView('overview'); }}
+                />
+              )}
+            </main>
+          )}
+          {/* Kept mounted across tabs so an in-flight answer, draft and error survive tab switches. */}
+          <main className="main view-enter ai-view-main" hidden={view !== 'ai'}>
+            <ChatView
+              project={project}
+              view={view}
+              selectedKey={selectedKey}
+              annotation={activeAnnotation}
+              messages={aiMessages}
+              setMessages={setAiMessages}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
           </main>
         </div>
       ) : (

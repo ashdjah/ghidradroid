@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  ACCENTS, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, applyAppearance, loadSettings, parseSettings,
-  resolveLocale, resolveTheme, saveSettings, serializeSettings, systemPrefersLight,
+  ACCENTS, DEFAULT_AI_MODEL, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, applyAppearance, loadSettings,
+  normalizeAiModel, normalizeOpenRouterKey, parseSettings, resolveLocale, resolveTheme, saveSettings,
+  serializeSettings, systemPrefersLight,
 } from '../src/core/settings';
 
 function makeRoot(): { root: HTMLElement; props: Map<string, string> } {
@@ -50,9 +51,40 @@ describe('settings parsing', () => {
   });
 
   it('round-trips through serializeSettings', () => {
-    const settings = { sound: false, haptics: false, motion: false, accent: 'green', locale: 'tr', theme: 'system' } as const;
+    const settings = {
+      sound: false, haptics: false, motion: false, accent: 'green', locale: 'tr', theme: 'system',
+      openRouterApiKey: 'sk-or-v1-test-key', aiModel: 'openai/gpt-4o-mini',
+    } as const;
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
     expect(JSON.parse(serializeSettings(settings))).toEqual(settings);
+  });
+
+  it('defaults AI fields for settings saved before they existed', () => {
+    const parsed = parseSettings(JSON.stringify({ sound: false, accent: 'teal' }));
+    expect(parsed.openRouterApiKey).toBe('');
+    expect(parsed.aiModel).toBe(DEFAULT_AI_MODEL);
+  });
+
+  it('normalizes the OpenRouter key and model and rejects bad values', () => {
+    expect(normalizeOpenRouterKey('  sk-or-v1-abc  ')).toBe('sk-or-v1-abc');
+    expect(normalizeOpenRouterKey('sk-or-v1 bad')).toBe('');
+    expect(normalizeOpenRouterKey('x'.repeat(300))).toBe('');
+    expect(normalizeOpenRouterKey(42)).toBe('');
+    expect(normalizeAiModel('  openai/gpt-4o-mini  ')).toBe('openai/gpt-4o-mini');
+    expect(normalizeAiModel('bad model name')).toBe(DEFAULT_AI_MODEL);
+    expect(normalizeAiModel('')).toBe(DEFAULT_AI_MODEL);
+    expect(normalizeAiModel(null)).toBe(DEFAULT_AI_MODEL);
+  });
+
+  it('keeps the AI key and model in stored JSON and drops invalid stored values', () => {
+    const stored = parseSettings(JSON.stringify({
+      openRouterApiKey: '  sk-or-v1-keep-me ',
+      aiModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    }));
+    expect(stored.openRouterApiKey).toBe('sk-or-v1-keep-me');
+    expect(stored.aiModel).toBe('meta-llama/llama-3.3-70b-instruct:free');
+    expect(JSON.parse(serializeSettings({ ...stored, openRouterApiKey: 'sk-or-v1 bad\nkey' })).openRouterApiKey).toBe('');
+    expect(JSON.parse(serializeSettings({ ...stored, aiModel: 'bad model' })).aiModel).toBe(DEFAULT_AI_MODEL);
   });
 
   it('serializes unknown theme values as the dark default', () => {

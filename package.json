@@ -1,7 +1,7 @@
 {
   "name": "smaliatlas",
   "private": true,
-  "version": "0.15.0-beta",
+  "version": "0.16.1-beta",
   "type": "module",
   "scripts": {
     "samples": "node scripts/materialize-samples.mjs",

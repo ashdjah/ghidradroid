@@ -17,15 +17,16 @@ import * as core from './messages/core';
 import * as settings from './messages/settings';
 import * as report from './messages/report';
 import * as compare from './messages/compare';
+import * as ai from './messages/ai';
 
 export const messages = {
   tr: {
     ...app.tr, ...analyze.tr, ...scanui.tr, ...landing.tr, ...overview.tr, ...sidebar.tr,
-    ...code.tr, ...hex.tr, ...strings.tr, ...core.tr, ...settings.tr, ...report.tr, ...compare.tr,
+    ...code.tr, ...hex.tr, ...strings.tr, ...core.tr, ...settings.tr, ...report.tr, ...compare.tr, ...ai.tr,
   },
   en: {
     ...app.en, ...analyze.en, ...scanui.en, ...landing.en, ...overview.en, ...sidebar.en,
-    ...code.en, ...hex.en, ...strings.en, ...core.en, ...settings.en, ...report.en, ...compare.en,
+    ...code.en, ...hex.en, ...strings.en, ...core.en, ...settings.en, ...report.en, ...compare.en, ...ai.en,
   },
 };
 

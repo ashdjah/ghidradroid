@@ -53,7 +53,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetSettings = useCallback(() => {
-    setSettings({ ...DEFAULT_SETTINGS });
+    // Keep the user's BYOK key and model when only the look/feel is reset.
+    setSettings((prev) => ({ ...DEFAULT_SETTINGS, openRouterApiKey: prev.openRouterApiKey, aiModel: prev.aiModel }));
   }, []);
 
   const value = useMemo<SettingsContextValue>(

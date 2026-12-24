@@ -14,7 +14,15 @@ export interface AppSettings {
   accent: AccentId;
   locale: LocalePreference;
   theme: ThemePreference;
+  /** User-provided OpenRouter API key; stored in the app-private settings file. */
+  openRouterApiKey: string;
+  /** OpenRouter model id; `openrouter/free` routes only to free models. */
+  aiModel: string;
 }
+
+export const DEFAULT_AI_MODEL = 'openrouter/free';
+export const MAX_AI_KEY_CHARS = 256;
+export const MAX_AI_MODEL_CHARS = 120;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   sound: true,
@@ -23,6 +31,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accent: 'blue',
   locale: 'auto',
   theme: 'dark',
+  openRouterApiKey: '',
+  aiModel: DEFAULT_AI_MODEL,
 };
 
 export const SETTINGS_STORAGE_KEY = 'smaliatlas.settings';
@@ -76,6 +86,24 @@ function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === 'string' && (THEME_PREFS as readonly string[]).includes(value);
 }
 
+/** Trims a pasted key and rejects control characters or oversized input. */
+export function normalizeOpenRouterKey(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.trim();
+  if (cleaned.length === 0 || cleaned.length > MAX_AI_KEY_CHARS) return '';
+  if (/[\s\u0000-\u001f\u007f]/.test(cleaned)) return '';
+  return cleaned;
+}
+
+/** Accepts OpenRouter-style model ids and falls back to the free router. */
+export function normalizeAiModel(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_AI_MODEL;
+  const cleaned = value.trim();
+  if (cleaned.length === 0 || cleaned.length > MAX_AI_MODEL_CHARS) return DEFAULT_AI_MODEL;
+  if (!/^[A-Za-z0-9._~:/-]+$/.test(cleaned)) return DEFAULT_AI_MODEL;
+  return cleaned;
+}
+
 /** True when the device asks for a light colour scheme; missing media queries mean dark. */
 export function systemPrefersLight(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -111,6 +139,8 @@ export function parseSettings(raw: string | null | undefined): AppSettings {
   if (isAccentId(obj.accent)) out.accent = obj.accent;
   if (isLocalePreference(obj.locale)) out.locale = obj.locale;
   if (isThemePreference(obj.theme)) out.theme = obj.theme;
+  out.openRouterApiKey = normalizeOpenRouterKey(obj.openRouterApiKey);
+  out.aiModel = normalizeAiModel(obj.aiModel);
   return out;
 }
 
@@ -122,6 +152,8 @@ export function serializeSettings(settings: AppSettings): string {
     accent: isAccentId(settings.accent) ? settings.accent : DEFAULT_SETTINGS.accent,
     locale: isLocalePreference(settings.locale) ? settings.locale : DEFAULT_SETTINGS.locale,
     theme: isThemePreference(settings.theme) ? settings.theme : DEFAULT_SETTINGS.theme,
+    openRouterApiKey: normalizeOpenRouterKey(settings.openRouterApiKey),
+    aiModel: normalizeAiModel(settings.aiModel),
   };
   return JSON.stringify(clean);
 }

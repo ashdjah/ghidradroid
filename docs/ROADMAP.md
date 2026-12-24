@@ -485,6 +485,26 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.16.1-beta — BYOK OpenRouter AI chat
+
+### AI chat
+- [x] `src/core/ai-context.ts`: titled, fairly truncated context (32,000 chars) with file facts, notes/warnings, manifest/components, permission evidence, heuristic scan, decoder, APK contents with archive entry sample, ELF info, ELF relocations, signing certificates, resource table, class names, string samples, selected DEX method (summary + pseudo-Java + Smali) or selected ELF function (summary + disassembly + pseudo-code); every section header stays when the budget is tight and a `[Context truncated: ...]` note is added
+- [x] `src/core/ai-client.ts`: fixed `https://openrouter.ai/api/v1/chat/completions` endpoint, bearer key, 90 s timeout and cancel kept active through `response.json()`; status/network/timeout/empty/bad-payload mapping without key leaks; last-12-message history limit
+- [x] Settings: masked `openRouterApiKey` and `aiModel` (`openrouter/free` default) in existing `settings.json`; `Reset appearance` / `Görünümü sıfırla` keeps key and model; key survives in-place updates but is deleted by uninstall/“Uninstall and install” (warning shown)
+- [x] `src/ui/ChatView.tsx`: `Yapay Zekâ` / `AI` tab next to Scan, suggestion prompts, send/stop/clear, TR/EN errors, setup card without a key, lazy cached signing/resource/relocation/ELF-code extras, double-send guard, stale-request guard and abort on project change/unmount; kept mounted across tabs so draft/in-flight/error state survives
+- [x] `src/ui/SettingsDialog.tsx` + `src/i18n/messages/ai.ts`: accessible labels (`htmlFor`/`id`/`aria-describedby`), show/hide button outside the label, privacy copy naming the sent outputs, 401/403 invalid-key copy; uninstall data-loss warning in the update banner and OTA notes
+- [x] `src/styles-ai.css`: hidden chat main style, mobile (≤720 px) 48 px touch targets for chips, toolbar/composer buttons, key field and show/hide button
+
+### Tests and checks
+- [x] `tests/ai.test.ts` (13 tests): context sections/extras, truncation keeping all headers, fixed request, response-body stall timeout/abort, status/error mapping; `tests/settings.test.ts` (22), `tests/i18n.test.ts` (6)
+- [x] Unit tests (39 files, 292 tests), `tsc`, `npm run build`, local `./android/build-apk.sh`; local `dist/index.html` 6,324,492 bytes (SHA-256 `48215bf9…4d35`), local APK 3,556,991 bytes (SHA-256 `d6fa1970…b87`, default debug key, versionCode 26, `0.16.1-beta`, embedded web hash matches, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES` only)
+- [x] No new Android permission, Kotlin bridge method, dependency or network destination; CSP `connect-src` adds only `https://openrouter.ai`
+- [ ] Preview-browser smoke for the chat tab, AI settings, mobile layout and uninstall warning (not run: preview browser blocked by administrator)
+- [ ] Install and test on a physical device, including key persistence across an in-place update and a live OpenRouter request (no device/emulator and no real user key available)
+
+### Repository
+- [x] Version `0.16.1-beta`, versionCode 26
+
 ## v0.15.0-beta — Çalışma tezgâhı özellikleri (18 özellik)
 
 ### Analysis
