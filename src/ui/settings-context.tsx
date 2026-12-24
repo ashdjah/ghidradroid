@@ -53,7 +53,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetSettings = useCallback(() => {
-    // Keep every AI field (provider, keys, models, local URL) when only the look/feel is reset.
+    // Keep every AI field (provider, keys, models, local URL, selected GGUF) when only the look/feel is reset.
     setSettings((prev) => ({
       ...DEFAULT_SETTINGS,
       aiProvider: prev.aiProvider,
@@ -62,6 +62,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       localAiUrl: prev.localAiUrl,
       localAiModel: prev.localAiModel,
       localAiApiKey: prev.localAiApiKey,
+      deviceModelUri: prev.deviceModelUri,
+      deviceModelName: prev.deviceModelName,
+      deviceModelSize: prev.deviceModelSize,
     }));
   }, []);
 

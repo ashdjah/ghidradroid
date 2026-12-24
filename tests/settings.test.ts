@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  ACCENTS, DEFAULT_AI_MODEL, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, applyAppearance, buildLocalAiChatUrl,
-  isAiConfigured, isLocalAiHostname, loadSettings, normalizeAiApiKey, normalizeAiModel, normalizeLocalAiBaseUrl,
+  ACCENTS, DEFAULT_AI_MODEL, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, activeAiModel, applyAppearance, buildLocalAiChatUrl,
+  isAiConfigured, isLocalAiHostname, loadSettings, normalizeAiApiKey, normalizeAiModel, normalizeDeviceModelName,
+  normalizeDeviceModelSize, normalizeDeviceModelUri, normalizeLocalAiBaseUrl,
   normalizeLocalAiModel, normalizeOpenRouterKey, parseSettings, resolveLocale, resolveTheme, saveSettings,
   serializeSettings, systemPrefersLight,
 } from '../src/core/settings';
@@ -56,6 +57,7 @@ describe('settings parsing', () => {
       sound: false, haptics: false, motion: false, accent: 'green', locale: 'tr', theme: 'system',
       aiProvider: 'local', openRouterApiKey: 'sk-or-v1-test-key', aiModel: 'openai/gpt-4o-mini',
       localAiUrl: 'http://192.168.1.10:11434/v1', localAiModel: 'qwen2.5-coder:7b', localAiApiKey: 'local-test-key',
+      deviceModelUri: '', deviceModelName: '', deviceModelSize: 0,
     } as const;
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
     expect(JSON.parse(serializeSettings(settings))).toEqual(settings);
@@ -69,6 +71,52 @@ describe('settings parsing', () => {
     expect(parsed.localAiUrl).toBe('');
     expect(parsed.localAiModel).toBe('');
     expect(parsed.localAiApiKey).toBe('');
+    expect(parsed.deviceModelUri).toBe('');
+    expect(parsed.deviceModelName).toBe('');
+    expect(parsed.deviceModelSize).toBe(0);
+  });
+
+  it('validates on-device GGUF settings and requires URI and name together', () => {
+    expect(normalizeDeviceModelUri('  content://com.android.providers.downloads.documents/document/1 ')).toBe('content://com.android.providers.downloads.documents/document/1');
+    expect(normalizeDeviceModelUri('file:///sdcard/model.gguf')).toBe('');
+    expect(normalizeDeviceModelUri('https://example.com/model.gguf')).toBe('');
+    expect(normalizeDeviceModelUri('content://bad path/model.gguf')).toBe('');
+    expect(normalizeDeviceModelUri('x'.repeat(2049))).toBe('');
+    expect(normalizeDeviceModelUri(null)).toBe('');
+    expect(normalizeDeviceModelName('  Qwen2.5-Coder-1.5B-Q4_K_M.gguf ')).toBe('Qwen2.5-Coder-1.5B-Q4_K_M.gguf');
+    expect(normalizeDeviceModelName('model.bin')).toBe('');
+    expect(normalizeDeviceModelName('bad\nmodel.gguf')).toBe('');
+    expect(normalizeDeviceModelName('a'.repeat(200))).toBe('');
+    expect(normalizeDeviceModelSize(1234.9)).toBe(1234);
+    expect(normalizeDeviceModelSize(-1)).toBe(0);
+    expect(normalizeDeviceModelSize(Number.NaN)).toBe(0);
+    expect(normalizeDeviceModelSize('123')).toBe(0);
+
+    const stored = parseSettings(JSON.stringify({
+      aiProvider: 'device',
+      deviceModelUri: ' content://models/1 ',
+      deviceModelName: ' Qwen2.5-1.5B-Q4_K_M.gguf ',
+      deviceModelSize: 986000000,
+    }));
+    expect(stored.aiProvider).toBe('device');
+    expect(stored.deviceModelUri).toBe('content://models/1');
+    expect(stored.deviceModelName).toBe('Qwen2.5-1.5B-Q4_K_M.gguf');
+    expect(stored.deviceModelSize).toBe(986000000);
+    expect(isAiConfigured(stored)).toBe(true);
+    expect(activeAiModel(stored)).toBe('Qwen2.5-1.5B-Q4_K_M.gguf');
+    expect(isAiConfigured({ ...stored, openRouterApiKey: 'sk-or-v1-key' })).toBe(true);
+
+    const missingName = parseSettings(JSON.stringify({ aiProvider: 'device', deviceModelUri: 'content://models/1' }));
+    expect(missingName.deviceModelUri).toBe('');
+    expect(missingName.deviceModelName).toBe('');
+    expect(isAiConfigured(missingName)).toBe(false);
+    const invalidName = parseSettings(JSON.stringify({
+      aiProvider: 'device', deviceModelUri: 'content://models/1', deviceModelName: 'model.bin', deviceModelSize: 10,
+    }));
+    expect(invalidName.deviceModelUri).toBe('');
+    expect(invalidName.deviceModelName).toBe('');
+    expect(invalidName.deviceModelSize).toBe(0);
+    expect(JSON.parse(serializeSettings({ ...stored, deviceModelUri: 'file:///bad' })).deviceModelUri).toBe('');
   });
 
   it('validates and normalizes local AI settings', () => {
@@ -148,6 +196,12 @@ describe('settings parsing', () => {
     expect(isAiConfigured({
       ...DEFAULT_SETTINGS, aiProvider: 'local', localAiUrl: 'http://example.com/v1', localAiModel: 'qwen2.5-coder:7b',
     })).toBe(false);
+    const deviceBase = { ...DEFAULT_SETTINGS, aiProvider: 'device' as const, deviceModelUri: 'content://models/1', deviceModelName: 'm.gguf' };
+    expect(isAiConfigured(deviceBase)).toBe(true);
+    expect(isAiConfigured({ ...deviceBase, openRouterApiKey: 'sk-or-v1-key' })).toBe(true);
+    expect(isAiConfigured({ ...deviceBase, deviceModelName: '' })).toBe(false);
+    expect(isAiConfigured({ ...deviceBase, deviceModelUri: 'file:///m.gguf' })).toBe(false);
+    expect(isAiConfigured({ ...DEFAULT_SETTINGS, aiProvider: 'device', openRouterApiKey: 'sk-or-v1-key' })).toBe(false);
   });
 
   it('normalizes the OpenRouter key and model and rejects bad values', () => {

@@ -10,6 +10,7 @@ import {
   AiRequestError, buildOpenRouterMessages, requestOpenRouterTurn,
   type AiChatMessage, type OpenRouterMessage, type OpenRouterToolCall,
 } from './ai-client';
+import { buildDeviceMessages, requestDeviceTurn } from './ai-device';
 import {
   AI_TOOLS, AI_TOOL_MAX_RESULT_CHARS, executeAiTool, type AiToolEnv,
 } from './ai-tools';
@@ -20,7 +21,7 @@ export const AI_MAX_TOOL_ROUNDS = 6;
 export const AI_MAX_TOOL_CALLS = 16;
 export const AI_MAX_TOTAL_TOOL_CHARS = 32_000;
 
-export type AiAgentStatus = 'thinking' | 'tools' | 'answering';
+export type AiAgentStatus = 'thinking' | 'tools' | 'answering' | 'loading';
 
 export interface AiAgentOptions {
   /** OpenRouter API key; ignored by the local provider. */
@@ -31,6 +32,10 @@ export interface AiAgentOptions {
   localUrl?: string;
   /** Optional bearer token for the local server (local provider only). */
   localApiKey?: string;
+  /** Storage Access Framework URI of the selected GGUF model (device provider only). */
+  deviceModelUri?: string;
+  /** Display name of the selected GGUF model (device provider only). */
+  deviceModelName?: string;
   model?: string;
   locale: Locale;
   context: string;
@@ -61,7 +66,24 @@ function clipToolResult(text: string, max: number): string {
  * answer from the enlarged analysis context.
  */
 export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult> {
-  const provider: AiProvider = options.provider === 'local' ? 'local' : 'openrouter';
+  const provider: AiProvider = options.provider === 'local' || options.provider === 'device' ? options.provider : 'openrouter';
+  if (provider === 'device') {
+    // On-device GGUF runs without tool calling: the model answers from the bounded analysis context.
+    const uri = (options.deviceModelUri ?? '').trim();
+    if (!uri) throw new AiRequestError('device-config');
+    const messages = buildDeviceMessages(options.locale, options.context, options.history, options.question);
+    options.onStatus?.('thinking');
+    const reply = await requestDeviceTurn({
+      uri,
+      modelName: options.deviceModelName,
+      messages,
+      signal: options.signal,
+      onLoading: () => options.onStatus?.('loading'),
+      onGenerating: () => options.onStatus?.('answering'),
+    });
+    if (!reply.content.trim()) throw new AiRequestError('empty');
+    return { content: reply.content, model: reply.model, toolCalls: 0 };
+  }
   const messages: OpenRouterMessage[] = buildOpenRouterMessages(
     options.locale,
     options.context,

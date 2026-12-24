@@ -17,6 +17,7 @@ This file lists the third-party components that are shipped with, or used to bui
 | androidx.webkit:webkit | 1.12.1 | Apache-2.0 | The Android Open Source Project |
 | androidx.core:core (transitive via webkit; FileProvider for the update APK hand-off) | 1.1.0 | Apache-2.0 | The Android Open Source Project |
 | Kotlin standard library | 2.0.21 | Apache-2.0 | JetBrains s.r.o. and contributors |
+| llama.cpp (`llama` + `ggml`, static in `libsmali_llama.so` for arm64-v8a, armeabi-v7a and x86_64) | v1.2.0 | MIT | Copyright (c) 2023-2026 The ggml authors |
 
 ## Build and test tools (not shipped as separate components)
 
@@ -30,6 +31,8 @@ This file lists the third-party components that are shipped with, or used to bui
 | Gradle | 8.11.1 | Apache-2.0 |
 | Android Gradle Plugin | 8.7.3 | Apache-2.0 |
 | Android SDK build-tools / platform | 35.0.0 / android-35 | Apache-2.0 (Android SDK terms apply to SDK use) |
+| Android NDK | 27.2.12479018 | Apache-2.0 (Android SDK terms apply to SDK use) |
+| CMake | 3.22.1 | BSD-3-Clause |
 
 ## Removed dependency: capstone-wasm
 
@@ -70,7 +73,35 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## llama.cpp MIT licence
+
+The on-device GGUF engine compiles [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.2.0 (fetched at build time by `android/prepare-llama.sh` after SHA-256 verification) into `libsmali_llama.so`. GGUF model files are not included; the user selects and supplies them. The following notice applies to llama.cpp and ggml:
+
+```text
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Other licence texts
 
-- The full MIT, ISC, SIL OFL 1.1 and Apache-2.0 texts are stored in [licenses/](licenses/). The Apache-2.0 text is also the project [LICENSE](LICENSE).
+- The full MIT, ISC, SIL OFL 1.1 and Apache-2.0 texts are stored in [licenses/](licenses/). The llama.cpp MIT text is also in `licenses/llama.cpp-LICENSE`. The Apache-2.0 text is also the project [LICENSE](LICENSE).
 - Fonts: Inter and JetBrains Mono are licensed under the SIL Open Font License 1.1. They are embedded in the web build so the UI works offline.

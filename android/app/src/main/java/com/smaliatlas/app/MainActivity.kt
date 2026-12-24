@@ -8,6 +8,7 @@ import android.media.SoundPool
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -38,6 +39,7 @@ private var filePathCallback: ValueCallback<Array<Uri>>? = null
 @Volatile
 private var pendingExport: String? = null
 private val fileReader by lazy { ChunkedFileReader(contentResolver) }
+private val deviceAi by lazy { LocalAiEngine(contentResolver) }
 private val updateManager by lazy { UpdateManager(this) }
 private val iconSwitcher by lazy { IconSwitcher(this) }
 private var touchSoundPool: SoundPool? = null
@@ -48,6 +50,7 @@ companion object {
 private const val TAG = "SmaliAtlas"
 private const val REQ_PICK_FILE = 1001
 private const val REQ_EXPORT_TEXT = 1003
+private const val REQ_PICK_GGUF = 1004
 private const val MAX_EXPORT_CHARS = 8 * 1024 * 1024
 private const val MAX_ANNOTATIONS_BYTES = 1024 * 1024
 private const val MAX_SETTINGS_BYTES = 16 * 1024
@@ -271,6 +274,21 @@ fun closeFile() {
 fileReader.close()
 }
 @JavascriptInterface
+fun pickDeviceModel(): Boolean = startGgufPicker()
+@JavascriptInterface
+fun loadDeviceModel(uri: String): Boolean = deviceAi.load(uri)
+@JavascriptInterface
+fun getDeviceModelState(): String = deviceAi.stateJson()
+@JavascriptInterface
+fun startDeviceChat(messagesJson: String, maxTokens: Int, temperature: Double, topP: Double): String =
+deviceAi.start(messagesJson, maxTokens, temperature, topP)
+@JavascriptInterface
+fun pollDeviceChat(id: String): String = deviceAi.poll(id)
+@JavascriptInterface
+fun cancelDeviceChat(id: String): Boolean = deviceAi.cancel(id)
+@JavascriptInterface
+fun unloadDeviceModel(): Boolean = deviceAi.unload()
+@JavascriptInterface
 fun openExternal(url: String) {
 if (!isAllowedExternalUrl(url)) {
 Log.w(TAG, "Blocked external URL")
@@ -491,6 +509,66 @@ Log.e(TAG, "Could not save annotations", e)
 false
 }
 }
+private fun startGgufPicker(): Boolean {
+return try {
+val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+addCategory(Intent.CATEGORY_OPENABLE)
+type = "*/*"
+addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+}
+@Suppress("DEPRECATION")
+startActivityForResult(intent, REQ_PICK_GGUF)
+true
+} catch (e: Exception) {
+Log.e(TAG, "Could not open the GGUF picker", e)
+false
+}
+}
+private fun handleGgufResult(resultCode: Int, uri: Uri?) {
+if (resultCode != RESULT_OK || uri == null) return
+Thread {
+try {
+var name = ""
+var size = -1L
+contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+if (cursor.moveToFirst()) {
+val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex) ?: ""
+if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+}
+}
+if (name.isEmpty()) name = uri.lastPathSegment?.substringAfterLast('/') ?: "model.gguf"
+if (!name.lowercase().endsWith(".gguf") || size == 0L) {
+postGgufPickError("not_gguf")
+return@Thread
+}
+try {
+contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+} catch (e: SecurityException) {
+Log.w(TAG, "GGUF URI permission is not persistable", e)
+}
+if (size < 0) {
+try {
+contentResolver.openFileDescriptor(uri, "r")?.use { pfd -> size = pfd.statSize }
+} catch (e: Exception) {
+Log.w(TAG, "Could not stat the picked GGUF file", e)
+}
+}
+val safeName = name.take(200)
+val js = "window.SmaliAtlas && window.SmaliAtlas.onGgufPicked && " +
+"window.SmaliAtlas.onGgufPicked(" + JSONObject.quote(uri.toString()) + "," + JSONObject.quote(safeName) + "," + maxOf(0L, size) + ")"
+runOnUiThread { webView?.evaluateJavascript(js, null) }
+} catch (e: Exception) {
+Log.e(TAG, "Could not read the picked GGUF file", e)
+postGgufPickError("pick_failed")
+}
+}.start()
+}
+private fun postGgufPickError(code: String) {
+val js = "window.SmaliAtlas && window.SmaliAtlas.onGgufPickError && window.SmaliAtlas.onGgufPickError(" + JSONObject.quote(code) + ")"
+runOnUiThread { webView?.evaluateJavascript(js, null) }
+}
 private fun startPicker(multiple: Boolean = false): Boolean {
 return try {
 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -516,6 +594,10 @@ return
 }
 if (requestCode == UpdateManager.REQ_SAVE_APK) {
 updateManager.onSaveApkResult(resultCode == RESULT_OK, data?.data)
+return
+}
+if (requestCode == REQ_PICK_GGUF) {
+handleGgufResult(resultCode, data?.data)
 return
 }
 if (requestCode != REQ_PICK_FILE) return
@@ -573,6 +655,7 @@ super.onBackPressed()
 }
 override fun onDestroy() {
 fileReader.close()
+runCatching { deviceAi.close() }
 touchSoundPool?.release()
 touchSoundPool = null
 touchSoundReady = false

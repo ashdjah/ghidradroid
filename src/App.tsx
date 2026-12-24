@@ -45,6 +45,7 @@ import RuleDictionaryDialog from './ui/RuleDictionaryDialog';
 import UpdateNotesDialog from './ui/UpdateNotesDialog';
 import ChatView from './ui/ChatView';
 import type { AiChatMessage } from './core/ai-client';
+import { DEVICE_MODEL_PICKED_EVENT, DEVICE_MODEL_PICK_ERROR_EVENT } from './core/ai-device';
 import { useSettings } from './ui/settings-context';
 import {
   installPressFeedback, installTouchFeedback, morphIn, setMotionEnabled, setTouchFeedbackOptions,
@@ -57,6 +58,8 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(naviga
 interface SmaliAtlasBridge {
   onFilePicked?: (name: string, size: number) => void;
   onError?: (message: string) => void;
+  onGgufPicked?: (uri: string, name: string, size: number) => void;
+  onGgufPickError?: (code: string) => void;
 }
 declare global {
   interface Window {
@@ -449,6 +452,12 @@ export default function App() {
       onError: (message: string) => {
         setProgress(null);
         setToast({ msg: message || t('app.loadFailed'), kind: 'err' });
+      },
+      onGgufPicked: (uri: string, name: string, size: number) => {
+        window.dispatchEvent(new CustomEvent(DEVICE_MODEL_PICKED_EVENT, { detail: { uri, name, size } }));
+      },
+      onGgufPickError: (code: string) => {
+        window.dispatchEvent(new CustomEvent(DEVICE_MODEL_PICK_ERROR_EVENT, { detail: code }));
       },
     };
     return () => { delete window.SmaliAtlas; };

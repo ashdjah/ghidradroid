@@ -6,6 +6,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 
+bash "$HERE/prepare-llama.sh"
+
 export JAVA_HOME="${JAVA_HOME:-$HOME/tools/jdk-17}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/tools/android-sdk}"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
@@ -55,6 +57,8 @@ if [ ! -f "$APK" ]; then
   exit 1
 fi
 
+# Keep only the current version: drop any previous APK or leftover in release/.
+rm -rf "$ROOT/release"
 mkdir -p "$ROOT/release"
 cp "$APK" "$ROOT/release/SmaliAtlas-debug.apk"
 echo "[build-apk] APK ready:"

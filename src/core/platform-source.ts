@@ -18,7 +18,14 @@ export interface AndroidFileBridge {
   exportText?: (fileName: string, text: string) => boolean | null;
   loadAnnotations?: () => string | null;
   saveAnnotations?: (json: string) => boolean | null;
-  touchFeedback?: () => void;
+  touchFeedback?: (sound: boolean, haptic: boolean) => void;
+  pickDeviceModel?: () => boolean | null;
+  loadDeviceModel?: (uri: string) => boolean | null;
+  getDeviceModelState?: () => string | null;
+  startDeviceChat?: (messagesJson: string, maxTokens: number, temperature: number, topP: number) => string | null;
+  pollDeviceChat?: (id: string) => string | null;
+  cancelDeviceChat?: (id: string) => boolean | null;
+  unloadDeviceModel?: () => boolean | null;
 }
 
 const CHUNK_BYTES = 256 * 1024;

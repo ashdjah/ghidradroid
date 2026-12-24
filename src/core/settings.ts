@@ -6,7 +6,7 @@ export type AccentId = 'blue' | 'teal' | 'violet' | 'green';
 export type LocalePreference = 'auto' | 'tr' | 'en';
 export type ThemePreference = 'dark' | 'light' | 'system';
 export type EffectiveTheme = 'dark' | 'light';
-export type AiProvider = 'openrouter' | 'local';
+export type AiProvider = 'openrouter' | 'local' | 'device';
 
 export interface AppSettings {
   sound: boolean;
@@ -15,7 +15,7 @@ export interface AppSettings {
   accent: AccentId;
   locale: LocalePreference;
   theme: ThemePreference;
-  /** Active chat provider: OpenRouter (BYOK) or a local OpenAI-compatible server. */
+  /** Active chat provider: OpenRouter (BYOK), a local OpenAI-compatible server, or an on-device GGUF model. */
   aiProvider: AiProvider;
   /** User-provided OpenRouter API key; stored in the app-private settings file. */
   openRouterApiKey: string;
@@ -27,6 +27,12 @@ export interface AppSettings {
   localAiModel: string;
   /** Optional bearer token for the local server; sent only to the configured local URL. */
   localAiApiKey: string;
+  /** Storage Access Framework URI of the selected on-device GGUF model. */
+  deviceModelUri: string;
+  /** Display name of the selected GGUF file (ends with `.gguf`). */
+  deviceModelName: string;
+  /** Size of the selected GGUF file in bytes when known. */
+  deviceModelSize: number;
 }
 
 export const DEFAULT_AI_MODEL = 'openrouter/free';
@@ -34,6 +40,8 @@ export const MAX_AI_KEY_CHARS = 256;
 export const MAX_AI_MODEL_CHARS = 120;
 export const MAX_LOCAL_AI_URL_CHARS = 300;
 export const LOCAL_AI_URL_PLACEHOLDER = 'http://192.168.1.10:11434/v1';
+export const MAX_DEVICE_MODEL_URI_CHARS = 2048;
+export const MAX_DEVICE_MODEL_NAME_CHARS = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   sound: true,
@@ -48,6 +56,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   localAiUrl: '',
   localAiModel: '',
   localAiApiKey: '',
+  deviceModelUri: '',
+  deviceModelName: '',
+  deviceModelSize: 0,
 };
 
 export const SETTINGS_STORAGE_KEY = 'smaliatlas.settings';
@@ -87,7 +98,7 @@ export const ACCENTS: Record<AccentId, AccentPalette> = {
 const ACCENT_IDS: readonly AccentId[] = ['blue', 'teal', 'violet', 'green'];
 const LOCALE_PREFS: readonly LocalePreference[] = ['auto', 'tr', 'en'];
 const THEME_PREFS: readonly ThemePreference[] = ['dark', 'light', 'system'];
-const AI_PROVIDERS: readonly AiProvider[] = ['openrouter', 'local'];
+const AI_PROVIDERS: readonly AiProvider[] = ['openrouter', 'local', 'device'];
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
 
 function isAccentId(value: unknown): value is AccentId {
@@ -138,6 +149,32 @@ export function normalizeLocalAiModel(value: unknown): string {
   if (cleaned.length === 0 || cleaned.length > MAX_AI_MODEL_CHARS) return '';
   if (!/^[A-Za-z0-9._~:/-]+$/.test(cleaned)) return '';
   return cleaned;
+}
+
+/** Accepts only a Storage Access Framework URI for the selected on-device GGUF model. */
+export function normalizeDeviceModelUri(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.trim();
+  if (cleaned.length === 0 || cleaned.length > MAX_DEVICE_MODEL_URI_CHARS) return '';
+  if (!cleaned.startsWith('content://')) return '';
+  if (/[\s\u0000-\u001f\u007f]/.test(cleaned)) return '';
+  return cleaned;
+}
+
+/** Accepts the display name of a single `.gguf` file; empty or other extensions return ''. */
+export function normalizeDeviceModelName(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.trim();
+  if (cleaned.length === 0 || cleaned.length > MAX_DEVICE_MODEL_NAME_CHARS) return '';
+  if (/[\u0000-\u001f\u007f]/.test(cleaned)) return '';
+  if (!cleaned.toLowerCase().endsWith('.gguf')) return '';
+  return cleaned;
+}
+
+/** Accepts a non-negative finite file size and clamps it to a safe integer. */
+export function normalizeDeviceModelSize(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 0;
+  return Math.min(Math.floor(value), Number.MAX_SAFE_INTEGER);
 }
 
 function parseIpv4Octets(host: string): number[] | null {
@@ -235,6 +272,9 @@ export function buildLocalAiChatUrl(value: unknown): string {
 
 /** True when the active AI provider has everything it needs to send a request. */
 export function isAiConfigured(settings: AppSettings): boolean {
+  if (settings.aiProvider === 'device') {
+    return normalizeDeviceModelUri(settings.deviceModelUri) !== '' && normalizeDeviceModelName(settings.deviceModelName) !== '';
+  }
   if (settings.aiProvider === 'local') {
     return normalizeLocalAiBaseUrl(settings.localAiUrl) !== '' && normalizeLocalAiModel(settings.localAiModel) !== '';
   }
@@ -243,6 +283,7 @@ export function isAiConfigured(settings: AppSettings): boolean {
 
 /** Model shown in the chat chips for the active provider. */
 export function activeAiModel(settings: AppSettings): string {
+  if (settings.aiProvider === 'device') return normalizeDeviceModelName(settings.deviceModelName) || '—';
   if (settings.aiProvider === 'local') return normalizeLocalAiModel(settings.localAiModel) || '—';
   return normalizeAiModel(settings.aiModel);
 }
@@ -288,6 +329,13 @@ export function parseSettings(raw: string | null | undefined): AppSettings {
   out.localAiUrl = normalizeLocalAiBaseUrl(obj.localAiUrl);
   out.localAiModel = normalizeLocalAiModel(obj.localAiModel);
   out.localAiApiKey = normalizeAiApiKey(obj.localAiApiKey);
+  const deviceUri = normalizeDeviceModelUri(obj.deviceModelUri);
+  const deviceName = normalizeDeviceModelName(obj.deviceModelName);
+  if (deviceUri && deviceName) {
+    out.deviceModelUri = deviceUri;
+    out.deviceModelName = deviceName;
+    out.deviceModelSize = normalizeDeviceModelSize(obj.deviceModelSize);
+  }
   return out;
 }
 
@@ -305,7 +353,15 @@ export function serializeSettings(settings: AppSettings): string {
     localAiUrl: normalizeLocalAiBaseUrl(settings.localAiUrl),
     localAiModel: normalizeLocalAiModel(settings.localAiModel),
     localAiApiKey: normalizeAiApiKey(settings.localAiApiKey),
+    deviceModelUri: normalizeDeviceModelUri(settings.deviceModelUri),
+    deviceModelName: normalizeDeviceModelName(settings.deviceModelName),
+    deviceModelSize: normalizeDeviceModelSize(settings.deviceModelSize),
   };
+  if (!clean.deviceModelUri || !clean.deviceModelName) {
+    clean.deviceModelUri = '';
+    clean.deviceModelName = '';
+    clean.deviceModelSize = 0;
+  }
   return JSON.stringify(clean);
 }
 

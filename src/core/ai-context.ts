@@ -164,7 +164,7 @@ function finalizeContext(header: string, sections: ContextSection[], maxChars: n
   const full = [header, ...sections.map((section) => `${section.title}\n${section.body}`)].join('\n\n');
   if (full.length <= maxChars) return full;
 
-  const note = `[Context truncated: some sections were shortened to fit the ${maxChars}-character budget. Call the read-only tools (search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components) to get the missing detail from local files. If the needed detail is not in the tool results either, say so plainly.]`;
+  const note = `[Context truncated: some sections were shortened to fit the ${maxChars}-character budget. Use the local read-only tools (search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components) for missing detail when tools are available; otherwise say plainly that the detail is not in the context.]`;
   const target = Math.max(0, maxChars - note.length - 2);
   const fixed = header.length
     + 2 * sections.length

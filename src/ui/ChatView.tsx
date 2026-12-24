@@ -5,6 +5,7 @@ import type { FileAnnotation } from '../core/annotations';
 import { buildAiContext, type AiContextOptions } from '../core/ai-context';
 import { runAiAgent, type AiAgentStatus } from '../core/ai-agent';
 import { AiRequestError, type AiChatMessage } from '../core/ai-client';
+import { DEVICE_AI_MAX_CONTEXT_CHARS } from '../core/ai-device';
 import { loadElfCode as loadElfFunctionCode } from '../core/ai-tools';
 import type { ApkSigningInfo } from '../core/certificate';
 import { parseElfRelocations, type ElfRelocationReport } from '../core/relocs';
@@ -16,7 +17,9 @@ import {
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { AiMarkdown } from './Markdown';
-import { aiErrorKey, type AiUiErrorCode } from './ai-errors';
+import {
+  aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, aiPrivacyKey, aiProviderKey, aiSubtitleKey, type AiUiErrorCode,
+} from './ai-errors';
 import '../styles-ai.css';
 
 interface Props {
@@ -163,6 +166,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     try {
       const [extras, elfCode] = await Promise.all([getExtras(), getElfCode()]);
       const contextOptions: AiContextOptions = { locale, view, selectedKey, annotation, ...extras };
+      if (provider === 'device') contextOptions.maxChars = DEVICE_AI_MAX_CONTEXT_CHARS;
       if (elfCode) {
         contextOptions.elfDisasm = elfCode.disasm;
         contextOptions.elfPseudo = elfCode.pseudo;
@@ -173,6 +177,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         provider,
         localUrl,
         localApiKey: settings.localAiApiKey,
+        deviceModelUri: settings.deviceModelUri,
+        deviceModelName: settings.deviceModelName,
         model: provider === 'local' ? localModel : settings.aiModel,
         locale,
         context,
@@ -236,10 +242,10 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
       <div className="view-head">
         <div>
           <h2 className="view-title">{t('ai.title')}</h2>
-          <p className="view-sub">{t(provider === 'local' ? 'ai.subtitle.local' : 'ai.subtitle')}</p>
+          <p className="view-sub">{t(aiSubtitleKey(provider))}</p>
         </div>
         <div className="view-tools">
-          <span className="viewbar-chip">{t(provider === 'local' ? 'ai.provider.local' : 'ai.provider.openrouter')}</span>
+          <span className="viewbar-chip">{t(aiProviderKey(provider))}</span>
           <span className="viewbar-chip mono">{t('ai.model', { model: modelLabel })}</span>
         </div>
       </div>
@@ -247,12 +253,12 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         {!ready ? (
           <section className="ai-key-card">
             <div className="ai-key-card-head">
-              {provider === 'local' ? <Bot size={17} /> : <KeyRound size={17} />}
-              {t(provider === 'local' ? 'ai.noLocal.title' : 'ai.noKey.title')}
+              {provider === 'openrouter' ? <KeyRound size={17} /> : <Bot size={17} />}
+              {t(aiNoKeyTitleKey(provider))}
             </div>
-            <p>{t(provider === 'local' ? 'ai.noLocal.body' : 'ai.noKey.body')}</p>
+            <p>{t(aiNoKeyBodyKey(provider))}</p>
             <button type="button" className="btn btn-primary" onClick={onOpenSettings}>
-              {provider === 'local' ? <Bot size={15} /> : <KeyRound size={15} />} {t('ai.openSettings')}
+              {provider === 'openrouter' ? <KeyRound size={15} /> : <Bot size={15} />} {t('ai.openSettings')}
             </button>
           </section>
         ) : (
@@ -316,7 +322,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                 {sending && (
                   <article className="ai-msg assistant pending" role="status">
                     <span className="ai-msg-role">{t('ai.assistant')}</span>
-                    <div className="ai-msg-body"><Loader2 size={14} /> {t(phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}</div>
+                    <div className="ai-msg-body"><Loader2 size={14} /> {t(phase === 'loading' ? 'ai.loadingModel' : phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}</div>
                   </article>
                 )}
               </div>
@@ -352,7 +358,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
             </section>
 
             <div className="ai-footnotes">
-              <p>{t(provider === 'local' ? 'ai.privacy.local' : 'ai.privacy')}</p>
+              <p>{t(aiPrivacyKey(provider))}</p>
               <p>{t('ai.disclaimer')}</p>
             </div>
           </>

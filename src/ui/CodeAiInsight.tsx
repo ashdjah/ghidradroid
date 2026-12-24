@@ -4,6 +4,7 @@ import type { Project } from '../core/analyze';
 import { AI_CODE_INSIGHT_MAX_CHARS, buildAiContext, type AiContextOptions } from '../core/ai-context';
 import { runAiAgent, type AiAgentStatus } from '../core/ai-agent';
 import { AiRequestError } from '../core/ai-client';
+import { DEVICE_AI_MAX_CONTEXT_CHARS } from '../core/ai-device';
 import { loadElfCode } from '../core/ai-tools';
 import {
   isAiConfigured, normalizeLocalAiBaseUrl, normalizeLocalAiModel, normalizeOpenRouterKey, type AiProvider,
@@ -11,10 +12,12 @@ import {
 import { useI18n } from '../i18n';
 import { useSettings } from './settings-context';
 import { AiMarkdown } from './Markdown';
-import { aiErrorKey, type AiUiErrorCode } from './ai-errors';
+import {
+  aiCodeNoteKey, aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, type AiUiErrorCode,
+} from './ai-errors';
 
 export interface CodeAiInsightController {
-  /** True when the active provider (OpenRouter key or local URL + model) is configured. */
+  /** True when the active provider (OpenRouter key, local URL + model or selected GGUF) is configured. */
   ready: boolean;
   provider: AiProvider;
   running: boolean;
@@ -83,7 +86,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
           locale,
           view: 'code',
           selectedKey,
-          maxChars: AI_CODE_INSIGHT_MAX_CHARS,
+          maxChars: provider === 'device' ? DEVICE_AI_MAX_CONTEXT_CHARS : AI_CODE_INSIGHT_MAX_CHARS,
         };
         if (fn) {
           const code = await loadElfCode(project, fn);
@@ -100,6 +103,8 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
           provider,
           localUrl,
           localApiKey: settings.localAiApiKey,
+          deviceModelUri: settings.deviceModelUri,
+          deviceModelName: settings.deviceModelName,
           model: provider === 'local' ? localModel : settings.aiModel,
           locale,
           context,
@@ -158,7 +163,7 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
   onOpenSettings: () => void;
 }) {
   const { t } = useI18n();
-  const statusKey = ai.phase === 'tools' ? 'ai.inspecting' : ai.phase === 'answering' ? 'ai.writing' : 'ai.sending';
+  const statusKey = ai.phase === 'loading' ? 'ai.loadingModel' : ai.phase === 'tools' ? 'ai.inspecting' : ai.phase === 'answering' ? 'ai.writing' : 'ai.sending';
   return (
     <section className="code-ai" aria-label={t('ai.code.title')}>
       <div className="code-ai-head">
@@ -174,11 +179,11 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
       {!ai.ready ? (
         <div className="code-ai-nokey">
           <p>
-            <strong>{t(ai.provider === 'local' ? 'ai.noLocal.title' : 'ai.noKey.title')}</strong>{' '}
-            {t(ai.provider === 'local' ? 'ai.noLocal.body' : 'ai.noKey.body')}
+            <strong>{t(aiNoKeyTitleKey(ai.provider))}</strong>{' '}
+            {t(aiNoKeyBodyKey(ai.provider))}
           </p>
           <button type="button" className="btn btn-small" onClick={onOpenSettings}>
-            {ai.provider === 'local' ? <Bot size={13} /> : <KeyRound size={13} />} {t('ai.openSettings')}
+            {ai.provider === 'openrouter' ? <KeyRound size={13} /> : <Bot size={13} />} {t('ai.openSettings')}
           </button>
         </div>
       ) : (
@@ -205,7 +210,7 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
                 <AiMarkdown text={ai.answer} />
               </div>
               <div className="code-ai-foot">
-                <span>{t((ai.answerProvider ?? ai.provider) === 'local' ? 'ai.code.note.local' : 'ai.code.note')}</span>
+                <span>{t(aiCodeNoteKey(ai.answerProvider ?? ai.provider))}</span>
                 {ai.model && <span className="mono">{t('ai.model', { model: ai.model })}</span>}
                 <span>{t('ai.disclaimer')}</span>
               </div>

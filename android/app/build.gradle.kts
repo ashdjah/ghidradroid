@@ -4,17 +4,38 @@ plugins {
 }
 
 val updateKeystore = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+val llamaCppDir = rootProject.layout.projectDirectory.dir(".llama-cpp/llama.cpp-1.2.0").asFile.absolutePath
 
 android {
     namespace = "com.smaliatlas.app"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.smaliatlas.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "0.20.0-beta"
+        versionCode = 30
+        versionName = "0.21.0-beta"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DANDROID_STL=c++_static",
+                    "-DLLAMA_CPP_DIR=$llamaCppDir"
+                )
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {

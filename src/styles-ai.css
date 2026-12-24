@@ -563,3 +563,21 @@
   .settings-input-wrap input { padding-right: 52px; }
   .settings-input-btn { width: 48px; height: 48px; right: 0; }
 }
+
+.settings-device-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.settings-device-current.has-model { color: var(--text); }
+.settings-device-current strong { font-size: 12px; font-weight: 600; color: var(--text); }
+.settings-device-actions { display: flex; gap: 8px; flex-wrap: wrap; }

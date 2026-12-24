@@ -1,10 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Check, Eye, EyeOff, RotateCcw, Settings as SettingsIcon, X } from 'lucide-react';
+import { Check, Eye, EyeOff, FileUp, RotateCcw, Settings as SettingsIcon, Trash2, X } from 'lucide-react';
 import {
   ACCENTS, DEFAULT_AI_MODEL, LOCAL_AI_URL_PLACEHOLDER, MAX_AI_KEY_CHARS, MAX_AI_MODEL_CHARS, MAX_LOCAL_AI_URL_CHARS,
-  normalizeAiApiKey, normalizeAiModel, normalizeLocalAiBaseUrl, normalizeLocalAiModel, normalizeOpenRouterKey,
+  normalizeAiApiKey, normalizeAiModel, normalizeDeviceModelName, normalizeDeviceModelUri, normalizeLocalAiBaseUrl,
+  normalizeLocalAiModel, normalizeOpenRouterKey,
   type AccentId, type AiProvider, type LocalePreference, type ThemePreference,
 } from '../core/settings';
+import {
+  DEVICE_MODEL_PICKED_EVENT, DEVICE_MODEL_PICK_ERROR_EVENT, isDeviceAiAvailable, normalizeDeviceSelection,
+  requestDeviceModelPicker, unloadDeviceModel,
+} from '../core/ai-device';
+import { formatBytes } from '../core/analyze';
 import { useI18n, type MessageKey } from '../i18n';
 import { useSettings } from './settings-context';
 import { morphIn } from './motion';
@@ -35,6 +41,7 @@ const THEME_OPTIONS: { id: ThemePreference; key: MessageKey }[] = [
 
 const AI_PROVIDER_OPTIONS: { id: AiProvider; key: MessageKey }[] = [
   { id: 'openrouter', key: 'settings.ai.providerOpenRouter' },
+  { id: 'device', key: 'settings.ai.providerDevice' },
   { id: 'local', key: 'settings.ai.providerLocal' },
 ];
 
@@ -66,6 +73,7 @@ export default function SettingsDialog({ open, onClose }: Props) {
   const { settings, updateSettings, resetSettings } = useSettings();
   const [resetDone, setResetDone] = useState(false);
   const [showKey, setShowKey] = useState(false);
+  const [pickError, setPickError] = useState<'not_gguf' | 'failed' | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -76,6 +84,7 @@ export default function SettingsDialog({ open, onClose }: Props) {
     if (open) {
       setResetDone(false);
       setShowKey(false);
+      setPickError(null);
     }
   }, [open]);
 
@@ -86,11 +95,40 @@ export default function SettingsDialog({ open, onClose }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  useEffect(() => {
+    const onPicked = (event: Event) => {
+      const detail = (event as CustomEvent<{ uri?: unknown; name?: unknown; size?: unknown }>).detail;
+      const selection = normalizeDeviceSelection(detail?.uri, detail?.name, detail?.size);
+      if (!selection.deviceModelUri || !selection.deviceModelName) {
+        setPickError('not_gguf');
+        return;
+      }
+      setPickError(null);
+      unloadDeviceModel();
+      updateSettings(selection);
+    };
+    const onPickError = (event: Event) => {
+      const code = (event as CustomEvent<unknown>).detail;
+      setPickError(code === 'not_gguf' ? 'not_gguf' : 'failed');
+    };
+    window.addEventListener(DEVICE_MODEL_PICKED_EVENT, onPicked);
+    window.addEventListener(DEVICE_MODEL_PICK_ERROR_EVENT, onPickError);
+    return () => {
+      window.removeEventListener(DEVICE_MODEL_PICKED_EVENT, onPicked);
+      window.removeEventListener(DEVICE_MODEL_PICK_ERROR_EVENT, onPickError);
+    };
+  }, [updateSettings]);
+
   if (!open) return null;
 
   const localUrlInvalid = settings.localAiUrl.trim().length > 0 && normalizeLocalAiBaseUrl(settings.localAiUrl) === '';
   const localModelInvalid = settings.localAiModel.trim().length > 0 && normalizeLocalAiModel(settings.localAiModel) === '';
   const localProvider = settings.aiProvider === 'local';
+  const deviceProvider = settings.aiProvider === 'device';
+  const deviceAvailable = isDeviceAiAvailable();
+  const deviceUri = normalizeDeviceModelUri(settings.deviceModelUri);
+  const deviceName = normalizeDeviceModelName(settings.deviceModelName);
+  const deviceSelected = deviceUri !== '' && deviceName !== '';
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -213,7 +251,12 @@ export default function SettingsDialog({ open, onClose }: Props) {
                       role="radio"
                       aria-checked={selected}
                       className={`settings-locale${selected ? ' selected' : ''}`}
-                      onClick={() => { updateSettings({ aiProvider: opt.id }); setShowKey(false); }}
+                      onClick={() => {
+                        if (settings.aiProvider === 'device' && opt.id !== 'device') unloadDeviceModel();
+                        updateSettings({ aiProvider: opt.id });
+                        setShowKey(false);
+                        setPickError(null);
+                      }}
                     >
                       {t(opt.key)}
                     </button>
@@ -306,6 +349,59 @@ export default function SettingsDialog({ open, onClose }: Props) {
                   <span id="settings-ai-local-key-desc" className="settings-field-desc">{t('settings.ai.localKeyDesc')}</span>
                 </div>
                 <p className="settings-ai-note">{t('settings.ai.localNote')}</p>
+              </>
+            ) : deviceProvider ? (
+              <>
+                <div className="settings-field">
+                  <label>{t('settings.ai.deviceModelLabel')}</label>
+                  <div className={`settings-device-current${deviceSelected ? ' has-model' : ''}`} role="status">
+                    {deviceSelected ? (
+                      <>
+                        <strong className="mono" title={deviceName}>{deviceName}</strong>
+                        {settings.deviceModelSize > 0 && <span>{formatBytes(settings.deviceModelSize)}</span>}
+                      </>
+                    ) : (
+                      <span>{t('settings.ai.deviceEmpty')}</span>
+                    )}
+                  </div>
+                  {!deviceAvailable && (
+                    <span className="settings-field-desc">{t('settings.ai.deviceUnsupported')}</span>
+                  )}
+                  {deviceAvailable && (
+                    <div className="settings-device-actions">
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        onClick={() => {
+                          setPickError(null);
+                          if (!requestDeviceModelPicker()) setPickError('failed');
+                        }}
+                      >
+                        <FileUp size={14} /> {t(deviceSelected ? 'settings.ai.devicePickAgain' : 'settings.ai.devicePick')}
+                      </button>
+                      {deviceSelected && (
+                        <button
+                          type="button"
+                          className="btn btn-small btn-ghost"
+                          onClick={() => {
+                            unloadDeviceModel();
+                            setPickError(null);
+                            updateSettings({ deviceModelUri: '', deviceModelName: '', deviceModelSize: 0 });
+                          }}
+                        >
+                          <Trash2 size={13} /> {t('settings.ai.deviceRemove')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {pickError && (
+                    <span className="settings-field-error" role="alert">
+                      {t(pickError === 'not_gguf' ? 'settings.ai.devicePickNotGguf' : 'settings.ai.devicePickFailed')}
+                    </span>
+                  )}
+                  <span className="settings-field-desc">{t('settings.ai.deviceModelDesc')}</span>
+                </div>
+                <p className="settings-ai-note">{t('settings.ai.deviceNote')}</p>
               </>
             ) : (
               <>

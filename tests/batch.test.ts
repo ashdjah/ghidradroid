@@ -7,7 +7,7 @@ import { analyzeSource } from '../src/core/analyze';
 import { memorySource, type ByteSource } from '../src/core/source';
 
 const GENERATED = Date.UTC(2026, 11, 23, 12, 0, 0);
-const VERSION = '0.20.0-beta';
+const VERSION = '0.21.0-beta';
 
 function analysis(verdict: string, riskScore: number, findings: BatchAnalysisLike['scan']['findings'] = []): BatchAnalysisLike {
   return {

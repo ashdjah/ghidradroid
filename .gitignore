@@ -13,6 +13,8 @@ android/build/
 android/app/build/
 android/local.properties
 android/app/src/main/assets/www/
+android/app/.cxx/
+android/.llama-cpp/
 # Local Gradle wrapper (run `gradle wrapper --gradle-version 8.11.1` in android/)
 android/gradle/
 android/gradlew
