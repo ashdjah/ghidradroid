@@ -485,6 +485,28 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.16.2-beta — AI chat code inspection, larger context and Markdown answers
+
+### AI chat
+- [x] Read-only local tool loop (`src/core/ai-tools.ts`, `src/core/ai-agent.ts`, `src/core/ai-client.ts`): 9 tools — `search_code`, `list_classes`, `list_class_methods`, `read_method`, `read_elf_function`, `search_strings`, `get_findings`, `get_decoder_items`, `get_components`; validated arguments, limits of 6 rounds / 16 calls per question, 14,000 chars per tool result and 32,000 chars total tool output; long results return `nextOffset` pagination; on first-round provider rejection (400/404/422) retries once without tools
+- [x] Larger AI context (`src/core/ai-context.ts`): budget 32,000 → 64,000 chars; findings up to 300 (detail 1,600 chars, 12 evidence entries × 260 chars), decoder items up to 200 (value 1,200 chars); expanded selected method/ELF/manifest/APK/relocation/signing/resource/class/string caps
+- [x] Safe Markdown renderer (`src/ui/Markdown.tsx`) for assistant messages: headings, lists, emphasis, inline code and fenced code blocks; no HTML injection and model links are not clickable; user messages stay plain text; status line while inspecting/writing (`ai.inspecting`, `ai.writing`, TR/EN in `src/i18n/messages/ai.ts`); Markdown styles in `src/styles-ai.css`
+- [x] Final review fixes: every requested tool call gets a matching tool response when the call limit is reached; class lookup no longer strips a leading `L` from normal class names; tool exceptions return an error message to the model instead of aborting the chat
+
+### Tests and checks
+- [x] `tests/ai-tools.test.ts` (14 tests: tools, argument validation, pagination, caps, leading-`L` lookup, tool errors, agent loop/fallback, tool-call limit matching, Markdown); `tests/ai.test.ts` (14 tests); `tests/batch.test.ts` version
+- [x] Unit tests (40 files, 307 tests), `tsc`, `npm run build`, local `./android/build-apk.sh`; local `dist/index.html` 6,355,285 bytes (SHA-256 `f5579b0d…1413`), local APK 5,826,568 bytes (SHA-256 `aa0af80d…4657`, default debug key `0c014f10…1ec6`, versionCode 27, `0.16.2-beta`, embedded web hash matches, permissions `INTERNET` + `REQUEST_INSTALL_PACKAGES` only; local debug APK size differs from the CI APK, which is the released artifact)
+- [x] No new Android permission, Kotlin bridge method, dependency or network destination; CSP `connect-src` remains `https://api.github.com` + `https://openrouter.ai`
+- [ ] Preview-browser smoke for chat status lines, Markdown answers, tool activity and phone-width layout (not run: preview browser blocked by administrator)
+- [ ] Install and test on a physical device, including a live OpenRouter request with tool calling, pagination and the tools fallback (no device/emulator and no real user key available)
+
+### Repository
+- [x] Version `0.16.2-beta`, versionCode 27
+- [x] Pushed through the GitHub integration: apply commit `2ae7b851` ("Fix AI tool-call limit handling, class name lookup and tool errors"), cleanup commit `5bc171e8`; remote tree compared identical to local for all 214 tracked files; temporary sync files removed
+- [x] CI run `51596163490` (head `5bc171e8`) passed `web` (307 tests, build) + `android`; artifacts verified (web `index.html` 6,352,957 bytes, SHA-256 `a241f2bc…c2fb1e`; APK 3,568,463 bytes, SHA-256 `f684206f…f5a9`, update cert `dcc2a148…0a24`, embedded web hash matches the web artifact); earlier pre-fix CI run `51595004518` (head `2324360f`) had also passed
+- [x] Released `v0.16.2-beta` as a full release ([v0.16.2-beta](https://github.com/ashdjah/smaliatlas/releases/tag/v0.16.2-beta), release id `496167049`, tag commit `5bc171e8`, marked latest); `Release APK` run `51597091322` attached `SmaliAtlas-debug.apk` (asset id `934750943`, 3,568,463 bytes, SHA-256 `f684206f…f5a9`, GitHub asset digest `sha256:f684206f…f5a9`), byte-identical to the CI APK; no other asset
+- [x] Release docs updated with CI and release facts
+
 ## v0.16.1-beta — BYOK OpenRouter AI chat
 
 ### AI chat
