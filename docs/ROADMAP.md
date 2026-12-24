@@ -485,6 +485,28 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.21.0-beta — Cihazdaki GGUF modeli (llama.cpp + JNI)
+
+### On-device AI
+- [x] Third AI provider `device` (`Cihazdaki model (.gguf)` / `On-device model (.gguf)`) in `src/core/settings.ts` (`deviceModelUri`, `deviceModelName`, `deviceModelSize`; `content://` + `.gguf` validation, old settings default to OpenRouter, appearance reset keeps the fields)
+- [x] `src/core/ai-device.ts`: WebView bridge wrapper (`requestDeviceModelPicker`, `isDeviceAiAvailable`, `requestDeviceTurn`, `unloadDeviceModel`, `parseDeviceModelState`, `buildDeviceMessages`, `normalizeDeviceSelection`); load → state polling → chat → result polling (80 ms), cancel, 300 s load/chat timeouts; events `smaliatlas:gguf-picked` / `smaliatlas:gguf-pick-error`
+- [x] `ChatView.tsx`, `CodeAiInsight.tsx`, `ai-errors.ts`, `SettingsDialog.tsx`, `App.tsx`, `src/i18n/messages/ai.ts`, `src/styles-ai.css`: device provider choice and `.gguf` picker/replace/remove with size and validation errors, on-device chip, setup card without a model, offline privacy note, loading/generating/cancel states, localized `device-unsupported`/`device-config`/`device-load`/`device-busy`/`device-context`/`device-runtime` errors; device chat is tool-free, 3,000-character context, last 4 messages, 768 output tokens, temperature 0.2, top_p 0.95
+- [x] Android `MainActivity.kt`: SAF `ACTION_OPEN_DOCUMENT` picker (`REQ_PICK_GGUF = 1004`), `takePersistableUriPermission`, `pickDeviceModel`/`loadDeviceModel`/`getDeviceModelState`/`startDeviceChat`/`pollDeviceChat`/`cancelDeviceChat`/`unloadDeviceModel`, `onGgufPicked`/`onGgufPickError` callbacks, unload on provider change, model removal/replacement and `onDestroy`
+- [x] `LocalAiEngine.kt`: single-thread executor, `System.loadLibrary("smali_llama")`, PFD opened with `openFileDescriptor` and passed as `/proc/self/fd/<fd>` (mmap, no copy), PFD closed after load, JSON state/chat protocol, UTF-8-safe `TokenSink`, `unsupported` when the native library is missing
+- [x] `cpp/smali_llama_jni.cpp`: llama.cpp v1.2.0 (`llama_model_default_params` with `n_gpu_layers = 0`, `split_mode = LLAMA_SPLIT_MODE_NONE`, `load_mode = LLAMA_LOAD_MODE_MMAP`, `lazy_mode = LLAMA_LAZY_MODE_OFF`), chat template or `chatml` fallback, `llama_batch_ext_*` + `llama_process(LLAMA_PROCESS_TYPE_DECODE)`, `llama_sampler_chain` (`top_k 40`, `top_p`, `temp`, `dist`), context 1,024..8,192 capped at the training context (default 4,096), `LLAMA_LOAD_MODE_MMAP`, UTF-8 boundary flush, atomic `g_cancel` + `llama_set_abort_callback`
+- [x] `cpp/CMakeLists.txt`: static llama.cpp (`BUILD_SHARED_LIBS=OFF`, tools/server/OpenSSL/OpenMP off), links only `llama` + `log` into `libsmali_llama.so`
+- [x] Build: `android/prepare-llama.sh` (pinned llama.cpp v1.2.0 tarball, SHA-256 `37b7738a…f895`, `android/.llama-cpp` cache), `android/app/build.gradle.kts` (versionCode 30, `0.21.0-beta`, NDK 27.2.12479018, CMake 3.22.1, ABI filters `arm64-v8a`/`armeabi-v7a`/`x86_64`), `build-apk.sh`, CI and `Release APK` workflows install NDK + CMake with `sdkmanager`
+- [x] No new Android permission, network destination or JavaScript dependency; the device provider calls no `fetch`; `INTERNET` and `REQUEST_INSTALL_PACKAGES` only
+
+### Tests and checks
+- [x] `tests/ai-device.test.ts` (11 tests), updated `tests/settings.test.ts`, `tests/ai.test.ts`, `tests/ai-tools.test.ts`; `tests/batch.test.ts` version updated; `npx tsc --noEmit --noUnusedLocals --noUnusedParameters` passes; 42 files / 345 tests pass
+- [ ] Host inference run against a real GGUF (not run in this workspace; JNI library compiled only)
+- [ ] Device/emulator verification: real GGUF load, memory-mapped inference, RAM use, speed, output quality, SAF persisted permission, WebView bridge calls, loading/cancel/unload flows and phone-width UI (no device/emulator; preview browser blocked)
+
+### Repository
+- [x] Version `0.21.0-beta`, versionCode 30; llama.cpp v1.2.0 (MIT) recorded in `THIRD_PARTY_NOTICES.md`, `docs/LICENSE_AUDIT.md` and `licenses/llama.cpp-LICENSE`
+- [x] Local build, CI, release and final docs sync: `Sync docs` run `51647812805` applied the code patch in bot commit `23c9dc7b` (workflow files updated separately in `4b18ad6e` / `2f48af2f`), CI run `51647928483` (run 435) passed `web` (345 tests, build) and `android` (llama.cpp + APK build, `apksigner verify`); release `v0.21.0-beta` (id `496506167`, tag commit `23c9dc7b`, marked latest) asset `SmaliAtlas-debug.apk` (asset id `936273041`, 45,543,845 bytes, SHA-256 `3af0f92c…2e33`) is byte-identical to the CI APK and `Release APK` run `51649111877` succeeded; final docs synced separately with a temporary workflow
+
 ## v0.20.0-beta — Yerel yapay zekâ sağlayıcısı ve uygulama içi güncelleme notları
 
 ### Local AI provider
