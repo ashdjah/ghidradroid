@@ -117,7 +117,9 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       return { content: turn.content, model: usedModel, toolCalls: executed };
     }
     if (executed >= AI_MAX_TOOL_CALLS) {
-      return { content: turn.content || '', model: usedModel, toolCalls: executed };
+      if (turn.content) return { content: turn.content, model: usedModel, toolCalls: executed };
+      messages.push({ role: 'user', content: 'Tool call limit reached. Give your final answer now using the data already gathered.' });
+      break;
     }
 
     messages.push(turn.assistantMessage);
@@ -141,6 +143,14 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       });
     }
     if (turn.toolCalls.length > available) {
+      for (const dropped of turn.toolCalls.slice(available)) {
+        messages.push({
+          role: 'tool',
+          tool_call_id: dropped.id,
+          name: dropped.function.name,
+          content: '[Tool output omitted: tool call limit reached for this question. Answer from the data already gathered.]',
+        });
+      }
       messages.push({
         role: 'user',
         content: 'Tool call limit reached. Give your final answer now using the data already gathered.',

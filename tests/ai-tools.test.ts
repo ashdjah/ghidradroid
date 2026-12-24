@@ -93,6 +93,14 @@ describe('AI tool catalog and execution', () => {
     expect(members).toContain('label=');
     const notFound = await executeAiTool(env(demo), 'list_class_methods', { class: 'zzz_not_a_class_zzz' });
     expect(notFound).toContain('No class matched');
+    const byDescriptor = await executeAiTool(env(demo), 'list_class_methods', { class: 'Lcom/smaliatlas/demo/Vault;' });
+    expect(byDescriptor).toContain('com.smaliatlas.demo.Vault');
+    const loaderGroup = {
+      ...demo.classes[0],
+      cls: { ...demo.classes[0].cls, name: 'com.example.Loader', simpleName: 'Loader', descriptor: 'Lcom/example/Loader;' },
+    };
+    const byLName = await executeAiTool(env({ ...demo, classes: [loaderGroup] }), 'list_class_methods', { class: 'Loader' });
+    expect(byLName).toContain('com.example.Loader');
   });
 
   it('returns all scan findings with evidence, filtering and paging', async () => {
@@ -246,6 +254,35 @@ describe('AI agent tool loop', () => {
     });
     expect(result.content).toBe('Araçsız yanıt.');
     expect(result.toolCalls).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('caps tool calls and answers every requested call id with a tool message', async () => {
+    const idCalls = Array.from({ length: 17 }, (_, index) => ({
+      id: `call_${index}`,
+      type: 'function',
+      function: { name: 'list_classes', arguments: JSON.stringify({ limit: 1, offset: index }) },
+    }));
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (fetchMock.mock.calls.length === 1) {
+        return jsonResponse(200, { choices: [{ message: { content: null, tool_calls: idCalls } }] });
+      }
+      const body = JSON.parse(String(init?.body)) as { messages: OpenRouterMessage[]; tools?: unknown[] };
+      expect(body.tools).toBeUndefined();
+      const assistant = body.messages.find((message) => message.role === 'assistant');
+      expect(assistant?.tool_calls).toHaveLength(17);
+      const toolMessages = body.messages.filter((message) => message.role === 'tool');
+      expect(toolMessages).toHaveLength(17);
+      expect(toolMessages.map((message) => message.tool_call_id)).toEqual(idCalls.map((call) => call.id));
+      expect(toolMessages[16].content).toContain('Tool output omitted');
+      return jsonResponse(200, { choices: [{ message: { content: 'Sınırlı yanıt.' } }] });
+    });
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.content).toBe('Sınırlı yanıt.');
+    expect(result.toolCalls).toBe(16);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

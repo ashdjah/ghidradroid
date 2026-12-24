@@ -237,7 +237,8 @@ function sliceWindow(text: string, offset: number, limit: number): string {
 
 function findClasses(project: Project, query: string): { exact: ClassGroup[]; partial: ClassGroup[] } {
   const q = query.trim().toLowerCase();
-  const qDotted = q.replace(/\//g, '.').replace(/^l/, '').replace(/;$/, '');
+  const isDescriptor = q.startsWith('l') && (q.includes('/') || q.endsWith(';'));
+  const qDotted = (isDescriptor ? q.slice(1).replace(/;$/, '') : q).replace(/\//g, '.');
   const exact: ClassGroup[] = [];
   const partial: ClassGroup[] = [];
   for (const group of project.classes) {
@@ -663,17 +664,21 @@ export async function executeAiTool(env: AiToolEnv, name: string, args: unknown)
     return toolError(`invalid arguments: ${(error as Error).message}`);
   }
   let output: string;
-  switch (name) {
-    case 'search_code': output = await toolSearchCode(env.project, parsed); break;
-    case 'list_classes': output = toolListClasses(env.project, parsed); break;
-    case 'list_class_methods': output = toolListClassMethods(env.project, parsed); break;
-    case 'read_method': output = toolReadMethod(env.project, parsed, env.locale); break;
-    case 'read_elf_function': output = await toolReadElfFunction(env, parsed); break;
-    case 'search_strings': output = toolSearchStrings(env, parsed); break;
-    case 'get_findings': output = toolGetFindings(env.project, parsed); break;
-    case 'get_decoder_items': output = toolGetDecoderItems(env, parsed); break;
-    case 'get_components': output = toolGetComponents(env.project, parsed); break;
-    default: return toolError(`unknown tool "${name}"`);
+  try {
+    switch (name) {
+      case 'search_code': output = await toolSearchCode(env.project, parsed); break;
+      case 'list_classes': output = toolListClasses(env.project, parsed); break;
+      case 'list_class_methods': output = toolListClassMethods(env.project, parsed); break;
+      case 'read_method': output = toolReadMethod(env.project, parsed, env.locale); break;
+      case 'read_elf_function': output = await toolReadElfFunction(env, parsed); break;
+      case 'search_strings': output = toolSearchStrings(env, parsed); break;
+      case 'get_findings': output = toolGetFindings(env.project, parsed); break;
+      case 'get_decoder_items': output = toolGetDecoderItems(env, parsed); break;
+      case 'get_components': output = toolGetComponents(env.project, parsed); break;
+      default: return toolError(`unknown tool "${name}"`);
+    }
+  } catch (error) {
+    return toolError(`tool "${name}" failed: ${(error as Error).message}`);
   }
   return clip(output, AI_TOOL_MAX_RESULT_CHARS + 1_000);
 }
