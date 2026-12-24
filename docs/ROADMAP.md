@@ -504,6 +504,10 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 
 ### Repository
 - [x] Version `0.16.1-beta`, versionCode 26
+- [x] Pushed through the GitHub integration: sync workflow run `51586110014` applied the release payload (apply commit `b013893f`; cleanup commit `c5c79186`; remote tree compared identical to local for all 210 non-ignored files; temporary sync files removed)
+- [x] CI run `51586215919` (head `c5c79186`) passed `web` + `android`; artifacts verified (web `index.html` 6,322,206 bytes, SHA-256 `b4a033b2…894b`; APK 3,557,547 bytes, SHA-256 `0ebd5ccf…4cd67`, update cert `dcc2a148…0a24`, embedded web hash matches the web artifact)
+- [x] Released `v0.16.1-beta` as a full release ([v0.16.1-beta](https://github.com/ashdjah/smaliatlas/releases/tag/v0.16.1-beta), release id `496097989`, tag commit `c5c79186`, marked latest); `Release APK` run `51586885876` attached `SmaliAtlas-debug.apk` (asset id `934452262`, 3,557,547 bytes, SHA-256 `0ebd5ccf…4cd67`, GitHub asset digest `sha256:0ebd5ccf…4cd67`), byte-identical to the CI APK; no other asset
+- [x] Release docs updated with CI and release facts
 
 ## v0.15.0-beta — Çalışma tezgâhı özellikleri (18 özellik)
 
