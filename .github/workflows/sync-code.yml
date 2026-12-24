@@ -1,0 +1,29 @@
+name: Sync code
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          cat .sync/codepart-* | tr -d '\r\n' | base64 -d | gunzip > "$RUNNER_TEMP/change.patch"
+          git apply --whitespace=nowarn "$RUNNER_TEMP/change.patch"
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf .sync .github/workflows/sync-code.yml
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 1; fi
+          git commit -m "Release v0.20.0-beta: local AI server provider and in-app release notes"
+          git push
