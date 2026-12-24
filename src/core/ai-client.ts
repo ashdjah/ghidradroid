@@ -70,6 +70,8 @@ export type AiErrorCode =
   | 'device-unsupported'
   | 'device-config'
   | 'device-load'
+  | 'device-storage'
+  | 'device-copy'
   | 'device-busy'
   | 'device-context'
   | 'device-runtime';

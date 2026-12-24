@@ -2,9 +2,9 @@
  * On-device GGUF chat through the Android bridge (llama.cpp JNI).
  *
  * This provider never touches the network: messages go to the native
- * LocalAiEngine, which loads the user-selected `.gguf` file and generates the
- * reply on the phone. Polling keeps the WebView responsive and makes
- * cancellation immediate.
+ * LocalAiEngine, which copies the user-selected `.gguf` file into app-private
+ * storage, loads it from there and generates the reply on the phone. Polling
+ * keeps the WebView responsive and makes cancellation immediate.
  */
 
 import { AiRequestError, buildAiSystemPrompt, type OpenRouterMessage } from './ai-client';
@@ -23,7 +23,7 @@ export const DEVICE_AI_MAX_MESSAGE_CHARS = 1000;
 export const DEVICE_AI_MAX_OUTPUT_TOKENS = 768;
 export const DEVICE_AI_TEMPERATURE = 0.2;
 export const DEVICE_AI_TOP_P = 0.95;
-export const DEVICE_AI_LOAD_TIMEOUT_MS = 300_000;
+export const DEVICE_AI_LOAD_TIMEOUT_MS = 600_000;
 export const DEVICE_AI_REPLY_TIMEOUT_MS = 300_000;
 export const DEVICE_AI_LOAD_POLL_MS = 150;
 export const DEVICE_AI_POLL_MS = 80;
@@ -80,6 +80,27 @@ export function unloadDeviceModel(): boolean {
   } catch {
     return false;
   }
+}
+
+/** Frees the loaded model and deletes the app-private GGUF copy; older bridges only unload. */
+export function deleteDeviceModelCopy(): boolean {
+  const bridge = deviceBridge();
+  if (!bridge) return false;
+  if (typeof bridge.deleteDeviceModelCopy === 'function') {
+    try {
+      return bridge.deleteDeviceModelCopy() !== false;
+    } catch {
+      return false;
+    }
+  }
+  if (typeof bridge.unloadDeviceModel === 'function') {
+    try {
+      return bridge.unloadDeviceModel() !== false;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 function readBridgeText(read: () => string | null | undefined): string {
@@ -243,7 +264,10 @@ async function ensureDeviceModelLoaded(
     if (state.state === 'ready') return state.model;
     if (state.state === 'unsupported') throw new AiRequestError('device-unsupported');
     if (state.state === 'error') {
-      throw new AiRequestError(state.code === 'access' ? 'device-config' : 'device-load');
+      if (state.code === 'access') throw new AiRequestError('device-config');
+      if (state.code === 'storage') throw new AiRequestError('device-storage');
+      if (state.code === 'copy') throw new AiRequestError('device-copy');
+      throw new AiRequestError('device-load');
     }
     if (state.state === 'loading' && !loadingAnnounced) {
       loadingAnnounced = true;

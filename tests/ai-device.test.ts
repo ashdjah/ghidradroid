@@ -5,7 +5,7 @@ import { runAiAgent } from '../src/core/ai-agent';
 import { buildAiSystemPrompt, requestOpenRouterTurn, type OpenRouterMessage } from '../src/core/ai-client';
 import {
   DEVICE_AI_MAX_CONTEXT_CHARS, DEVICE_AI_MAX_HISTORY_MESSAGES, buildDeviceMessages, isDeviceAiAvailable,
-  parseDeviceModelState, requestDeviceModelPicker, requestDeviceTurn, unloadDeviceModel,
+  parseDeviceModelState, requestDeviceModelPicker, requestDeviceTurn, unloadDeviceModel, deleteDeviceModelCopy,
 } from '../src/core/ai-device';
 import { aiErrorKey, aiNoKeyBodyKey, aiNoKeyTitleKey, aiPrivacyKey, aiProviderKey, aiSubtitleKey } from '../src/ui/ai-errors';
 import type { AndroidFileBridge } from '../src/core/platform-source';
@@ -51,16 +51,24 @@ async function expectCode(promise: Promise<unknown>, code: string): Promise<void
 }
 
 describe('on-device GGUF bridge and state', () => {
-  it('detects the bridge methods and forwards picker and unload calls', () => {
+  it('detects the bridge methods and forwards picker, unload and copy-delete calls', () => {
     expect(isDeviceAiAvailable()).toBe(false);
     expect(requestDeviceModelPicker()).toBe(false);
     expect(unloadDeviceModel()).toBe(false);
+    expect(deleteDeviceModelCopy()).toBe(false);
     const pickDeviceModel = vi.fn(() => true);
-    stubWindow(makeBridge({ pickDeviceModel }));
+    const deleteDeviceModelCopyBridge = vi.fn(() => true);
+    stubWindow(makeBridge({ pickDeviceModel, deleteDeviceModelCopy: deleteDeviceModelCopyBridge }));
     expect(isDeviceAiAvailable()).toBe(true);
     expect(requestDeviceModelPicker()).toBe(true);
     expect(unloadDeviceModel()).toBe(true);
+    expect(deleteDeviceModelCopy()).toBe(true);
+    expect(deleteDeviceModelCopyBridge).toHaveBeenCalledTimes(1);
     expect(pickDeviceModel).toHaveBeenCalledTimes(1);
+    const unloadDeviceModelBridge = vi.fn(() => true);
+    stubWindow(makeBridge({ unloadDeviceModel: unloadDeviceModelBridge }));
+    expect(deleteDeviceModelCopy()).toBe(true);
+    expect(unloadDeviceModelBridge).toHaveBeenCalledTimes(1);
   });
 
   it('parses every native state and rejects malformed payloads', () => {
@@ -101,6 +109,8 @@ describe('on-device GGUF bridge and state', () => {
   it('maps device error codes and provider labels to localized keys', () => {
     expect(aiErrorKey('device-config', 'device')).toBe('ai.error.deviceConfig');
     expect(aiErrorKey('device-load', 'device')).toBe('ai.error.deviceLoad');
+    expect(aiErrorKey('device-storage', 'device')).toBe('ai.error.deviceStorage');
+    expect(aiErrorKey('device-copy', 'device')).toBe('ai.error.deviceCopy');
     expect(aiErrorKey('device-busy', 'device')).toBe('ai.error.deviceBusy');
     expect(aiErrorKey('device-context', 'device')).toBe('ai.error.deviceContext');
     expect(aiErrorKey('device-runtime', 'device')).toBe('ai.error.deviceRuntime');
@@ -180,6 +190,14 @@ describe('on-device GGUF turn', () => {
     const loadError = makeBridge({ getDeviceModelState: vi.fn(() => JSON.stringify({ state: 'error', code: 'invalid' })) });
     stubWindow(loadError);
     await expectCode(requestDeviceTurn({ uri: MODEL_URI, messages: MESSAGES }), 'device-load');
+
+    const storageError = makeBridge({ getDeviceModelState: vi.fn(() => JSON.stringify({ state: 'error', code: 'storage' })) });
+    stubWindow(storageError);
+    await expectCode(requestDeviceTurn({ uri: MODEL_URI, messages: MESSAGES }), 'device-storage');
+
+    const copyError = makeBridge({ getDeviceModelState: vi.fn(() => JSON.stringify({ state: 'error', code: 'copy' })) });
+    stubWindow(copyError);
+    await expectCode(requestDeviceTurn({ uri: MODEL_URI, messages: MESSAGES }), 'device-copy');
 
     stubWindow(makeBridge({ startDeviceChat: vi.fn(() => JSON.stringify({ ok: false, code: 'busy' })) }));
     await expectCode(requestDeviceTurn({ uri: MODEL_URI, messages: MESSAGES }), 'device-busy');
@@ -288,13 +306,13 @@ describe('on-device GGUF Android wiring', () => {
     const gradle = fs.readFileSync('android/app/build.gradle.kts', 'utf8');
     expect(gradle).toContain('ndkVersion = "27.2.12479018"');
     expect(gradle).toContain('abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")');
-    expect(gradle).toContain('versionName = "0.21.0-beta"');
-    expect(gradle).toContain('versionCode = 30');
+    expect(gradle).toContain('versionName = "0.21.1-beta"');
+    expect(gradle).toContain('versionCode = 31');
     expect(gradle).toContain('path("src/main/cpp/CMakeLists.txt")');
     expect(gradle).toContain('-DLLAMA_CPP_DIR=$llamaCppDir');
 
     const activity = fs.readFileSync('android/app/src/main/java/com/smaliatlas/app/MainActivity.kt', 'utf8');
-    for (const method of ['pickDeviceModel', 'loadDeviceModel', 'getDeviceModelState', 'startDeviceChat', 'pollDeviceChat', 'cancelDeviceChat', 'unloadDeviceModel']) {
+    for (const method of ['pickDeviceModel', 'loadDeviceModel', 'getDeviceModelState', 'startDeviceChat', 'pollDeviceChat', 'cancelDeviceChat', 'unloadDeviceModel', 'deleteDeviceModelCopy']) {
       expect(activity).toContain(`fun ${method}(`);
     }
     expect(activity).toContain('REQ_PICK_GGUF = 1004');
@@ -304,7 +322,12 @@ describe('on-device GGUF Android wiring', () => {
 
     const engine = fs.readFileSync('android/app/src/main/java/com/smaliatlas/app/LocalAiEngine.kt', 'utf8');
     expect(engine).toContain('System.loadLibrary("smali_llama")');
-    expect(engine).toContain('/proc/self/fd/${pfd.fd}');
+    expect(engine).not.toContain('/proc/self/fd');
+    expect(engine).toContain('File(appContext.filesDir, MODEL_DIR_NAME)');
+    expect(engine).toContain('private const val MODEL_FILE_NAME = "model.gguf"');
+    expect(engine).toContain('copyModel(pfd, uri, sourceSize, modelFile, tmpFile, metaFile, token)');
+    expect(engine).toContain('nativeLoad(modelFile.absolutePath, DEFAULT_CONTEXT_SIZE, threads)');
+    expect(engine).toContain('StatFs(modelsDir.absolutePath).availableBytes');
     expect(engine).toContain('private const val DEFAULT_CONTEXT_SIZE = 4096');
     expect(engine).toContain('private external fun nativeCancel()');
 

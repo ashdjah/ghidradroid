@@ -8,7 +8,7 @@ import {
 } from '../core/settings';
 import {
   DEVICE_MODEL_PICKED_EVENT, DEVICE_MODEL_PICK_ERROR_EVENT, isDeviceAiAvailable, normalizeDeviceSelection,
-  requestDeviceModelPicker, unloadDeviceModel,
+  requestDeviceModelPicker, unloadDeviceModel, deleteDeviceModelCopy,
 } from '../core/ai-device';
 import { formatBytes } from '../core/analyze';
 import { useI18n, type MessageKey } from '../i18n';
@@ -104,7 +104,7 @@ export default function SettingsDialog({ open, onClose }: Props) {
         return;
       }
       setPickError(null);
-      unloadDeviceModel();
+      deleteDeviceModelCopy();
       updateSettings(selection);
     };
     const onPickError = (event: Event) => {
@@ -384,7 +384,7 @@ export default function SettingsDialog({ open, onClose }: Props) {
                           type="button"
                           className="btn btn-small btn-ghost"
                           onClick={() => {
-                            unloadDeviceModel();
+                            deleteDeviceModelCopy();
                             setPickError(null);
                             updateSettings({ deviceModelUri: '', deviceModelName: '', deviceModelSize: 0 });
                           }}

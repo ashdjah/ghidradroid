@@ -485,6 +485,20 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.21.1-beta — Cihazdaki GGUF modelini uygulamaya kopyalama
+
+### Android / cihaz GGUF
+- [x] `LocalAiEngine` seçilen `.gguf` belgesini `filesDir/models/model.gguf` dosyasına 1 MiB tamponla akışlı kopyalar (`model.gguf.tmp` + atomik yeniden adlandırma, `model.source` URI kaydı, `GGUF` başlık denetimi, `StatFs` boş alan denetimi); llama.cpp gerçek dosya yolundan `LLAMA_LOAD_MODE_MMAP` ile yükler; `/proc/self/fd` yolu kaldırıldı
+- [x] Aynı URI için kopya yeniden kullanılır; başka model seçme veya kaldırmada `deleteDeviceModelCopy` eski kopyayı siler; yükleme öncesi eski model boşaltılır; yükleme zaman aşımı 600 sn
+- [x] Yeni hata kodları `storage` ve `copy` (TR/EN metinler, `ai.error.deviceStorage` / `ai.error.deviceCopy`); ayar açıklamaları ve yükleme metni kopyalamayı anlatır; yeni izin/ağ hedefi/bağımlılık yok
+- [x] `tests/ai-device.test.ts` kopya silme köprüsü, `storage`/`copy` hata eşlemesi ve Android bağlantı kontrolleriyle güncellendi; sürüm `0.21.1-beta`, versionCode 31
+- [x] `tsc`, 42 dosya / 345 Vitest testi, `npm run build` (`dist/index.html` 6,407,152 bayt, SHA-256 `4db6a52e…7965`) ve `./android/build-apk.sh` (yerel APK 45,615,630 bayt, SHA-256 `c0e45554…696c`, versionCode 31 / `0.21.1-beta`, 3 ABI, izinler değişmedi, gömülü web aynı)
+- [ ] Fiziksel cihaz/emülatörde gerçek GGUF kopyalama, yükleme ve çıkarım (cihaz yok; önizleme tarayıcısı engelli)
+
+### Repository
+- [ ] Preview-browser smoke (not run: preview browser blocked)
+- [ ] Install and test on a physical device
+
 ## v0.21.0-beta — Cihazdaki GGUF modeli (llama.cpp + JNI)
 
 ### On-device AI

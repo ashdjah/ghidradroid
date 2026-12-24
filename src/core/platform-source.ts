@@ -26,6 +26,7 @@ export interface AndroidFileBridge {
   pollDeviceChat?: (id: string) => string | null;
   cancelDeviceChat?: (id: string) => boolean | null;
   unloadDeviceModel?: () => boolean | null;
+  deleteDeviceModelCopy?: () => boolean | null;
 }
 
 const CHUNK_BYTES = 256 * 1024;

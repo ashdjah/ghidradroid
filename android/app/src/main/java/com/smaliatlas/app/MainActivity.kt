@@ -39,7 +39,7 @@ private var filePathCallback: ValueCallback<Array<Uri>>? = null
 @Volatile
 private var pendingExport: String? = null
 private val fileReader by lazy { ChunkedFileReader(contentResolver) }
-private val deviceAi by lazy { LocalAiEngine(contentResolver) }
+private val deviceAi by lazy { LocalAiEngine(applicationContext) }
 private val updateManager by lazy { UpdateManager(this) }
 private val iconSwitcher by lazy { IconSwitcher(this) }
 private var touchSoundPool: SoundPool? = null
@@ -288,6 +288,8 @@ fun pollDeviceChat(id: String): String = deviceAi.poll(id)
 fun cancelDeviceChat(id: String): Boolean = deviceAi.cancel(id)
 @JavascriptInterface
 fun unloadDeviceModel(): Boolean = deviceAi.unload()
+@JavascriptInterface
+fun deleteDeviceModelCopy(): Boolean = deviceAi.deleteCopy()
 @JavascriptInterface
 fun openExternal(url: String) {
 if (!isAllowedExternalUrl(url)) {

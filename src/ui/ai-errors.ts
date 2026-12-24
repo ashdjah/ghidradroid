@@ -13,6 +13,8 @@ export function aiErrorKey(code: AiUiErrorCode, provider: AiProvider = 'openrout
       case 'local-config':
       case 'missing-key': return 'ai.error.deviceConfig';
       case 'device-load': return 'ai.error.deviceLoad';
+      case 'device-storage': return 'ai.error.deviceStorage';
+      case 'device-copy': return 'ai.error.deviceCopy';
       case 'device-busy': return 'ai.error.deviceBusy';
       case 'device-context': return 'ai.error.deviceContext';
       case 'device-runtime':
