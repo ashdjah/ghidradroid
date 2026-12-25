@@ -13,7 +13,14 @@ jobs:
       - name: Apply signature patch
         run: |
           set -euo pipefail
-          cat .sync/part-*.b64 | base64 -d | xz -d > "$RUNNER_TEMP/sync.patch"
+          TMP="$RUNNER_TEMP/parts"
+          mkdir -p "$TMP"
+          for i in $(seq -w 0 13); do
+            f=".sync/part-0${i}.b64"
+            tr -d '\r\n ' < "$f" | cut -c1-3600 > "$TMP/part-0${i}"
+          done
+          cat "$TMP"/part-* | base64 -d | xz -d > "$RUNNER_TEMP/sync.patch"
+          echo "ec1ee2c9ee7636bd03cd7cd013a93e0350563ab6133cde88701f457f5f3d4995  $RUNNER_TEMP/sync.patch" | sha256sum -c -
           git apply --whitespace=nowarn "$RUNNER_TEMP/sync.patch"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
