@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Info, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { ChevronDown, ChevronRight, Fingerprint, Info, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
 import type { Project } from '../core/analyze';
 import { scanDisclaimer, type ScanFinding, type ScanSeverity } from '../core/scan';
 import { useI18n, type MessageKey } from '../i18n';
@@ -53,6 +53,7 @@ export default function ScanView({ project, vt }: Props) {
   const [filter, setFilter] = useState<ScanSeverity | 'all'>('all');
   const visible = filter === 'all' ? report.findings : report.findings.filter((f) => f.severity === filter);
   const score = report.score;
+  const sig = report.signatureScan;
   const isCapped = score.raw > score.cap;
   const tone = TONE[report.verdict] ?? 'low';
   const VerdictIcon = tone === 'ok' ? ShieldCheck : tone === 'danger' ? ShieldAlert : ShieldQuestion;
@@ -153,6 +154,26 @@ export default function ScanView({ project, vt }: Props) {
             <p>{scanDisclaimer(locale)}</p>
           </div>
         </div>
+
+        <section className="scan-signatures">
+          <div className="scan-signatures-head">
+            <Fingerprint size={15} />
+            <strong>{t('scan.sig.title')}</strong>
+            <span className="scan-signatures-count mono">
+              {t('scan.sig.count', { matches: n(sig.matches), indicators: n(sig.indicators) })}
+            </span>
+          </div>
+          <p>{t('scan.sig.desc', { families: n(sig.families), indicators: n(sig.indicators) })}</p>
+          {sig.matchedFamilies.length > 0 && (
+            <p className="scan-signatures-hit">{t('scan.sig.matched', { families: sig.matchedFamilies.join(', ') })}</p>
+          )}
+          <p className="scan-signatures-note">
+            {t('scan.sig.exact')}{' '}
+            {sig.hashChecked && sig.sha256
+              ? t('scan.sig.hashChecked', { sha256: sig.sha256 })
+              : t('scan.sig.hashSkipped')}
+          </p>
+        </section>
 
         <VirusTotalLinks vt={vt} />
 

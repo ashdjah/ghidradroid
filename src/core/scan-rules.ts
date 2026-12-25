@@ -12,7 +12,7 @@ import type { Locale } from '../i18n/locale';
 export type ScanSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type ScanCategory =
   | 'permissions' | 'components' | 'manifest' | 'code' | 'native'
-  | 'strings' | 'network' | 'obfuscation' | 'hardening';
+  | 'strings' | 'network' | 'obfuscation' | 'hardening' | 'signature';
 export type ScanVerdict = 'clean' | 'low' | 'suspicious' | 'dangerous';
 
 export interface LocalizedText {

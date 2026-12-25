@@ -19,6 +19,7 @@ import { scanFile, type ScanReport } from './scan';
 import { decodeDexSecrets, type DecodeProgress, type DecoderReport } from './decoder';
 import { mergeDecoderFindings } from './decoder-scan';
 import { decoderDetectedList } from '../i18n/decoder-text';
+import { Sha256Hasher, sha256SourceHex } from './virustotal';
 import { formatNumber, getLocale, translate, type Locale } from '../i18n/locale';
 import { disasm } from './capstone';
 import { parseApkSigningFromSource, type ApkSigningInfo } from './certificate';
@@ -197,6 +198,13 @@ function stripDir(name: string): string {
   return name.replace(/^.*[\\/]/, '');
 }
 
+/** Whole-buffer SHA-256 (lower-case hex) without copying the input. */
+function sha256HexOfBytes(bytes: Uint8Array): string {
+  const hasher = new Sha256Hasher();
+  hasher.update(bytes);
+  return hasher.digestHex();
+}
+
 function dexStringsLimited(dexes: DexFile[], singleDex: boolean, maxUnique: number): { strings: ProjectString[]; dropped: number } {
   const map = new Map<string, ProjectString>();
   let dropped = 0;
@@ -338,7 +346,7 @@ function buildDexProject(name: string, bytes: Uint8Array, dex: DexFile, decode?:
   const fieldCount = dex.classes.reduce((n, c) => n + c.staticFields.length + c.instanceFields.length, 0);
   const h = dex.header;
   const scan = mergeDecoderFindings(
-    scanFile({ format: 'dex', size: bytes.length, dexes: [dex], strings, xrefs }, locale),
+    scanFile({ format: 'dex', size: bytes.length, dexes: [dex], strings, xrefs, fileSha256: sha256HexOfBytes(bytes) }, locale),
     decode,
     locale,
   );
@@ -382,6 +390,7 @@ function yieldToEventLoop(): Promise<void> {
 interface BuildApkOptions {
   size: number;
   readRange: (offset: number, length: number) => Promise<Uint8Array>;
+  fileSha256?: string;
   loadSigning?: () => Promise<ApkSigningInfo>;
   loadResources?: () => Promise<ResourceTableReport>;
   report: (percent: number, label: string, detail?: string) => void;
@@ -509,6 +518,7 @@ async function buildApkProjectStreaming(name: string, apk: ApkInfo, opts: BuildA
   const scan = mergeDecoderFindings(scanFile({
     format: 'apk',
     size: opts.size,
+    ...(opts.fileSha256 ? { fileSha256: opts.fileSha256 } : {}),
     ...(apk.manifest ? { manifest: apk.manifest } : {}),
     apk,
     dexes: apk.dexes,
@@ -691,7 +701,7 @@ async function buildElfProject(name: string, bytes: Uint8Array): Promise<Project
     { label: translate(locale, 'analyze.card.strings'), value: String(strings.length), hint: translate(locale, 'analyze.hint.allocatedSections') },
     { label: translate(locale, 'analyze.card.hardening'), value: hardening, hint: elf.hasSymtab ? translate(locale, 'analyze.hint.notStripped') : translate(locale, 'analyze.hint.stripped') },
   ];
-  const scan = scanFile({ format: 'elf', size: bytes.length, elf, dexes: [], strings }, locale);
+  const scan = scanFile({ format: 'elf', size: bytes.length, elf, dexes: [], strings, fileSha256: sha256HexOfBytes(bytes) }, locale);
   return {
     id: `elf-${Date.now()}`,
     name,
@@ -715,7 +725,7 @@ async function buildElfProject(name: string, bytes: Uint8Array): Promise<Project
   };
 }
 
-function buildRawProject(name: string, bytes: Uint8Array): Project {
+function buildRawProject(name: string, bytes: Uint8Array, fileSha256?: string): Project {
   const locale = getLocale();
   const strings = rawStrings(bytes);
   const entropy = shannonEntropy(bytes);
@@ -729,7 +739,14 @@ function buildRawProject(name: string, bytes: Uint8Array): Project {
     { label: translate(locale, 'analyze.card.entropy'), value: `${entropyText} ${translate(locale, 'analyze.entropyUnit')}`, hint: entropy > 7.2 ? translate(locale, 'analyze.hint.entropyPacked') : entropy > 5 ? translate(locale, 'analyze.hint.entropyMixed') : translate(locale, 'analyze.hint.entropyLow') },
     { label: translate(locale, 'analyze.card.strings'), value: String(strings.length), hint: translate(locale, 'analyze.hint.ascii') },
   ];
-  const scan = scanFile({ format: 'raw', size: bytes.length, dexes: [], strings, entropy }, locale);
+  const scan = scanFile({
+    format: 'raw',
+    size: bytes.length,
+    dexes: [],
+    strings,
+    entropy,
+    ...(fileSha256 ? { fileSha256 } : {}),
+  }, locale);
   return {
     id: `raw-${Date.now()}`,
     name,
@@ -868,6 +885,11 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
         ? archive.entries.filter((e) => !e.isDirectory && /\.apk$/i.test(e.name))
         : [];
       if (isApk && archive) {
+        // Exact dropper sample-hash matching needs the whole-file digest. The
+        // hash is computed in its own pass before APK inspection.
+        const fileSha256 = await sha256SourceHex(source, (done, total) => {
+          reporter.report(10 + 2 * (total > 0 ? done / total : 1), translate(locale, 'analyze.hashTitle'), `${formatBytes(done)} / ${formatBytes(total)}`);
+        });
         reporter.force(12, translate(locale, 'analyze.zipReady'), translate(locale, 'analyze.zipReadyDetail', {
           count: formatNumber(archive.entries.length, locale), size: formatBytes(source.size),
         }));
@@ -885,6 +907,7 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
         project = await buildApkProjectStreaming(name, apk, {
           size: source.size,
           readRange,
+          fileSha256,
           loadSigning: () => parseApkSigningFromSource({ size: source.size, read: readRange }),
           loadResources: async () => {
             const entry = archive.entry('resources.arsc');
@@ -947,7 +970,8 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
       const { bytes, truncated } = await readSourceBytes(source, reporter, 15, 88, rawReading, RAW_READ_LIMIT);
       await yieldToEventLoop();
       reporter.report(92, translate(locale, 'analyze.rawParsing'));
-      project = buildRawProject(name, bytes);
+      const fullFile = !truncated && bytes.length === source.size;
+      project = buildRawProject(name, bytes, fullFile ? sha256HexOfBytes(bytes) : undefined);
       project.size = source.size;
       if (truncated) {
         const sizeCard = project.cards.find((c) => c.label === translate(locale, 'analyze.card.size'));

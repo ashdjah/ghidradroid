@@ -56,7 +56,7 @@ export const tr = {
   'about.privacyP2b':
     " iznini açılışta GitHub'da yeni sürüm olup olmadığını denetlemek, güncelleme notlarını tarayıcıda açmak ve yeni sürüm APK'sını indirmek için kullanır; istekler GitHub'a gider ve dosyalarınla ilgili hiçbir veri göndermez. İndirilen APK'nın SHA-256 özeti GitHub'daki değerle, imzası da güncelleme anahtarıyla karşılaştırılır; sonuç bilgi olarak gösterilir ve kurulum sistem kurulum ekranında onayına sunulur. Açtığın dosyalar SmaliAtlas tarafından cihazdan çıkarılmaz; isteğe bağlı VirusTotal düğmeleri yalnızca sistem tarayıcısında virustotal.com sayfası açar, dosyayı orada sen yüklersen tarayıcı gönderir. Yalnızca sahibi olduğun veya inceleme iznin bulunan dosyaları analiz et.",
   'about.noticePara3':
-    'Zararlı yazılım taraması projeye özgü sezgisel kurallarla çalışır; ClamAV veya başka bir üçüncü taraf tarama motoru ya da imza veritabanı içermez. Bu bir antivirüs değildir; sonuçlar yanlış pozitif veya negatif olabilir.',
+    'Zararlı yazılım taraması projeye özgü sezgisel kuralların yanında kamuya açık teknik raporlardan derlenen sınırlı bir kesin eşleşmeli trojan dropper göstergesi listesi kullanır (paket adı, sunucu, adres, örnek özeti). ClamAV veya başka bir üçüncü taraf tarama motoru ya da imza veritabanı içermez; dropper kontrolünde sezgisel eşleştirme yapılmaz. Bu bir antivirüs değildir; sonuçlar yanlış pozitif veya negatif olabilir.',
   'about.componentsTitle': 'Üçüncü taraf bileşenler ve lisanslar',
   'about.tableComponent': 'Bileşen',
   'about.tableLicense': 'Lisans',
@@ -134,7 +134,7 @@ export const en: { [K in keyof typeof tr]: string } = {
   'about.privacyP2b':
     " permission to check GitHub for a new release at launch, to open the release notes in a browser, and to download the new release APK; requests go to GitHub and send no data about your files. The SHA-256 digest of the downloaded APK is compared with the value on GitHub, and its signature is compared with the update key; the result is shown as information only, and installation is presented for your approval in the system installer. Files you open are not sent off the device by SmaliAtlas; the optional VirusTotal buttons only open a virustotal.com page in the system browser, and the browser sends the file only if you upload it there. Analyze only files that you own or have permission to inspect.",
   'about.noticePara3':
-    'Malware scanning uses project-specific heuristic rules; it contains no ClamAV or other third-party scanning engine or signature database. This is not an antivirus; results can be false positives or false negatives.',
+    'Malware scanning uses project-specific heuristic rules plus a limited exact-match list of Trojan dropper indicators compiled from public technical reports (package names, servers, URLs, sample hashes). It contains no ClamAV or other third-party scanning engine or signature database, and the dropper check uses no heuristic matching. This is not an antivirus; results can be false positives or false negatives.',
   'about.componentsTitle': 'Third-party components and licenses',
   'about.tableComponent': 'Component',
   'about.tableLicense': 'License',

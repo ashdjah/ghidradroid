@@ -13,6 +13,10 @@ import {
   API_MATCHERS, ELF_IMPORT_RULES, INFO_PERMISSIONS, PACKER_LIBS, PERMISSION_RULES, SUSPICIOUS_STRINGS,
   pickText, type ScanCategory, type ScanSeverity, type ScanVerdict,
 } from './scan-rules';
+import {
+  DROPPER_FAMILIES, DROPPER_SIGNATURE_SEVERITY, DROPPER_SIGNATURES, DROPPER_SOURCES,
+  dropperRoleLabel, matchDropperSignatures, type DropperMatch, type DropperRole,
+} from './dropper-signatures';
 
 export {
   SEVERITY_LABELS, VERDICT_LABELS,
@@ -60,6 +64,21 @@ export interface RiskScoreExplanation {
   verdictThresholds: { suspicious: number; dangerous: number; critical: boolean };
 }
 
+export interface SignatureScanSummary {
+  /** Number of exact indicators loaded from public dropper reports. */
+  indicators: number;
+  /** Number of dropper families those indicators cover. */
+  families: number;
+  /** Number of indicators that matched this file. */
+  matches: number;
+  /** Families with at least one matched indicator. */
+  matchedFamilies: string[];
+  /** True when the whole-file SHA-256 was available for sample-hash comparison. */
+  hashChecked: boolean;
+  /** Whole-file SHA-256 (lower-case hex) when computed. */
+  sha256?: string;
+}
+
 export interface ScanReport {
   verdict: ScanVerdict;
   riskScore: number;
@@ -68,15 +87,17 @@ export interface ScanReport {
   findings: ScanFinding[];
   stats: ScanStats;
   scanned: { dexes: number; methodRefs: number; strings: number; nativeLibs: number };
+  /** Exact-match Trojan dropper signature results (not heuristic). */
+  signatureScan: SignatureScanSummary;
   notes: string[];
 }
 
 export const SCAN_DISCLAIMER =
-  'Sezgisel tarama: bilinen izin, bileşen, API ve dize kalıplarına bakar. İmza tabanlı antivirüs değildir; ClamAV veya başka bir motor/veritabanı içermez. Sonuçlar yanlış pozitif veya negatif olabilir.';
+  'Sezgisel tarama ve sınırlı dropper imzası kontrolü: bilinen izin, bileşen, API ve dize kalıplarına ek olarak kamuya açık raporlardan derlenen kesin trojan dropper göstergeleri (paket adı, sunucu/adres, SHA-256) birebir karşılaştırılır. Bu bir antivirüs değildir; ClamAV veya başka bir motor/veritabanı içermez. Sonuçlar yanlış pozitif veya negatif olabilir.';
 
 const DISCLAIMERS: Record<Locale, string> = {
   tr: SCAN_DISCLAIMER,
-  en: 'Heuristic scan: checks known permission, component, API and string patterns. It is not a signature-based antivirus and contains no ClamAV or other engine or database. Results can include false positives or false negatives.',
+  en: 'Heuristic scan and limited dropper-signature check: permission, component, API and string patterns are scored, and exact Trojan dropper indicators from public reports (package name, server/URL, SHA-256) are matched one-to-one. It is not an antivirus and contains no ClamAV or other engine or database. Results can include false positives or false negatives.',
 };
 
 /** Localized scan disclaimer for the active or given locale. */
@@ -93,6 +114,7 @@ export interface ScanComponent {
 }
 
 export interface ScanManifest {
+  packageName?: string;
   permissions: string[];
   debuggable?: boolean;
   allowBackup?: boolean;
@@ -121,6 +143,8 @@ export interface ScanElf {
 export interface ScanInput {
   format: 'apk' | 'dex' | 'elf' | 'raw';
   size: number;
+  /** Whole-file SHA-256 (lower-case hex) when the analyzer hashed the complete file. */
+  fileSha256?: string;
   manifest?: ScanManifest;
   apk?: ScanApk;
   elf?: ScanElf;
@@ -567,6 +591,60 @@ export function scanFile(input: ScanInput, locale: Locale = getLocale()): ScanRe
     });
   }
 
+  // Exact-match signatures of known Trojan droppers. These are not heuristic:
+  // only whole-file SHA-256, manifest package name, bare host names and full
+  // URL/host values from public reports are compared one-to-one.
+  const sigMatches = matchDropperSignatures({
+    ...(input.fileSha256 ? { fileSha256: input.fileSha256 } : {}),
+    ...(m?.packageName ? { packageName: m.packageName } : {}),
+    strings,
+    stringLimit: limit,
+  });
+  const sigByFamily = new Map<string, DropperMatch[]>();
+  for (const match of sigMatches) {
+    const list = sigByFamily.get(match.signature.family);
+    if (list) list.push(match);
+    else sigByFamily.set(match.signature.family, [match]);
+  }
+  for (const [family, matches] of sigByFamily) {
+    const roleCounts = new Map<DropperRole, number>();
+    for (const match of matches) {
+      const role = match.signature.role;
+      roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
+    }
+    const roleText = [...roleCounts.entries()]
+      .map(([role, count]) => `${dropperRoleLabel(role, locale)}${count > 1 ? ` ×${count}` : ''}`)
+      .join(', ');
+    const sourceIds = [...new Set(matches.map((match) => match.signature.source))];
+    const sourceLabels = sourceIds.map((id) => DROPPER_SOURCES[id].label).join(' · ');
+    const evidence = matches.map((match) => {
+      const value = match.matched.length > 140 ? `${match.matched.slice(0, 140)}…` : match.matched;
+      return `[${dropperRoleLabel(match.signature.role, locale)}] ${value} — ${DROPPER_SOURCES[match.signature.source].label}`;
+    });
+    const slug = family.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    addFinding(findings, {
+      id: `dropper-signature-${slug}`,
+      title: trEn(locale, `Trojan dropper imzası: ${family}`, `Trojan dropper signature: ${family}`),
+      severity: DROPPER_SIGNATURE_SEVERITY,
+      category: 'signature',
+      detail: trEn(
+        locale,
+        `${matches.length} bilinen ${family} göstergesi dosyanın içeriğiyle tam olarak eşleşti (${roleText}). Bu değerler gerçek dropper örneklerini inceleyen kamuya açık teknik raporlardan alındı ve sezgisel puanlama olmadan birebir karşılaştırıldı. Eşleşme güçlü bir işarettir; yine de bu bir antivirüs hükmü değildir, dosyanın kaynağını doğrulayın. Kaynaklar: ${sourceLabels}`,
+        `${matches.length} known ${family} indicators exactly matched the file contents (${roleText}). These values come from public technical reports on real dropper samples and were compared one-to-one without heuristic scoring. A match is a strong indicator; it is still not an antivirus verdict, so verify the file source. Sources: ${sourceLabels}`,
+      ),
+      evidence,
+      evidenceTotal: matches.length,
+    });
+  }
+  const signatureScan: SignatureScanSummary = {
+    indicators: DROPPER_SIGNATURES.length,
+    families: DROPPER_FAMILIES.length,
+    matches: sigMatches.length,
+    matchedFamilies: [...sigByFamily.keys()],
+    hashChecked: Boolean(input.fileSha256),
+    ...(input.fileSha256 ? { sha256: input.fileSha256.toLowerCase() } : {}),
+  };
+
   // Native ELF indicators.
   const elf = input.elf;
   if (elf) {
@@ -717,6 +795,7 @@ export function scanFile(input: ScanInput, locale: Locale = getLocale()): ScanRe
       strings: limit,
       nativeLibs: input.apk?.nativeLibs.length ?? 0,
     },
+    signatureScan,
     notes,
   };
 }

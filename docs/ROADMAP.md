@@ -485,6 +485,29 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.26.0-beta — Trojan dropper imza algılayıcısı
+
+### Core
+- [x] `src/core/dropper-signatures.ts`: kamuya açık 11 teknik rapordan derlenmiş 211 kesin gösterge / 11 aile / 11 kaynak (55 paket adı, 63 sunucu, 25 adres, 68 SHA-256); `DROPPER_SOURCES`, `DROPPER_FAMILIES`, roller, `normalizeDropperUrl`, `matchDropperSignatures`; yalnız birebir eşleşme (alt dize/bulanık/sezgisel yok)
+- [x] `src/core/scan.ts` + `src/core/scan-rules.ts`: `ScanCategory` `'signature'`; `ScanInput.fileSha256`, `ScanManifest.packageName`; aile başına tek `critical` bulgu (`dropper-signature-<slug>`, rol + tam değer + kaynak kanıt, en fazla 12 kanıt satırı); `ScanReport.signatureScan` özeti (`indicators`, `families`, `matches`, `matchedFamilies`, `hashChecked`, `sha256`); TR/EN açıklama ve "antivirüs değildir" notu güncel
+- [x] `src/core/analyze.ts`: APK tüm dosya SHA-256'sı ayrı akışlı geçişte (`sha256SourceHex`, ilerleme 10–12, `analyze.hashTitle`); DEX/ELF ve tam okunan ham dosya `Sha256Hasher`; split APK, kesik ham önek ve fallback'te özet yok
+- [x] `docs/DROPPER_SIGNATURES.md`: yöntem, eşleşme kuralları, 11 kaynak URL'si, veri kümesi sayıları, bakım kuralları ve sınırlar
+
+### UI / i18n
+- [x] `src/ui/ScanView.tsx` + `src/styles-views.css` + `src/i18n/messages/scanui.ts` + `report.ts` + `strings.ts`: Tarama sekmesinde `Fingerprint` simgeli imza paneli (eşleşme/gösterge sayısı, eşleşen aileler, kesin eşleşme açıklaması, SHA-256 durumu/notu); `scan.cat.signature`, `scan.sig.*`, güncel alt başlık/kicker/formül notu/boş durum/Hakkında metni
+
+### Tests
+- [x] `tests/dropper-signatures.test.ts` (15 test): veri kümesi doğrulaması (aileler, kaynaklar, hash/paket/sunucu/adres biçimleri, tekrar yok), URL normalizasyonu, birebir eşleşme ve negatif durumlar (benzer sunucu, uzun yol, alt dize, hash/paket öneki), `scanFile` entegrasyonu ve `analyzeBytes` SHA-256 bağlantısı
+- [x] `tests/ai-device.test.ts` sürüm/versionCode güncellendi; toplam 45 dosya / 398 test
+
+### Repository
+- [x] Sürüm `0.26.0-beta`, versionCode 36 (`package.json`, `android/app/build.gradle.kts`, `tests/ai-device.test.ts`, `AGENTS.md`)
+- [x] `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 hata; `npm test` 45 dosya / 398 test; `npm run build` (`dist/index.html` 6.484.352 bayt, SHA-256 `16c90039e15e4534300f696768da14f946782562bbb5d6c9f929d35ad7e0721f`)
+- [ ] Yerel APK derlemesi (bu turda çalıştırılmadı; versionCode/sürüm değişikliği CI `android` işiyle doğrulanacak)
+- [ ] GitHub'a gönderim ve CI doğrulaması
+- [ ] Preview-browser smoke (çalıştırılmadı: preview tarayıcı yönetici tarafından engelli)
+- [ ] Fiziksel cihaz/emülatörde deneme (cihaz yok); gerçek zararlı dropper örneğiyle canlı tespit denenmedi
+
 ## v0.25.0-beta — Düzeltmeler ve sağlamlaştırma
 
 ### Core

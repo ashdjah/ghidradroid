@@ -96,7 +96,7 @@ export const tr = {
   'report.value.unknown': 'Bilinmiyor',
   'report.value.none': 'Yok',
   'report.truncated': '{shown} / {total} gösteriliyor.',
-  'report.scan.disclaimer': 'Sezgisel tarama antivirüs değildir; sonuçlar yanlış pozitif veya negatif içerebilir.',
+  'report.scan.disclaimer': 'Sezgisel tarama ve sınırlı dropper imzası kontrolü antivirüs değildir; sonuçlar yanlış pozitif veya negatif içerebilir.',
   'report.scan.noFindings': 'Bulgu yok.',
   'report.scan.scanned': '{dexes} DEX, {methods} metot, {strings} dize, {libs} yerel kütüphane',
   'report.scan.stats': 'Kritik {critical} · Yüksek {high} · Orta {medium} · Düşük {low} · Bilgi {info}',
@@ -167,7 +167,7 @@ export const tr = {
   'batch.notScanned': '—',
   'batch.topFindings': 'Öne çıkan bulgular',
   'batch.none': 'Yok',
-  'batch.disclaimer': 'Sezgisel toplu tarama antivirüs değildir; sonuçlar yanlış pozitif veya negatif içerebilir.',
+  'batch.disclaimer': 'Sezgisel toplu tarama ve sınırlı dropper imzası kontrolü antivirüs değildir; sonuçlar yanlış pozitif veya negatif içerebilir.',
 };
 
 export const en: { [K in keyof typeof tr]: string } = {
@@ -268,7 +268,7 @@ export const en: { [K in keyof typeof tr]: string } = {
   'report.value.unknown': 'Unknown',
   'report.value.none': 'None',
   'report.truncated': 'Showing {shown} of {total}.',
-  'report.scan.disclaimer': 'The heuristic scan is not an antivirus; results can include false positives or negatives.',
+  'report.scan.disclaimer': 'The heuristic scan and limited dropper-signature check are not an antivirus; results can include false positives or negatives.',
   'report.scan.noFindings': 'No findings.',
   'report.scan.scanned': '{dexes} DEX, {methods} methods, {strings} strings, {libs} native libraries',
   'report.scan.stats': 'Critical {critical} · High {high} · Medium {medium} · Low {low} · Info {info}',
@@ -339,5 +339,5 @@ export const en: { [K in keyof typeof tr]: string } = {
   'batch.notScanned': '—',
   'batch.topFindings': 'Top findings',
   'batch.none': 'None',
-  'batch.disclaimer': 'The heuristic batch scan is not an antivirus; results can include false positives or negatives.',
+  'batch.disclaimer': 'The heuristic batch scan and limited dropper-signature check are not an antivirus; results can include false positives or negatives.',
 };

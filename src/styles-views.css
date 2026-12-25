@@ -448,6 +448,24 @@ button.use-row:hover { background: var(--hover); border-color: var(--border-stro
 .scan-disclaimer strong { display: block; font-size: 12.5px; font-weight: 650; color: var(--text); }
 .scan-disclaimer p { margin: 3px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-2); }
 
+.scan-signatures {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 14px;
+}
+.scan-signatures-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; color: var(--accent-strong); }
+.scan-signatures-head svg { flex: none; }
+.scan-signatures-head strong { font-size: 12.5px; font-weight: 650; color: var(--text); }
+.scan-signatures-count { margin-left: auto; font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+.scan-signatures p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+.scan-signatures .scan-signatures-hit { color: #ff8a84; font-weight: 600; overflow-wrap: anywhere; }
+.scan-signatures .scan-signatures-note { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+
 .vt-box {
   display: flex;
   flex-direction: column;
