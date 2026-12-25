@@ -426,6 +426,7 @@ describe('on-device GGUF turn', () => {
       thinkingMs: 0,
       thinkingEstimated: false,
       durationMs: expect.any(Number),
+      truncated: false,
     });
     expect(statuses).toContain('loading');
     expect(statuses).toContain('answering');
@@ -450,8 +451,8 @@ describe('on-device GGUF Android wiring', () => {
     const gradle = fs.readFileSync('android/app/build.gradle.kts', 'utf8');
     expect(gradle).toContain('ndkVersion = "27.2.12479018"');
     expect(gradle).toContain('abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")');
-    expect(gradle).toContain('versionName = "0.24.0-beta"');
-    expect(gradle).toContain('versionCode = 34');
+    expect(gradle).toContain('versionName = "0.25.0-beta"');
+    expect(gradle).toContain('versionCode = 35');
     expect(gradle).toContain('path("src/main/cpp/CMakeLists.txt")');
     expect(gradle).toContain('-DLLAMA_CPP_DIR=$llamaCppDir');
 

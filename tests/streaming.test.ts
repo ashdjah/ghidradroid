@@ -5,6 +5,7 @@ import { analyzeBytes, analyzeSource } from '../src/core/analyze';
 import { inspectApkStreaming } from '../src/core/apk';
 import type { ZipArchive, ZipEntry } from '../src/core/zip';
 import { memorySource, READ_CHUNK, type AnalysisProgress, type ByteSource } from '../src/core/source';
+import { getLocale, setLocale } from '../src/i18n/locale';
 
 interface LimitedSource {
   source: ByteSource;
@@ -189,5 +190,32 @@ describe('streaming APK analysis', () => {
     expect(project.format).toBe('apk');
     expect(project.apk?.dexes.length).toBe(0);
     expect(project.warnings.some((w) => w.includes('Skipped oversized entry: classes.dex'))).toBe(true);
+  });
+});
+
+describe('raw fallback size card', () => {
+  it('updates the localized size card in Turkish when raw reading fails', async () => {
+    const previous = getLocale();
+    setLocale('tr');
+    try {
+      const source: ByteSource = {
+        name: 'data.bin',
+        size: 12345,
+        async read(): Promise<Uint8Array> {
+          throw new Error('read failed');
+        },
+      };
+      const project = await analyzeSource('data.bin', source);
+      expect(project.format).toBe('raw');
+      expect(project.size).toBe(12345);
+      const sizeCard = project.cards.find((card) => card.label === 'Boyut');
+      expect(sizeCard).toBeDefined();
+      expect(sizeCard!.hint).toContain('12.345');
+      expect(sizeCard!.hint).toContain('önizleme');
+      expect(sizeCard!.value).not.toBe('0 B');
+      expect(project.warnings.length).toBeGreaterThan(0);
+    } finally {
+      setLocale(previous);
+    }
   });
 });

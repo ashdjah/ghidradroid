@@ -21,7 +21,7 @@ export default function Landing({ busy, progress, dragging, onOpenFile, onOpenDe
         <div className="landing-head">
           <div className="landing-logo">
             <BrandMark size={44} />
-            <span className="wip-badge">ALPHA</span>
+            <span className="wip-badge">BETA</span>
           </div>
           <h1>
             Smali<span>Atlas</span>

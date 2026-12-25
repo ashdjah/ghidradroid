@@ -233,6 +233,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
           durationMs: reply.durationMs,
           ...(skillForQuestion ? { skill: skillForQuestion.name } : {}),
           ...(full ? { full: true } : {}),
+          ...(reply.truncated ? { truncated: true } : {}),
         }]);
       }
     } catch (caught) {
@@ -418,6 +419,9 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                             <div className="ai-msg-body ai-msg-body-md"><AiMarkdown text={message.content} /></div>
                           ) : (
                             <p className="ai-incomplete-note">{t('ai.thinking.truncated')}</p>
+                          )}
+                          {message.truncated && (
+                            <p className="ai-incomplete-note" role="status">{t('ai.truncatedNotice')}</p>
                           )}
                           <AiTimingMeta durationMs={message.durationMs} />
                           {message.full && message.content.trim() && (

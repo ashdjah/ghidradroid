@@ -568,6 +568,9 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         if (!project) return;
+        const target = e.target instanceof HTMLElement ? e.target : null;
+        if (target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"]')) return;
+        if (document.querySelector('[role="dialog"], dialog[open]')) return;
         e.preventDefault();
         setSearchOpen(true);
       } else if (e.key === 'Escape') {
@@ -732,7 +735,7 @@ export default function App() {
           >
             <BrandMark size={26} />
             <span className="brand-name">Smali<span>Atlas</span></span>
-            <span className="wip-badge">ALPHA</span>
+            <span className="wip-badge">BETA</span>
           </button>
           {project && (
             <div className="file-chip" title={project.name}>

@@ -41,6 +41,8 @@ export interface AiChatMessage {
   skill?: string;
   /** True for a whole-app analysis report; shows a local save action and is never sent to the API. */
   full?: boolean;
+  /** True when the provider stopped at the output token limit; display metadata only, never sent to the API. */
+  truncated?: boolean;
 }
 
 export interface OpenRouterToolFunction {
@@ -254,6 +256,7 @@ function extractMessage(data: unknown): {
   toolCalls: OpenRouterToolCall[];
   reasoning: string;
   reasoningDetails: unknown[] | null;
+  finishReason: string;
 } {
   if (!isRecord(data)) throw new AiRequestError('bad-response');
   const choices = data.choices;
@@ -262,6 +265,7 @@ function extractMessage(data: unknown): {
   if (!isRecord(first)) throw new AiRequestError('bad-response');
   const message = first.message;
   if (!isRecord(message)) throw new AiRequestError('bad-response');
+  const finishReason = typeof first.finish_reason === 'string' ? first.finish_reason.trim() : '';
   let content = '';
   const raw = message.content;
   if (typeof raw === 'string') {
@@ -303,7 +307,7 @@ function extractMessage(data: unknown): {
       });
     }
   }
-  return { content, toolCalls, reasoning, reasoningDetails: extracted.details };
+  return { content, toolCalls, reasoning, reasoningDetails: extracted.details, finishReason };
 }
 
 function statusError(status: number): AiRequestError {
@@ -346,6 +350,10 @@ export interface OpenRouterTurnResult {
   reasoningDetails: unknown[] | null;
   /** Assistant message to append to the conversation before tool results. */
   assistantMessage: OpenRouterMessage;
+  /** Provider finish_reason for the turn (for example "stop" or "length"); empty when omitted. */
+  finishReason: string;
+  /** True when the provider stopped because the output token budget ran out. */
+  truncated: boolean;
 }
 
 /** Sends one chat-completions request and returns text plus any requested tool calls. */
@@ -417,7 +425,7 @@ export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Pro
       throw new AiRequestError('bad-response');
     }
     if (isRecord(data) && data.error) throw new AiRequestError('server', response.status);
-    const { content, toolCalls, reasoning, reasoningDetails } = extractMessage(data);
+    const { content, toolCalls, reasoning, reasoningDetails, finishReason } = extractMessage(data);
     if (!content && !reasoning && toolCalls.length === 0) throw new AiRequestError('empty');
     const usedModel = isRecord(data) && typeof data.model === 'string' && data.model.trim()
       ? data.model.trim()
@@ -431,7 +439,10 @@ export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Pro
           ...(provider === 'openrouter' && reasoningDetails ? { reasoning_details: reasoningDetails } : {}),
         }
       : { role: 'assistant', content };
-    return { content, model: usedModel, toolCalls, reasoning, reasoningDetails, assistantMessage };
+    return {
+      content, model: usedModel, toolCalls, reasoning, reasoningDetails, assistantMessage,
+      finishReason, truncated: finishReason === 'length',
+    };
   } finally {
     // Keep the timeout and caller abort wired until the response body has finished reading.
     clearTimeout(timer);

@@ -485,6 +485,34 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.25.0-beta — Düzeltmeler ve sağlamlaştırma
+
+### Core
+- [x] `src/core/analyze.ts`: ham dosya boyut kartı `translate(locale, 'analyze.card.size')` ile bulunuyor; TR `Boyut` kartı fallback ve kesik önek yollarında güncelleniyor (sabit `'Size'` araması kaldırıldı); test `tests/streaming.test.ts`
+- [x] `src/core/zip.ts`: `readEntry` stored ve deflate girdilerde boyut ve CRC32 doğruluyor (`ZIP CRC mismatch` / `ZIP size mismatch`); `entrySource` akış yolu kapsam dışı; test `tests/archive-browser.test.ts` (bozuk stored veri ve yanlış merkezi dizin CRC'si)
+- [x] `src/core/archive-browser.ts`: `decodeTextPreview` yarım kalan UTF-8 son dizisini (yalnız geçerli lead baytları `C2–DF`/`E0–EF`/`F0–F4`) kırpıp `fatal: true` çözüyor; ortada bozuk bayt/`U+FFFD`/NUL hex'e düşürür; test `tests/archive-browser.test.ts`
+
+### AI
+- [x] `src/core/ai-client.ts` + `src/core/ai-agent.ts`: `finish_reason` okunuyor (`finishReason`, `truncated`), `"length"` yanıtı `AiAgentResult.truncated: true` olur; `AiChatMessage.truncated` yalnız görüntüleme meta verisi; cihaz sağlayıcısı şimdilik `false`
+- [x] `src/ui/ChatView.tsx` + `src/ui/CodeAiInsight.tsx` + `src/i18n/messages/ai.ts`: kesilen yanıtlarda `ai.truncatedNotice` notu; `CodeAiInsightController.answerTruncated`; testler `tests/ai.test.ts`, `tests/ai-tools.test.ts`
+- [x] `src/core/ai-tools.ts`: `findClasses` descriptor'ı yalnız büyük `L` ile (`Lpkg/Name;`); küçük `l.../` paket yolu; test `tests/ai-tools.test.ts`
+
+### UI
+- [x] `src/App.tsx`: Ctrl+K input/textarea/select/contenteditable veya açık dialog içinde aramayı açmıyor
+- [x] `src/App.tsx`, `src/ui/Landing.tsx`, `src/ui/AboutDialog.tsx`: rozet `ALPHA` → `BETA` (sürüm `0.25.0-beta`)
+
+### Android / CI
+- [x] `android/app/src/main/cpp/smali_llama_jni.cpp`: `json_escape` 0x80 üstü UTF-8 baytlarını olduğu gibi geçiriyor; yalnız kontrol karakterleri ve 0x7f kaçırılıyor
+- [x] `.github/workflows/ci.yml` + `release.yml`: `Verify update signing certificate` adımı `apksigner verify --print-certs` çıktısında sabit güncelleme sertifikası SHA-256'sını (`dcc2a148…0a24`) arıyor; yoksa iş başarısız; `package-lock.json` izlenmediği için `npm install` korunuyor
+
+### Repository
+- [x] Sürüm `0.25.0-beta`, versionCode 35 (`package.json`, `package-lock.json` yerel, `android/app/build.gradle.kts`, `tests/ai-device.test.ts`)
+- [x] Alt ajan incelemesi: engelleyici bulgu yok; `trimIncompleteUtf8Tail` geçersiz lead baytları için sıkılaştırıldı ve test eklendi
+- [x] `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 hata; 44 dosya / 383 test; `npm run build` (`dist/index.html` 6,458,996 bayt, SHA-256 `4f9e89fffb7cb8ad67f5156c78b94178a35a7d8d7521c4ee5591654c43fd6ee4`); yerel `./android/build-apk.sh` (yerel APK 45,577,345 bayt, SHA-256 `b6eb291689605cc3e38542c92898fffe3307fefc87d5504028b8971ff19fbf57`, versionCode 35 / `0.25.0-beta`, 3 ABI, izinler değişmedi, gömülü web aynı, varsayılan debug anahtarı)
+- [ ] Preview-browser smoke (çalıştırılmadı: preview tarayıcı yönetici tarafından engelli)
+- [ ] Fiziksel cihaz/emülatörde deneme (cihaz yok); cihaz sağlayıcısında kesilme bildirimi ve gerçek AI isteği denenmedi
+- [ ] Sonraki adımlar: DEX başlık checksum/SHA-1 imza doğrulaması; APK imza sertifikası doğrulaması; `entrySource` akış yolunda CRC/boyut doğrulaması; cihaz sağlayıcısında üretilen belirteç sınırına göre `truncated`
+
 ## v0.24.0-beta — Bütün uygulama analizi
 
 ### AI

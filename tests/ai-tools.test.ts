@@ -105,6 +105,21 @@ describe('AI tool catalog and execution', () => {
     };
     const byLName = await executeAiTool(env({ ...demo, classes: [loaderGroup] }), 'list_class_methods', { class: 'Loader' });
     expect(byLName).toContain('com.example.Loader');
+
+    const baseGroup = demo.classes[0];
+    const makeGroup = (name: string, simpleName: string, descriptor: string) => ({
+      ...baseGroup,
+      cls: { ...baseGroup.cls, name, simpleName, descriptor },
+    });
+    const lProject = {
+      ...demo,
+      classes: [makeGroup('lo.X', 'X', 'Llo/X;'), makeGroup('com.foo.Xylophone', 'Xylophone', 'Lcom/foo/Xylophone;')],
+    };
+    const lQuery = await executeAiTool(env(lProject), 'list_classes', { query: 'lo/x' });
+    expect(lQuery).toContain('lo.X');
+    expect(lQuery).not.toContain('Xylophone');
+    const lDescriptor = await executeAiTool(env(lProject), 'list_classes', { query: 'Lcom/foo/Xylophone;' });
+    expect(lDescriptor).toContain('com.foo.Xylophone');
   });
 
   it('returns all scan findings with evidence, filtering and paging', async () => {
@@ -416,6 +431,29 @@ describe('AI agent tool loop', () => {
     expect(result.toolCalls).toBe(0);
   });
 
+  it('marks a final answer as truncated when the provider stops at the token limit', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {
+      model: 'tool/model',
+      choices: [{ message: { content: 'Yarım yanıt' }, finish_reason: 'length' }],
+    }));
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', model: 'tool/model', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.content).toBe('Yarım yanıt');
+    expect(result.truncated).toBe(true);
+    const stopMock = vi.fn(async () => jsonResponse(200, {
+      model: 'tool/model',
+      choices: [{ message: { content: 'Tam yanıt' }, finish_reason: 'stop' }],
+    }));
+    const done = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', model: 'tool/model', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: stopMock as typeof fetch,
+    });
+    expect(done.content).toBe('Tam yanıt');
+    expect(done.truncated).toBe(false);
+  });
+
   it('passes tool errors back to the model and still returns an answer', async () => {
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       if (fetchMock.mock.calls.length === 1) {
@@ -568,7 +606,7 @@ describe('AI agent tool loop', () => {
 
 describe('Code tab AI view', () => {
   const base: CodeAiInsightController = {
-    ready: true, provider: 'openrouter', running: false, phase: null, answer: '', answerProvider: null,
+    ready: true, provider: 'openrouter', running: false, phase: null, answer: '', answerTruncated: false, answerProvider: null,
     model: '', skills: listAiSkills([], 'tr'), skillId: '', activeSkill: null, answerSkill: '', setSkillId: () => undefined,
     reasoning: '', thinkingMs: 0, thinkingEstimated: false, durationMs: 0, progress: null, startedAt: null,
     error: null, errorProvider: null, analyze: () => undefined, stop: () => undefined,
@@ -597,6 +635,11 @@ describe('Code tab AI view', () => {
     expect(done).toContain('Yeniden analiz et');
     expect(done).toContain('free/model');
     expect(done).toContain('OpenRouter’a gönderilir');
+
+    const cut = render({ ...base, answer: 'Kısa yanıt', answerTruncated: true });
+    expect(cut).toContain('Yanıt çıktı sınırında kesildi');
+    const cutEn = render({ ...base, answer: 'Short answer', answerTruncated: true }, 'en');
+    expect(cutEn).toContain('The answer was cut at the output limit');
 
     const en = render({ ...base, ready: false }, 'en');
     expect(en).toContain('AI view');

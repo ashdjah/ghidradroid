@@ -104,7 +104,9 @@ std::string json_escape(const char * raw) {
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
             default:
-                if (c < 0x20 || c >= 0x7f) {
+                // Bytes >= 0x80 are UTF-8 sequence bytes; pass them through so
+                // non-ASCII text (for example Turkish) stays valid UTF-8.
+                if (c < 0x20 || c == 0x7f) {
                     char buf[8];
                     std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
                     out += buf;

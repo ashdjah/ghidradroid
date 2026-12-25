@@ -133,6 +133,22 @@ function printableRatio(bytes: Uint8Array): number {
   return ok / bytes.length;
 }
 
+/** Drops an incomplete UTF-8 sequence at the end of a byte range cut at a fixed limit. */
+function trimIncompleteUtf8Tail(bytes: Uint8Array): Uint8Array {
+  let i = bytes.length;
+  let continuation = 0;
+  while (i > 0 && continuation < 3 && (bytes[i - 1] & 0xc0) === 0x80) {
+    i--;
+    continuation++;
+  }
+  const leadIndex = i - 1;
+  if (leadIndex < 0) return bytes;
+  const lead = bytes[leadIndex];
+  const needed = lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3 : lead >= 0xf0 && lead <= 0xf4 ? 4 : 1;
+  if (needed > 1 && bytes.length - leadIndex < needed) return bytes.subarray(0, leadIndex);
+  return bytes;
+}
+
 /** Decodes UTF-8 bytes as text when they look like readable text, else null. */
 export function decodeTextPreview(bytes: Uint8Array): string | null {
   if (bytes.length === 0) return '';
@@ -141,7 +157,7 @@ export function decodeTextPreview(bytes: Uint8Array): string | null {
   if (nonText / sample.length > 0.05) return null;
   if (printableRatio(sample) < 0.85) return null;
   try {
-    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(trimIncompleteUtf8Tail(bytes));
     if (text.includes('\u0000') || text.includes('\ufffd')) return null;
     return text;
   } catch {

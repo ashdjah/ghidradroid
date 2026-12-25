@@ -329,8 +329,11 @@ function sliceWindow(text: string, offset: number, limit: number): string {
 }
 
 function findClasses(project: Project, query: string): { exact: ClassGroup[]; partial: ClassGroup[] } {
-  const q = query.trim().toLowerCase();
-  const isDescriptor = q.startsWith('l') && (q.includes('/') || q.endsWith(';'));
+  const raw = query.trim();
+  const q = raw.toLowerCase();
+  // Descriptors are written `Lpkg/Name;` with a capital L. A lower-case
+  // `l.../` query is a package or class path, not a descriptor.
+  const isDescriptor = raw.startsWith('L') && (raw.includes('/') || raw.endsWith(';'));
   const qDotted = (isDescriptor ? q.slice(1).replace(/;$/, '') : q).replace(/\//g, '.');
   const exact: ClassGroup[] = [];
   const partial: ClassGroup[] = [];

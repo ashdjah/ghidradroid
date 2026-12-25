@@ -275,6 +275,27 @@ describe('OpenRouter request', () => {
     expect(body.max_tokens).toBeGreaterThan(0);
   });
 
+  it('reports finish_reason and marks length-limited turns as truncated', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {
+      model: 'free/model',
+      choices: [{ message: { content: 'partial' }, finish_reason: 'length' }],
+    }));
+    const cut = await requestOpenRouterTurn({
+      apiKey: 'sk-or-v1-secret', model: 'free/model', messages: MESSAGES, fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(cut.finishReason).toBe('length');
+    expect(cut.truncated).toBe(true);
+    const normalMock = vi.fn(async () => jsonResponse(200, {
+      model: 'free/model',
+      choices: [{ message: { content: 'complete' }, finish_reason: 'stop' }],
+    }));
+    const normal = await requestOpenRouterTurn({
+      apiKey: 'sk-or-v1-secret', model: 'free/model', messages: MESSAGES, fetchImpl: normalMock as typeof fetch,
+    });
+    expect(normal.finishReason).toBe('stop');
+    expect(normal.truncated).toBe(false);
+  });
+
   it('sends tools when requested and parses tool calls', async () => {
     const tools = [{ type: 'function' as const, function: { name: 'read_method', description: 'Read a method', parameters: { type: 'object', properties: {} } } }];
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => jsonResponse(200, {

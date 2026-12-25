@@ -48,6 +48,54 @@ describe('archive browser helpers', () => {
     expect(binary.mode).toBe('hex');
   });
 
+  it('keeps UTF-8 text previews when a read cut splits a multi-byte character', () => {
+    const text = `${'a'.repeat(8191)}ğson`;
+    const bytes = strToU8(text);
+    const cut = bytes.subarray(0, 8192);
+    expect(decodeTextPreview(cut)).toBe('a'.repeat(8191));
+    const preview = buildArchivePreview('notlar.txt', cut, bytes.length);
+    expect(preview.mode).toBe('text');
+    expect(preview.text).toBe('a'.repeat(8191));
+    expect(preview.text).not.toContain('\ufffd');
+    expect(preview.truncated).toBe(true);
+    const euro = strToU8('x€y');
+    expect(decodeTextPreview(euro.subarray(0, 3))).toBe('x');
+    const emoji = strToU8('ok 😀');
+    expect(decodeTextPreview(emoji.subarray(0, 4))).toBe('ok ');
+    expect(decodeTextPreview(new Uint8Array([0x41, 0xff, 0x42]))).toBeNull();
+    expect(decodeTextPreview(new Uint8Array([0x41, 0xef, 0xbf, 0xbd]))).toBeNull();
+    expect(decodeTextPreview(new Uint8Array([0x41, 0xf8]))).toBeNull();
+    expect(decodeTextPreview(new Uint8Array([0x41, 0xc0]))).toBeNull();
+  });
+
+  it('rejects a ZIP entry when its data does not match the stored CRC32', async () => {
+    const zipped = zipSync({ 'assets/data.txt': [strToU8('hello zip'), { level: 0 }] });
+    const archive = await openZip(memorySource('crc.zip', zipped));
+    const entry = archive.entry('assets/data.txt');
+    expect(entry).toBeDefined();
+    expect(await archive.readEntry(entry!)).toEqual(strToU8('hello zip'));
+    const corrupt = zipped.slice();
+    const nameLen = corrupt[entry!.localHeaderOffset + 26] | (corrupt[entry!.localHeaderOffset + 27] << 8);
+    const extraLen = corrupt[entry!.localHeaderOffset + 28] | (corrupt[entry!.localHeaderOffset + 29] << 8);
+    corrupt[entry!.localHeaderOffset + 30 + nameLen + extraLen] ^= 0x01;
+    const broken = await openZip(memorySource('crc.zip', corrupt));
+    await expect(broken.readEntry(broken.entry('assets/data.txt')!)).rejects.toThrow('ZIP CRC mismatch');
+
+    const deflated = zipSync({ 'assets/note.txt': strToU8('deflated archive payload '.repeat(8)) });
+    let central = -1;
+    for (let i = 0; i <= deflated.length - 4; i++) {
+      if (deflated[i] === 0x50 && deflated[i + 1] === 0x4b && deflated[i + 2] === 0x01 && deflated[i + 3] === 0x02) {
+        central = i;
+        break;
+      }
+    }
+    expect(central).toBeGreaterThanOrEqual(0);
+    const badCrc = deflated.slice();
+    badCrc[central + 16] ^= 0x01;
+    const badArchive = await openZip(memorySource('crc.zip', badCrc));
+    await expect(badArchive.readEntry(badArchive.entry('assets/note.txt')!)).rejects.toThrow('ZIP CRC mismatch');
+  });
+
   it('reads a bounded preview lazily from a ZIP archive', async () => {
     const zipped = zipSync({
       'assets/hello.txt': strToU8('hello archive\n'),

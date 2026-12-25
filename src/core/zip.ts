@@ -54,6 +54,23 @@ function u16(b: Uint8Array, off: number): number {
   return off + 2 <= b.length ? b[off] | (b[off + 1] << 8) : 0;
 }
 
+let crcTable: Uint32Array | null = null;
+
+/** Standard CRC-32 (IEEE 802.3) used by ZIP entries. */
+function crc32(bytes: Uint8Array): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 function u32(b: Uint8Array, off: number): number {
   return off + 4 <= b.length
     ? (b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24)) >>> 0
@@ -245,6 +262,7 @@ export class ZipArchive {
       if (entry.originalSize === 0) return new Uint8Array(0);
       const data = await readExactAt(this.source, dataStart, entry.originalSize, onProgress);
       if (data.length !== entry.originalSize) throw new ZipError(`Unexpected end of ZIP data: ${entry.name}`);
+      if (crc32(data) !== entry.crc32) throw new ZipError(`ZIP CRC mismatch: ${entry.name}`);
       return data;
     }
 
@@ -257,16 +275,16 @@ export class ZipArchive {
     const compressed = await readExactAt(this.source, dataStart, entry.compressedSize, onProgress);
     if (compressed.length !== entry.compressedSize) throw new ZipError(`Unexpected end of ZIP data: ${entry.name}`);
     const out = new Uint8Array(entry.originalSize);
+    let result: Uint8Array;
     try {
-      if (out.length === 0) {
-        inflateSync(compressed, { out });
-        return out;
-      }
-      const result = inflateSync(compressed, { out });
-      return result;
+      result = inflateSync(compressed, { out });
     } catch (e) {
       throw new ZipError(`ZIP inflate failed for ${entry.name}: ${(e as Error).message}`);
     }
+    if (out.length === 0) return out;
+    if (result.length !== entry.originalSize) throw new ZipError(`ZIP size mismatch: ${entry.name}`);
+    if (crc32(result) !== entry.crc32) throw new ZipError(`ZIP CRC mismatch: ${entry.name}`);
+    return result;
   }
 }
 

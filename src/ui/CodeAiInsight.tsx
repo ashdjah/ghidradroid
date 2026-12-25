@@ -26,6 +26,8 @@ export interface CodeAiInsightController {
   running: boolean;
   phase: AiAgentStatus | null;
   answer: string;
+  /** True when the provider stopped the current answer at the output token limit. */
+  answerTruncated: boolean;
   /** Provider that produced the current answer, so its privacy note stays accurate after switching. */
   answerProvider: AiProvider | null;
   model: string;
@@ -67,6 +69,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   const [answerSkill, setAnswerSkill] = useState('');
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
   const [answer, setAnswer] = useState('');
+  const [answerTruncated, setAnswerTruncated] = useState(false);
   const [answerProvider, setAnswerProvider] = useState<AiProvider | null>(null);
   const [model, setModel] = useState('');
   const [reasoning, setReasoning] = useState('');
@@ -105,6 +108,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
     setError(null);
     setErrorProvider(null);
     setAnswer('');
+    setAnswerTruncated(false);
     setAnswerProvider(null);
     setAnswerSkill('');
     setModel('');
@@ -158,6 +162,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
         });
         if (abortRef.current === controller && (reply.content.trim() || reply.reasoning.trim())) {
           setAnswer(reply.content);
+          setAnswerTruncated(reply.truncated);
           setAnswerProvider(provider);
           setAnswerSkill(skillForQuestion?.name ?? '');
           setModel(reply.model);
@@ -202,7 +207,7 @@ export function useCodeAiInsight(project: Project, selectedKey: string): CodeAiI
   };
 
   return {
-    ready, provider, running, phase, answer, answerProvider, model, skills, skillId, activeSkill, answerSkill, setSkillId,
+    ready, provider, running, phase, answer, answerTruncated, answerProvider, model, skills, skillId, activeSkill, answerSkill, setSkillId,
     reasoning, thinkingMs, thinkingEstimated,
     durationMs, progress, startedAt, error, errorProvider, analyze, stop,
   };
@@ -290,6 +295,9 @@ export default function CodeAiInsightPanel({ ai, onOpenSettings }: {
                 </div>
               ) : (
                 <p className="ai-incomplete-note">{t('ai.thinking.truncated')}</p>
+              )}
+              {ai.answerTruncated && (
+                <p className="ai-incomplete-note" role="status">{t('ai.truncatedNotice')}</p>
               )}
               <AiTimingMeta durationMs={ai.durationMs} />
               <div className="code-ai-foot">

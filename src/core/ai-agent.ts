@@ -86,6 +86,8 @@ export interface AiAgentResult {
   thinkingEstimated: boolean;
   /** Total time from question to final answer in milliseconds. */
   durationMs: number;
+  /** True when the provider stopped the final answer at the output token limit. */
+  truncated: boolean;
 }
 
 function clipToolResult(text: string, max: number): string {
@@ -138,6 +140,7 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       thinkingMs: reply.thinkingMs,
       thinkingEstimated: reply.thinkingEstimated,
       durationMs: Math.max(0, Date.now() - agentStartedAt),
+      truncated: false,
     };
   }
   const messages: OpenRouterMessage[] = buildOpenRouterMessages(
@@ -157,7 +160,7 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
   const reasoningParts: string[] = [];
   options.onStatus?.('thinking');
 
-  const finish = (content: string, model: string): AiAgentResult => {
+  const finish = (content: string, model: string, truncated = false): AiAgentResult => {
     const reasoning = reasoningParts.join('\n\n');
     return {
       content,
@@ -167,6 +170,7 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       thinkingMs: reasoning ? requestMs : 0,
       thinkingEstimated: reasoning ? true : false,
       durationMs: Math.max(0, Date.now() - agentStartedAt),
+      truncated,
     };
   };
 
@@ -228,10 +232,10 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
     usedModel = turn.model;
     if (turn.toolCalls.length === 0 || !useTools) {
       if (!turn.content && !turn.reasoning) throw new AiRequestError('empty');
-      return finish(turn.content, usedModel);
+      return finish(turn.content, usedModel, turn.truncated);
     }
     if (executed >= maxCalls) {
-      if (turn.content) return finish(turn.content, usedModel);
+      if (turn.content) return finish(turn.content, usedModel, turn.truncated);
       messages.push({ role: 'user', content: 'Tool call limit reached. Give your final answer now using the data already gathered.' });
       break;
     }
@@ -280,5 +284,5 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
   });
   const finalTurn = await request(false);
   if (!finalTurn.content && !finalTurn.reasoning) throw new AiRequestError('empty');
-  return finish(finalTurn.content, finalTurn.model || usedModel);
+  return finish(finalTurn.content, finalTurn.model || usedModel, finalTurn.truncated);
 }

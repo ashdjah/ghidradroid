@@ -42,7 +42,7 @@ export default function AboutDialog({ open, onClose }: Props) {
           <div className="about-title">
             <BrandMark size={26} />
             <div>
-              <h2 id="about-title">SmaliAtlas <span className="wip-badge">ALPHA</span></h2>
+              <h2 id="about-title">SmaliAtlas <span className="wip-badge">BETA</span></h2>
               <p>{t('about.subtitle')}</p>
               <p className="about-version">{t('about.version', { version: __APP_VERSION__ })}</p>
             </div>

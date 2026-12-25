@@ -782,7 +782,7 @@ async function fallbackRaw(name: string, source: ByteSource, message: string, re
   reporter.report(96, translate(locale, 'analyze.fallbackRaw'), note);
   const raw = buildRawProject(name, prefix);
   raw.size = source.size;
-  const sizeCard = raw.cards.find((c) => c.label === 'Size');
+  const sizeCard = raw.cards.find((c) => c.label === translate(locale, 'analyze.card.size'));
   if (sizeCard) {
     sizeCard.value = formatBytes(source.size);
     sizeCard.hint = translate(locale, 'analyze.rawPreviewHint', {
@@ -950,7 +950,7 @@ export async function analyzeSource(name: string, source: ByteSource, onProgress
       project = buildRawProject(name, bytes);
       project.size = source.size;
       if (truncated) {
-        const sizeCard = project.cards.find((c) => c.label === 'Size');
+        const sizeCard = project.cards.find((c) => c.label === translate(locale, 'analyze.card.size'));
         if (sizeCard) {
           sizeCard.value = formatBytes(source.size);
           sizeCard.hint = translate(locale, 'analyze.rawParsedHint', {
