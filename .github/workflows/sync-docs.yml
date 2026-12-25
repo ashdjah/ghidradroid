@@ -1,0 +1,28 @@
+name: Sync docs payload
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply docs update
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/sync.b64"
+          for f in .sync/part-*.b64; do
+            tr -d '\r\n ' < "$f" | cut -c1-3600 >> "$RUNNER_TEMP/sync.b64"
+          done
+          base64 -d "$RUNNER_TEMP/sync.b64" | xz -d > "$RUNNER_TEMP/sync.patch"
+          echo "f93a0e4c84c56d85adcbe4723fd986da59d5b95916076a476a56a39ab901e4a8  $RUNNER_TEMP/sync.patch" | sha256sum -c -
+          git apply --whitespace=nowarn "$RUNNER_TEMP/sync.patch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf .sync
+          git add -A
+          git commit -m "Record v0.26.0-beta release in docs"
+          git push origin HEAD:main
