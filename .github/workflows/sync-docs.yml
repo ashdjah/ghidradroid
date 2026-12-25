@@ -13,7 +13,7 @@ jobs:
       - name: Apply docs update
         run: |
           set -euo pipefail
-          cat .sync/part-*.b64 | tr -d '\r\n ' | cut -c1-3600 | base64 -d | xz -d > "$RUNNER_TEMP/sync.patch"
+          cat .sync/part-*.b64 | xz -d > "$RUNNER_TEMP/sync.patch"
           echo "c243a23f0656f3c6d0b6c18c6041009f55cba8ac3be6bc8f81b9e407a14d64d4  $RUNNER_TEMP/sync.patch" | sha256sum -c -
           git apply --whitespace=nowarn "$RUNNER_TEMP/sync.patch"
           git config user.name "github-actions[bot]"
