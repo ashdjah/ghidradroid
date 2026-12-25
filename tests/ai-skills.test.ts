@@ -232,17 +232,64 @@ describe('AI skill prompt injection', () => {
           view: 'ai',
           selectedKey: null,
           annotation: { title: '', note: '' },
-          messages: [{ role: 'assistant', content: 'Cevap', skill: 'Denetim notu' }],
+          messages: [
+            { role: 'assistant', content: 'Cevap', skill: 'Denetim notu' },
+            { role: 'assistant', content: '## Tam rapor\n\n- Bulgu', full: true },
+          ],
           setMessages: () => undefined,
           onOpenSettings: () => undefined,
         }),
       }),
     );
+    expect(html).toContain('Raporu kaydet (.md)');
     expect(html).toContain('id="ai-chat-skill"');
     expect(html).toContain('Skill yok (normal)');
     expect(html).toContain('Güvenlik incelemesi');
     expect(html).toContain('Denetim notu');
     expect(html).toContain('Skill: Denetim notu');
     expect(html).toContain('seçtiğin skill’in adı ve talimatları');
+    expect(html).toContain('ai-full-panel');
+    expect(html).toContain('Bütün uygulama analizi');
+    expect(html).toContain('Bütün uygulamayı, kodları ve dosyaları analiz et');
+    expect(html).not.toMatch(/<button[^>]*class="btn btn-primary ai-full-run"[^>]*disabled=""/);
+  });
+
+  it('disables whole-app analysis for the on-device model and localizes the button', () => {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => JSON.stringify({
+          locale: 'tr', aiProvider: 'device', deviceModelUri: 'content://docs/model.gguf', deviceModelName: 'model.gguf', deviceModelSize: 1024,
+        }),
+        setItem: () => undefined,
+      },
+    });
+    const deviceHtml = renderToStaticMarkup(
+      createElement(SettingsProvider, {
+        children: createElement(ChatView, {
+          project: demo, view: 'ai', selectedKey: null, annotation: { title: '', note: '' },
+          messages: [], setMessages: () => undefined, onOpenSettings: () => undefined,
+        }),
+      }),
+    );
+    expect(deviceHtml).toContain('Cihazdaki GGUF modeli araç kullanamaz');
+    expect(deviceHtml).toMatch(/<button[^>]*class="btn btn-primary ai-full-run"[^>]*disabled=""/);
+
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => JSON.stringify({ locale: 'en', openRouterApiKey: 'sk-or-v1-test' }),
+        setItem: () => undefined,
+      },
+    });
+    const en = renderToStaticMarkup(
+      createElement(SettingsProvider, {
+        children: createElement(ChatView, {
+          project: demo, view: 'ai', selectedKey: null, annotation: { title: '', note: '' },
+          messages: [], setMessages: () => undefined, onOpenSettings: () => undefined,
+        }),
+      }),
+    );
+    expect(en).toContain('Whole-app analysis');
+    expect(en).toContain('Analyze the whole app, code and files');
+    expect(en).not.toMatch(/<button[^>]*class="btn btn-primary ai-full-run"[^>]*disabled=""/);
   });
 });

@@ -485,6 +485,18 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [x] Published `v0.9.5-alpha` as a full release ([v0.9.5-alpha](https://github.com/ashdjah/smaliatlas/releases/tag/v0.9.5-alpha), release id `494854292`, tag commit `c55e45c6`, marked latest); `Release APK` run `51376997329` attached `SmaliAtlas-debug.apk` (asset id `929005604`, 3,444,019 bytes, SHA-256 `d2ee72a0…f650`), byte-identical to the CI APK; no other asset
 - [ ] Install and test on a physical device
 
+## v0.24.0-beta — Bütün uygulama analizi
+
+### AI
+- [x] `src/ui/ChatView.tsx` + `src/i18n/messages/ai.ts` + `src/styles-ai.css`: Yapay Zekâ sekmesinde her zaman görünen `Bütün uygulama analizi` paneli ve `Bütün uygulamayı, kodları ve dosyaları analiz et` / `Analyze the whole app, code and files` düğmesi; istek sürerken devre dışı; cihazdaki GGUF sağlayıcısında neden belirtilerek devre dışı (`ai.full.deviceNote`); `ai.full.working` durum metni; tam analiz yanıtlarında `Raporu kaydet (.md)` düğmesi (`exportTextFile`, `.md` MIME); gizlilik notları manifest XML, kaynak tablosu, imza bilgisi ve arşiv dosya içeriğini kapsayacak şekilde güncellendi
+- [x] `src/core/ai-client.ts` + `src/core/ai-agent.ts` + `src/core/ai-context.ts`: `=== FULL APP ANALYSIS MODE ===` sistem istemi bloğu (rapor bölümleri, kanıt ve okunamayan kısımları belirtme kuralı); `runAiAgent({ fullAnalysis })` ile 14 tur / 40 araç çağrısı / 96.000 karakter toplam araç çıktısı ve `max_tokens` 4096; normal mod 6 / 16 / 32.000 ve 2400 kalır; `AI_FULL_ANALYSIS_CONTEXT_CHARS = 40_000`; araç adları tek kaynaktan (`AI_TOOL_NAMES`); `AiChatMessage.full` yalnız görüntüleme meta verisi (API'ye ve geçmişe gitmez)
+- [x] `src/core/ai-tools.ts`: salt-okunur `list_files`, `read_file` (arşiv metni ilk 2 MiB önekle sınırlı, karakter offset/limit ile sayfalı; ikili hex 16–2048 bayt; `AndroidManifest.xml` çözülmüş XML; `path` yoksa ham baytlar; kısa önekte `nextOffset` döngüsü yok), `read_manifest` (satır numaralı, sayfalı), `get_resources` (tembel `loadResources` + WeakMap), `get_signing` (tembel `loadSigning` + WeakMap), `list_elf_functions` (sayfalı); `search_strings` query olmadan tüm dizeleri sayfalar; split APK'da girdiler yalnız listelenir; yeni izin, ağ hedefi, bağımlılık veya dosya yazma yok
+- [x] Testler: `tests/ai-tools.test.ts` (27), `tests/ai-skills.test.ts` (11), `tests/ai.test.ts` (23), `tests/ai-device.test.ts` (15), toplam 44 dosya / 378 test; sürüm `0.24.0-beta`, versionCode 34
+- [x] Alt ajan incelemesi ve düzeltmeler: full modda `max_tokens` 4096; kısa önekli ham dosyada `nextOffset` döngüsü düzeltildi; full mod bağlamı 40.000 karaktere indirildi; araç listesi `AI_TOOL_NAMES` üzerinden; `Raporu kaydet (.md)` eklendi; kopya yardımcı `sliceWindow` ile birleştirildi; testler eklendi
+- [x] `tsc`, 44 dosya / 378 Vitest testi, `npm run build` (`dist/index.html` 6,457,824 bayt, SHA-256 `42a2d9d5bec76b6c1c545dd4c8769f0ee80c45797055ed01fa31868ee3ff9472`) ve temiz `./android/build-apk.sh` (yerel APK 45,576,933 bayt, SHA-256 `b3249396d4fa553990d275f6a46562b0f359c64948a108807cae9c449440ce73`, versionCode 34 / `0.24.0-beta`, 3 ABI, izinler değişmedi, gömülü web aynı)
+- [ ] Preview-browser smoke (not run: preview browser blocked)
+- [ ] Fiziksel cihaz/emülatörde bütün uygulama analizi düğmesi, rapor kaydetme ve gerçek AI isteği (cihaz yok; gerçek OpenRouter/yerel/GGUF isteği denenmedi)
+
 ## v0.23.0-beta — AI skill'leri
 
 ### AI skills

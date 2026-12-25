@@ -15,10 +15,13 @@ import { buildPermissionEvidence } from './permission-evidence';
 import type { ElfRelocationReport } from './relocs';
 import type { ResourceTableReport } from './resource-table';
 import type { Locale } from '../i18n/locale';
+import { AI_TOOL_NAMES } from './ai-tools';
 
 export const MAX_AI_CONTEXT_CHARS = 64_000;
 /** Larger budget for the focused AI view on the Code tab so the selected code fits. */
 export const AI_CODE_INSIGHT_MAX_CHARS = 96_000;
+/** Smaller summary in whole-app analysis mode; the model reads details with tools, leaving room for tool output. */
+export const AI_FULL_ANALYSIS_CONTEXT_CHARS = 40_000;
 
 export interface AiContextOptions {
   locale?: Locale;
@@ -164,7 +167,7 @@ function finalizeContext(header: string, sections: ContextSection[], maxChars: n
   const full = [header, ...sections.map((section) => `${section.title}\n${section.body}`)].join('\n\n');
   if (full.length <= maxChars) return full;
 
-  const note = `[Context truncated: some sections were shortened to fit the ${maxChars}-character budget. Use the local read-only tools (search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components) for missing detail when tools are available; otherwise say plainly that the detail is not in the context.]`;
+  const note = `[Context truncated: some sections were shortened to fit the ${maxChars}-character budget. Use the local read-only tools (${AI_TOOL_NAMES}) for missing detail when tools are available; otherwise say plainly that the detail is not in the context.]`;
   const target = Math.max(0, maxChars - note.length - 2);
   const fixed = header.length
     + 2 * sections.length
@@ -213,7 +216,7 @@ export function buildAiContext(project: Project, options: AiContextOptions = {})
     `app: SmaliAtlas; locale: ${locale}; current view: ${options.view ?? 'unknown'}`,
     `file: ${project.name}; format: ${project.formatLabel} (${project.format}); size: ${formatBytes(project.size)} (${project.size} B); arch: ${project.arch}`,
     `counts: classes=${project.classes.length}; methods=${project.methods.size}; strings=${project.strings.length}; dex files=${project.dexes.length}; duration=${project.durationMs} ms`,
-    'tools available (read-only, local): search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components',
+    `tools available (read-only, local): ${AI_TOOL_NAMES}`,
   ].join('\n');
 
   const fileLines: string[] = [];

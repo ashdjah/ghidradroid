@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react';
-import { AlertTriangle, Bot, KeyRound, Send, Sparkles, Square, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, Download, FileSearch, KeyRound, Send, Sparkles, Square, Trash2 } from 'lucide-react';
 import type { Project } from '../core/analyze';
 import type { FileAnnotation } from '../core/annotations';
-import { buildAiContext, type AiContextOptions } from '../core/ai-context';
+import { AI_FULL_ANALYSIS_CONTEXT_CHARS, buildAiContext, type AiContextOptions } from '../core/ai-context';
 import { runAiAgent, type AiAgentProgress, type AiAgentStatus } from '../core/ai-agent';
 import { AiRequestError, type AiChatMessage } from '../core/ai-client';
 import { DEVICE_AI_MAX_CONTEXT_CHARS } from '../core/ai-device';
 import { loadElfCode as loadElfFunctionCode } from '../core/ai-tools';
 import { listAiSkills, resolveAiSkill } from '../core/ai-skills';
+import { exportTextFile } from '../core/export-text';
 import type { ApkSigningInfo } from '../core/certificate';
 import { parseElfRelocations, type ElfRelocationReport } from '../core/relocs';
 import type { ResourceTableReport } from '../core/resource-table';
@@ -78,6 +79,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
   const [input, setInput] = useState('');
   const [skillId, setSkillId] = useState('');
   const [pendingSkillName, setPendingSkillName] = useState('');
+  const [fullMode, setFullMode] = useState(false);
+  const [saveNote, setSaveNote] = useState<{ index: number; ok: boolean } | null>(null);
   const [sending, setSending] = useState(false);
   const [phase, setPhase] = useState<AiAgentStatus | null>(null);
   const [progress, setProgress] = useState<AiAgentProgress | null>(null);
@@ -116,6 +119,8 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setProgress(null);
     setStartedAt(null);
     setPendingSkillName('');
+    setFullMode(false);
+    setSaveNote(null);
     setError(null);
     setInput('');
     stickRef.current = true;
@@ -165,13 +170,15 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     return promise;
   };
 
-  const ask = async (raw: string) => {
+  const ask = async (raw: string, options: { full?: boolean } = {}) => {
     const question = raw.trim();
     if (!question || inFlightRef.current || !ready) return;
+    const full = options.full === true && provider !== 'device';
     inFlightRef.current = true;
     const projectId = project.id;
     const skillForQuestion = activeSkill;
     setError(null);
+    setSaveNote(null);
     const controller = new AbortController();
     abortRef.current = controller;
     const history = messages.slice(-40);
@@ -182,10 +189,12 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setProgress(null);
     setStartedAt(Date.now());
     setPendingSkillName(skillForQuestion?.name ?? '');
+    setFullMode(full);
     try {
       const [extras, elfCode] = await Promise.all([getExtras(), getElfCode()]);
       const contextOptions: AiContextOptions = { locale, view, selectedKey, annotation, ...extras };
       if (provider === 'device') contextOptions.maxChars = DEVICE_AI_MAX_CONTEXT_CHARS;
+      else if (full) contextOptions.maxChars = AI_FULL_ANALYSIS_CONTEXT_CHARS;
       if (elfCode) {
         contextOptions.elfDisasm = elfCode.disasm;
         contextOptions.elfPseudo = elfCode.pseudo;
@@ -204,6 +213,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         history,
         question,
         skill: skillForQuestion,
+        fullAnalysis: full,
         env: { project, locale, annotation, ...extras },
         signal: controller.signal,
         onStatus: (next) => {
@@ -222,6 +232,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
           thinkingEstimated: reply.thinkingEstimated,
           durationMs: reply.durationMs,
           ...(skillForQuestion ? { skill: skillForQuestion.name } : {}),
+          ...(full ? { full: true } : {}),
         }]);
       }
     } catch (caught) {
@@ -241,6 +252,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
         setProgress(null);
         setStartedAt(null);
         setPendingSkillName('');
+        setFullMode(false);
       }
     }
   };
@@ -270,8 +282,16 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
     setProgress(null);
     setStartedAt(null);
     setPendingSkillName('');
+    setFullMode(false);
+    setSaveNote(null);
     setMessages([]);
     setError(null);
+  };
+
+  const saveReport = (index: number, text: string) => {
+    const base = project.name.replace(/\.[^.]+$/, '') || 'smali-atlas';
+    const result = exportTextFile(`smali-atlas-${base}-ai-report.md`, text, 'text/markdown;charset=utf-8');
+    setSaveNote({ index, ok: result !== 'failed' });
   };
 
   return (
@@ -312,6 +332,21 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                   <span className="ai-context-chip mono accent">{t('ai.context.selected', { name: selected })}</span>
                 )}
               </div>
+            </section>
+
+            <section className="ai-full-panel" aria-label={t('ai.full.title')}>
+              <div className="ai-full-copy">
+                <strong><FileSearch size={14} aria-hidden="true" /> {t('ai.full.title')}</strong>
+                <p>{provider === 'device' ? t('ai.full.deviceNote') : t('ai.full.desc')}</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary ai-full-run"
+                onClick={() => void ask(t('ai.full.prompt'), { full: true })}
+                disabled={sending || !ready || provider === 'device'}
+              >
+                <FileSearch size={14} /> {t('ai.full.button')}
+              </button>
             </section>
 
             <section className="ai-chat-panel" aria-label={t('ai.title')}>
@@ -385,6 +420,18 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                             <p className="ai-incomplete-note">{t('ai.thinking.truncated')}</p>
                           )}
                           <AiTimingMeta durationMs={message.durationMs} />
+                          {message.full && message.content.trim() && (
+                            <div className="ai-report-save">
+                              <button type="button" className="btn btn-small btn-ghost" onClick={() => saveReport(index, message.content)}>
+                                <Download size={13} /> {t('ai.full.save')}
+                              </button>
+                              {saveNote?.index === index && (
+                                <span className={`ai-report-note${saveNote.ok ? '' : ' error'}`} role="status">
+                                  {t(saveNote.ok ? 'ai.full.saved' : 'ai.full.saveFailed')}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </>
                       ) : (
                         <div className="ai-msg-body">{message.content}</div>
@@ -399,7 +446,7 @@ export default function ChatView({ project, view, selectedKey, annotation, messa
                       <span className="ai-msg-skill">{t('ai.skills.applied', { name: pendingSkillName })}</span>
                     )}
                     <AiPendingActivity
-                      label={t(phase === 'loading' ? 'ai.loadingModel' : phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}
+                      label={t(fullMode ? 'ai.full.working' : phase === 'loading' ? 'ai.loadingModel' : phase === 'tools' ? 'ai.inspecting' : phase === 'answering' ? 'ai.writing' : 'ai.sending')}
                       startedAt={startedAt}
                       etaMs={progress?.etaMs ?? null}
                       loading={progress?.loading ?? null}

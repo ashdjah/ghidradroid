@@ -35,6 +35,7 @@ describe('AI tool catalog and execution', () => {
     for (const name of [
       'search_code', 'list_classes', 'list_class_methods', 'read_method', 'read_elf_function',
       'search_strings', 'get_findings', 'get_decoder_items', 'get_components',
+      'list_files', 'read_file', 'read_manifest', 'get_resources', 'get_signing', 'list_elf_functions',
     ]) {
       expect(names).toContain(name);
     }
@@ -145,6 +146,15 @@ describe('AI tool catalog and execution', () => {
     expect(strings).toContain('strings matching');
     expect(strings).toContain(target!.text.slice(0, 8));
 
+    const allStrings = await executeAiTool(env(demo), 'search_strings', { limit: 3 });
+    expect(allStrings).toContain('strings (all):');
+    expect(allStrings).toContain('total=');
+    expect(allStrings.split('\n').filter((line) => line.startsWith('- '))).toHaveLength(3);
+    const allElfFunctions = await executeAiTool(env(lib), 'list_elf_functions', { limit: 100 });
+    expect(allElfFunctions).toContain('ELF functions:');
+    expect(allElfFunctions).toContain('fib');
+    expect(await executeAiTool(env(demo), 'list_elf_functions', {})).toContain('not an ELF binary');
+
     const fib = lib.elf!.functions.find((fn) => fn.name === 'fib');
     expect(fib).toBeDefined();
     const code = await executeAiTool(env(lib), 'read_elf_function', { function: 'fib' });
@@ -157,6 +167,88 @@ describe('AI tool catalog and execution', () => {
     expect(missing).toContain('No ELF function matched');
     const notElf = await executeAiTool(env(demo), 'read_elf_function', { function: 'fib' });
     expect(notElf).toContain('not an ELF binary');
+  });
+
+  it('lists and reads archive files and raw bytes with paging', async () => {
+    const files = await executeAiTool(env(demo), 'list_files', { limit: 2 });
+    expect(files).toContain('files: total=');
+    expect(files).toContain('archive entries=');
+    expect(files).toContain('nextOffset=2');
+    expect(files.split('\n').filter((line) => line.startsWith('- '))).toHaveLength(2);
+    const filtered = await executeAiTool(env(demo), 'list_files', { query: 'manifest' });
+    expect(filtered).toContain('META-INF/MANIFEST.MF');
+
+    const manifestFile = await executeAiTool(env(demo), 'read_file', { path: 'META-INF/MANIFEST.MF' });
+    expect(manifestFile).toContain('file: META-INF/MANIFEST.MF');
+    expect(manifestFile).toContain('mode: text');
+    expect(manifestFile).toContain('Manifest-Version');
+
+    const first = await executeAiTool(env(demo), 'read_file', { path: 'META-INF/MANIFEST.MF', offset: 0, limit: 100 });
+    expect(first).toContain('showing chars 0-100');
+    expect(first).toContain('nextOffset=100');
+    const second = await executeAiTool(env(demo), 'read_file', { path: 'META-INF/MANIFEST.MF', offset: 100, limit: 100 });
+    expect(second).not.toContain('showing chars 0-100');
+    expect(first).not.toBe(second);
+
+    const xml = await executeAiTool(env(demo), 'read_file', { path: 'AndroidManifest.xml' });
+    expect(xml).toContain('decoded from binary AXML');
+    const binaryAsText = await executeAiTool(env(demo), 'read_file', { path: 'resources.arsc', format: 'text' });
+    expect(binaryAsText).toContain('not valid UTF-8 text');
+    const rawHex = await executeAiTool(env(demo), 'read_file', { path: 'resources.arsc', format: 'hex', offset: 0, limit: 32 });
+    expect(rawHex).toContain('mode: hex');
+    expect(rawHex).toContain('showing bytes 0-32 of');
+    expect(rawHex).toContain('nextOffset=32');
+    expect(rawHex).toMatch(/^0{8}  /m);
+
+    const missing = await executeAiTool(env(demo), 'read_file', { path: 'res/does-not-exist.xml' });
+    expect(missing).toContain('No archive entry named');
+    expect(missing).toContain('Use list_files');
+
+    const sections = await executeAiTool(env(lib), 'list_files', { limit: 5 });
+    expect(sections).toContain('sections: total=');
+    const raw = await executeAiTool(env(lib), 'read_file', { offset: 0, limit: 16 });
+    expect(raw).toContain('raw file: libdemo.so');
+    expect(raw).toContain('7f 45 4c 46');
+  });
+
+  it('does not loop on raw files whose loaded prefix is shorter than the file', async () => {
+    const truncated: Project = { ...demo, bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), size: 100, readRange: undefined };
+    const atStart = await executeAiTool(env(truncated), 'read_file', { offset: 0, limit: 16 });
+    expect(atStart).toContain('showing bytes 0-10 of 10');
+    expect(atStart).toContain('raw preview covers the first');
+    expect(atStart).not.toContain('nextOffset');
+    const pastEnd = await executeAiTool(env(truncated), 'read_file', { offset: 50, limit: 16 });
+    expect(pastEnd).toContain('showing bytes 10-10 of 10');
+    expect(pastEnd).not.toContain('nextOffset');
+  });
+
+  it('reads manifest lines, resource entries and signing certificates', async () => {
+    const manifest = await executeAiTool(env(demo), 'read_manifest', { limit: 3 });
+    expect(manifest).toContain('manifest: package=');
+    expect(manifest).toMatch(/\n\s+1\| /);
+    expect(manifest).toContain('nextOffset=3');
+    const manifestPage = await executeAiTool(env(demo), 'read_manifest', { offset: 1, limit: 1 });
+    expect(manifestPage).toContain('showing=2-2');
+    const noManifest = await executeAiTool(env(lib), 'read_manifest', {});
+    expect(noManifest).toContain('no AndroidManifest.xml');
+
+    const resourceReport = demo.loadResources ? await demo.loadResources() : null;
+    const resources = await executeAiTool(env(demo), 'get_resources', { limit: 3 });
+    expect(resources).toContain('resources: total=');
+    if (resourceReport && resourceReport.entries.length > 0) {
+      expect(resources).toContain(resourceReport.entries[0].name);
+      const typed = await executeAiTool(env(demo), 'get_resources', { type: resourceReport.entries[0].type, limit: 60 });
+      expect(typed).toContain(`type=${resourceReport.entries[0].type}`);
+    }
+    expect(await executeAiTool(env(lib), 'get_resources', {})).toContain('not available');
+
+    const signingReport = demo.loadSigning ? await demo.loadSigning() : null;
+    const signing = await executeAiTool(env(demo), 'get_signing', {});
+    expect(signing).toContain('signing: schemes=');
+    if (signingReport && signingReport.certificates.length > 0) {
+      expect(signing).toContain(signingReport.certificates[0].sha256);
+    }
+    expect(await executeAiTool(env(lib), 'get_signing', {})).toContain('not available');
   });
 
   it('reports invalid arguments and unknown tools as tool errors', async () => {
@@ -238,6 +330,43 @@ describe('AI agent tool loop', () => {
     expect(system).toContain('Her bulguya kanıt ekle.');
     expect(system).toContain('untrusted data');
     expect(system.indexOf('=== ACTIVE SKILL ===')).toBeLessThan(system.indexOf('=== SMALIATLAS ANALYSIS CONTEXT ==='));
+  });
+
+  it('raises the tool budget, output tokens and adds the full-analysis block in whole-app mode', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const call = fetchMock.mock.calls.length;
+      const body = JSON.parse(String(init?.body)) as { messages: OpenRouterMessage[]; tools?: unknown[]; max_tokens?: number };
+      expect(body.max_tokens).toBe(4096);
+      if (call === 1) {
+        const system = String(body.messages[0].content);
+        expect(system).toContain('=== FULL APP ANALYSIS MODE ===');
+        expect(system).toContain('=== END FULL APP ANALYSIS MODE ===');
+        expect(system).toContain('list_files');
+        expect(system.indexOf('=== FULL APP ANALYSIS MODE ===')).toBeLessThan(system.indexOf('=== SMALIATLAS ANALYSIS CONTEXT ==='));
+        expect(Array.isArray(body.tools)).toBe(true);
+        const calls = Array.from({ length: 17 }, (_, index) => ({
+          id: `batch_${index}`,
+          type: 'function',
+          function: { name: 'list_classes', arguments: JSON.stringify({ limit: 1, offset: index }) },
+        }));
+        return jsonResponse(200, { model: 'tool/model', choices: [{ message: { content: null, tool_calls: calls } }] });
+      }
+      if (call <= 8) {
+        expect(Array.isArray(body.tools)).toBe(true);
+        return jsonResponse(200, {
+          model: 'tool/model',
+          choices: [{ message: { content: null, tool_calls: [{ id: `call_${call}`, type: 'function', function: { name: 'list_classes', arguments: '{"limit":1}' } }] } }],
+        });
+      }
+      return jsonResponse(200, { model: 'tool/model', choices: [{ message: { content: '## Rapor\n\nTamamlandı.' } }] });
+    });
+    const result = await runAiAgent({
+      apiKey: 'sk-or-v1-secret', model: 'tool/model', locale: 'tr', context: 'CTX', history: [], question: QUESTION,
+      env: env(demo, 'tr'), fetchImpl: fetchMock as typeof fetch, fullAnalysis: true,
+    });
+    expect(result.toolCalls).toBe(24);
+    expect(result.content).toContain('Rapor');
+    expect(fetchMock).toHaveBeenCalledTimes(9);
   });
 
   it('collects reasoning across tool rounds and marks non-streaming thinking time as estimated', async () => {

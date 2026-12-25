@@ -124,10 +124,17 @@ describe('AI analysis context', () => {
     expect(en).toContain('Default to English');
     expect(en).toContain('definitive malware verdict');
     expect(en).toContain('read_method');
+    expect(en).toContain('list_files');
+    expect(en).toContain('read_file');
+    expect(en).not.toContain('=== FULL APP ANALYSIS MODE ===');
     expect(en).toContain('Markdown');
     expect(en).toContain('CTX');
     const tr = buildAiSystemPrompt('tr', 'CTX');
     expect(tr).toContain('Default to Turkish');
+    const full = buildAiSystemPrompt('en', 'CTX', 'openrouter', null, true);
+    expect(full).toContain('=== FULL APP ANALYSIS MODE ===');
+    expect(full).toContain('concrete evidence');
+    expect(full.indexOf('=== FULL APP ANALYSIS MODE ===')).toBeLessThan(full.indexOf('=== SMALIATLAS ANALYSIS CONTEXT ==='));
   });
 
   it('describes the local endpoint in the system prompt for the local provider', () => {

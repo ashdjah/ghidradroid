@@ -150,6 +150,49 @@
 .ai-context-chip.mono { font-family: var(--font-mono); font-size: 10.5px; }
 .ai-context-chip.accent { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent-border); }
 
+.ai-full-panel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--accent-border);
+  border-radius: 16px;
+}
+.ai-full-copy {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ai-full-copy strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+.ai-full-copy strong svg { color: var(--accent); flex: none; }
+.ai-full-copy p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ai-full-run { flex: none; }
+.ai-report-save {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.ai-report-note { font-size: 11px; line-height: 1.4; color: var(--accent-strong); }
+.ai-report-note.error { color: var(--red); }
+
 .ai-chat-panel {
   display: flex;
   flex-direction: column;
@@ -871,4 +914,7 @@
   .ai-skill-form-actions .btn,
   .ai-skill-add { min-height: 48px; }
   .ai-skill-textarea { min-height: 96px; font-size: 13px; }
+  .ai-full-panel { align-items: stretch; }
+  .ai-full-run { width: 100%; min-height: 48px; justify-content: center; white-space: normal; }
+  .ai-report-save .btn { min-height: 48px; }
 }

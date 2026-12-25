@@ -15,6 +15,7 @@ import {
 import type { Locale } from '../i18n/locale';
 import { splitThinkBlocks } from './ai-thinking';
 import { buildSkillPromptSection, type AiSkill } from './ai-skills';
+import { AI_TOOL_NAMES } from './ai-tools';
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 export const AI_REQUEST_TIMEOUT_MS = 90_000;
@@ -22,6 +23,8 @@ export const LOCAL_AI_REQUEST_TIMEOUT_MS = 180_000;
 export const AI_MAX_HISTORY_MESSAGES = 12;
 export const AI_MAX_MESSAGE_CHARS = 6_000;
 export const AI_MAX_OUTPUT_TOKENS = 2_400;
+/** Larger output budget for the whole-app analysis report (reasoning tokens share it on OpenRouter). */
+export const AI_FULL_MAX_OUTPUT_TOKENS = 4_096;
 
 export interface AiChatMessage {
   role: 'user' | 'assistant';
@@ -36,6 +39,8 @@ export interface AiChatMessage {
   durationMs?: number;
   /** Localized name of the skill that shaped this answer; never sent back in history. */
   skill?: string;
+  /** True for a whole-app analysis report; shows a local save action and is never sent to the API. */
+  full?: boolean;
 }
 
 export interface OpenRouterToolFunction {
@@ -109,12 +114,26 @@ function clipMessage(text: string, max: number): string {
   return clean.length > max ? `${clean.slice(0, Math.max(0, max - 1))}…` : clean;
 }
 
+/** Extra system-prompt block for the whole-app analysis button. */
+function buildFullAnalysisPromptSection(): string {
+  return [
+    '=== FULL APP ANALYSIS MODE ===',
+    'The user pressed the full-app analysis button. Produce a complete analysis of the file described in the context below.',
+    '- Work through the whole file systematically: manifest XML, permissions, components, signing certificates, resources, classes and methods, strings, decoder results, native libraries/ELF functions and archive files. Use the tools (including list_files, read_file, read_manifest, get_resources, get_signing, list_elf_functions and search_strings) to read what you need. Many tool rounds are allowed in this mode.',
+    '- Read the code and files you describe. Never claim you inspected a class, method or file that you did not read. If the file is too large for the tool budget, cover the most important parts first and list clearly what remains unread.',
+    '- Write the final answer as a self-contained Markdown report in the answer language with these sections: 1) Overview: what the app is and what it does; 2) Components and permissions; 3) Findings and risky behavior ordered by severity with concrete evidence; 4) Decoded values and secrets; 5) Native code, files and resources; 6) Limits and unchecked parts.',
+    '- Mark scanner findings and behavior summaries as heuristic indicators, not a malware verdict. Do not dump raw tool output or long context.',
+    '=== END FULL APP ANALYSIS MODE ===',
+  ].join('\n');
+}
+
 /** System instructions that teach the model the app outputs, tools and safety rules. */
 export function buildAiSystemPrompt(
   locale: Locale,
   context: string,
   provider: AiProvider = 'openrouter',
   skill: AiSkill | null = null,
+  fullAnalysis = false,
 ): string {
   const language = locale === 'tr' ? 'Turkish' : 'English';
   const skillSection = buildSkillPromptSection(skill);
@@ -141,7 +160,8 @@ export function buildAiSystemPrompt(
     'The user is inspecting the file and analysis outputs described in the context below. Answer questions about those outputs: file facts, manifest, permissions, components, heuristic scan findings and score, decoder results, APK contents, ELF data, classes, strings, and the selected method or ELF function summary and code.',
     '',
     'Tools:',
-    '- You have read-only local tools: search_code, list_classes, list_class_methods, read_method, read_elf_function, search_strings, get_findings, get_decoder_items, get_components.',
+    `- You have read-only local tools: ${AI_TOOL_NAMES}.`,
+    '- Use list_files and read_file to inspect archive files (assets, XML, configs, META-INF and other entries) and raw bytes; use read_manifest for the decoded manifest XML with line numbers; use get_resources and get_signing for the resource table and signing certificates.',
     '- Use them whenever the context does not contain the detail you need. Never guess method bodies, callers, classes, all findings or all decoder items from the summary alone: search first, then read the exact class, method, ELF function, finding or decoder item.',
     '- The code of the selected method or ELF function is in the "## Selected method (Code tab)" or "## Selected ELF function (Code tab)" section when present. Analyze that code directly; do not say you cannot see code that is in the context.',
     '- Independent calls can be made in the same round. Prefer exact refs/keys returned by search_code or list_class_methods. If a result ends with "nextOffset", call again with that offset when you still need more.',
@@ -164,6 +184,7 @@ export function buildAiSystemPrompt(
     '- Keep each bullet short (one idea per bullet). Put long evidence or code in a separate code block instead of a bullet.',
     '- Be direct. Avoid giant pasted code or long generic disclaimers unless the user asks for them.',
     ...(skillSection ? ['', skillSection] : []),
+    ...(fullAnalysis ? ['', buildFullAnalysisPromptSection()] : []),
     '',
     '=== SMALIATLAS ANALYSIS CONTEXT ===',
     context,
@@ -178,9 +199,10 @@ export function buildOpenRouterMessages(
   question: string,
   provider: AiProvider = 'openrouter',
   skill: AiSkill | null = null,
+  fullAnalysis = false,
 ): OpenRouterMessage[] {
   const messages: OpenRouterMessage[] = [
-    { role: 'system', content: buildAiSystemPrompt(locale, context, provider, skill) },
+    { role: 'system', content: buildAiSystemPrompt(locale, context, provider, skill, fullAnalysis) },
   ];
   const recent = history
     .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.content.trim().length > 0)
@@ -306,6 +328,8 @@ export interface OpenRouterChatOptions {
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Maximum output tokens; defaults to AI_MAX_OUTPUT_TOKENS. */
+  maxTokens?: number;
 }
 
 export interface OpenRouterTurnOptions extends OpenRouterChatOptions {
@@ -354,12 +378,16 @@ export async function requestOpenRouterTurn(options: OpenRouterTurnOptions): Pro
   options.signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const abortError = (): AiRequestError => new AiRequestError(options.signal?.aborted ? 'aborted' : 'timeout');
+  const requestedMaxTokens = options.maxTokens;
+  const maxTokens = typeof requestedMaxTokens === 'number' && Number.isFinite(requestedMaxTokens)
+    ? Math.min(8_000, Math.max(256, Math.floor(requestedMaxTokens)))
+    : AI_MAX_OUTPUT_TOKENS;
   try {
     const body: Record<string, unknown> = {
       model,
       messages: options.messages,
       temperature: 0.2,
-      max_tokens: AI_MAX_OUTPUT_TOKENS,
+      max_tokens: maxTokens,
     };
     if (options.tools && options.tools.length > 0) body.tools = options.tools;
     // Ask OpenRouter reasoning models to share their thinking. Local servers are

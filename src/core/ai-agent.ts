@@ -7,7 +7,7 @@
  */
 
 import {
-  AiRequestError, buildOpenRouterMessages, requestOpenRouterTurn,
+  AI_FULL_MAX_OUTPUT_TOKENS, AiRequestError, buildOpenRouterMessages, requestOpenRouterTurn,
   type AiChatMessage, type OpenRouterMessage, type OpenRouterTurnResult,
 } from './ai-client';
 import { buildDeviceMessages, requestDeviceTurn } from './ai-device';
@@ -21,6 +21,10 @@ import type { Locale } from '../i18n/locale';
 export const AI_MAX_TOOL_ROUNDS = 6;
 export const AI_MAX_TOOL_CALLS = 16;
 export const AI_MAX_TOTAL_TOOL_CHARS = 32_000;
+/** Whole-app analysis mode: larger tool budget for the "Analyze the whole app" button. */
+export const AI_FULL_MAX_TOOL_ROUNDS = 14;
+export const AI_FULL_MAX_TOOL_CALLS = 40;
+export const AI_FULL_MAX_TOTAL_TOOL_CHARS = 96_000;
 
 export type AiAgentStatus = 'thinking' | 'tools' | 'answering' | 'loading';
 
@@ -65,6 +69,8 @@ export interface AiAgentOptions {
   onProgress?: (progress: AiAgentProgress) => void;
   /** Optional skill selected by the user; adds task focus and output format to the system prompt. */
   skill?: AiSkill | null;
+  /** Whole-app analysis mode: larger tool budget and a report-focused system prompt block. */
+  fullAnalysis?: boolean;
 }
 
 export interface AiAgentResult {
@@ -94,6 +100,10 @@ function clipToolResult(text: string, max: number): string {
  */
 export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult> {
   const provider: AiProvider = options.provider === 'local' || options.provider === 'device' ? options.provider : 'openrouter';
+  const fullAnalysis = options.fullAnalysis === true;
+  const maxRounds = fullAnalysis ? AI_FULL_MAX_TOOL_ROUNDS : AI_MAX_TOOL_ROUNDS;
+  const maxCalls = fullAnalysis ? AI_FULL_MAX_TOOL_CALLS : AI_MAX_TOOL_CALLS;
+  const maxToolChars = fullAnalysis ? AI_FULL_MAX_TOTAL_TOOL_CHARS : AI_MAX_TOTAL_TOOL_CHARS;
   const agentStartedAt = Date.now();
   if (provider === 'device') {
     // On-device GGUF runs without tool calling: the model answers from the bounded analysis context.
@@ -137,6 +147,7 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
     options.question,
     provider,
     options.skill ?? null,
+    fullAnalysis,
   );
   let toolsEnabled = true;
   let executed = 0;
@@ -169,6 +180,7 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       model: options.model,
       messages,
       tools: useTools ? AI_TOOLS : undefined,
+      maxTokens: fullAnalysis ? AI_FULL_MAX_OUTPUT_TOKENS : undefined,
       signal: options.signal,
       fetchImpl: options.fetchImpl,
       timeoutMs: options.timeoutMs,
@@ -202,9 +214,9 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
     }
   };
 
-  for (let round = 0; round <= AI_MAX_TOOL_ROUNDS; round++) {
+  for (let round = 0; round <= maxRounds; round++) {
     if (options.signal?.aborted) throw new AiRequestError('aborted');
-    const useTools = toolsEnabled && round < AI_MAX_TOOL_ROUNDS && executed < AI_MAX_TOOL_CALLS;
+    const useTools = toolsEnabled && round < maxRounds && executed < maxCalls;
     options.onStatus?.(round === 0 ? 'thinking' : 'answering');
     let turn: Awaited<ReturnType<typeof request>>;
     try {
@@ -218,21 +230,21 @@ export async function runAiAgent(options: AiAgentOptions): Promise<AiAgentResult
       if (!turn.content && !turn.reasoning) throw new AiRequestError('empty');
       return finish(turn.content, usedModel);
     }
-    if (executed >= AI_MAX_TOOL_CALLS) {
+    if (executed >= maxCalls) {
       if (turn.content) return finish(turn.content, usedModel);
       messages.push({ role: 'user', content: 'Tool call limit reached. Give your final answer now using the data already gathered.' });
       break;
     }
 
     messages.push(turn.assistantMessage);
-    const available = AI_MAX_TOOL_CALLS - executed;
+    const available = maxCalls - executed;
     const calls = turn.toolCalls.slice(0, available);
     options.onStatus?.('tools');
     for (const call of calls) {
       if (options.signal?.aborted) throw new AiRequestError('aborted');
       const output = await executeAiTool(options.env, call.function.name, call.function.arguments);
       executed++;
-      const room = AI_MAX_TOTAL_TOOL_CHARS - toolChars;
+      const room = maxToolChars - toolChars;
       const content = room < 500
         ? '[Tool output omitted: total tool-output budget for this question is reached. Answer from the data already gathered or request a narrower range.]'
         : clipToolResult(output, Math.min(AI_TOOL_MAX_RESULT_CHARS, room));
