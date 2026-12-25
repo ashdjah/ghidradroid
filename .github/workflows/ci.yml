@@ -65,6 +65,13 @@ jobs:
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$APKSIGNER" verify release/SmaliAtlas-debug.apk
+      - name: Verify update signing certificate
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs release/SmaliAtlas-debug.apk | tee "$RUNNER_TEMP/apk-certs.txt"
+          grep -q "dcc2a148ce69faec15dd5b44b2e6ece54d77b56b251884bb903d9dad9fc10a24" "$RUNNER_TEMP/apk-certs.txt" || {
+            echo "APK is not signed with the pinned update certificate"; exit 1;
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: smaliatlas-debug-apk
