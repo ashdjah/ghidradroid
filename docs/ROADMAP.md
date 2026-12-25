@@ -503,8 +503,8 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 ### Repository
 - [x] Sürüm `0.26.0-beta`, versionCode 36 (`package.json`, `android/app/build.gradle.kts`, `tests/ai-device.test.ts`, `AGENTS.md`)
 - [x] `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 hata; `npm test` 45 dosya / 398 test; `npm run build` (`dist/index.html` 6.484.352 bayt, SHA-256 `16c90039e15e4534300f696768da14f946782562bbb5d6c9f929d35ad7e0721f`)
-- [ ] Yerel APK derlemesi (bu turda çalıştırılmadı; versionCode/sürüm değişikliği CI `android` işiyle doğrulanacak)
-- [ ] GitHub'a gönderim ve CI doğrulaması
+- [x] GitHub'a gönderim: 14 parça (patch SHA-256 `ec1ee2c9ee7636bd03cd7cd013a93e0350563ab6133cde88701f457f5f3d4995`); geçici `Sync docs payload` çalışması `51777396910` yamayı bot commit'i `56c948e09471c52765047f5c9dbb3ef1184a99b1` ile uyguladı, `.sync` kaldırıldı, uzak ağaç yerelle karşılaştırıldı (21 dosya aynı, fark yok); geçici iş akışı `7c3c62fbf6216631a9a5e6cc74812227496bf1ec` commit'iyle kaldırıldı (main HEAD)
+- [x] CI çalışması `51777455936` (`ci.yml`, commit `7c3c62fb`, push): `web` (45 dosyada 398 test, derleme) ve `android` (NDK 27.2.12479018 / CMake 3.22.1, llama.cpp + APK, `apksigner verify`, `Verify update signing certificate`) başarılı; çıktılar indirilip doğrulandı: `smaliatlas-web` `index.html` 6.481.894 bayt SHA-256 `9a8f6999e6ea5659a97a51038834e5bb952f3b0a6069b5c5c221a64c605e587a` (`0.26.0-beta` 3 kez, `Trojan dropper imzası` dizesi içeriyor); `smaliatlas-debug-apk` 45.589.933 bayt SHA-256 `61b8aa99a57eefdbffcee38c38b0920eda603371b5ed3af06bdd584478be22b6`, versionCode 36 / `0.26.0-beta`, izinler `INTERNET` + `REQUEST_INSTALL_PACKAGES`, gömülü web CI web girdisiyle aynı; yerel APK derlemesi bu turda çalıştırılmadı (CI APK'sı doğrulandı). GitHub release oluşturulmadı.
 - [ ] Preview-browser smoke (çalıştırılmadı: preview tarayıcı yönetici tarafından engelli)
 - [ ] Fiziksel cihaz/emülatörde deneme (cihaz yok); gerçek zararlı dropper örneğiyle canlı tespit denenmedi
 
